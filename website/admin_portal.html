@@ -1,0 +1,2790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rabsen • ShikshaLite — Main Admin Team Control Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .hub-tile { transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
+    .hub-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.12); }
+    .sidebar-row { transition: background-color 0.15s ease, color 0.15s ease; }
+    @media (min-width: 768px) {
+      #admin-sidebar {
+        position: sticky;
+        top: var(--sl-header-h, 66px);
+        height: calc(100vh - var(--sl-header-h, 66px));
+        max-height: calc(100vh - var(--sl-header-h, 66px));
+        overflow: hidden;
+      }
+      #admin-nav {
+        overflow-y: auto;
+        min-height: 0;
+        padding-right: 6px;
+        scrollbar-width: thin;
+        scrollbar-color: #cbd5e1 #f8fafc;
+      }
+      #admin-nav::-webkit-scrollbar { width: 7px; }
+      #admin-nav::-webkit-scrollbar-track { background: #f8fafc; border-radius: 9999px; }
+      #admin-nav::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 1px solid #f8fafc; }
+      #admin-nav::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    }
+  </style>
+</head>
+<body class="bg-[#f2f4f7] text-slate-900 antialiased overflow-x-hidden">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- Auth Guard Loading Overlay (Prevents unauthorized flash) -->
+  <div id="auth-guard-screen" class="fixed inset-0 z-50 bg-[#060b16] text-white flex flex-col items-center justify-center p-6 text-center">
+    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold text-lg shadow-lg mb-4">SL</div>
+    <div class="text-base font-extrabold tracking-tight">Verifying Main Admin Session…</div>
+    <div id="auth-guard-sub" class="text-xs text-slate-400 mt-1">Checking authorization with ShikshaLite backend</div>
+  </div>
+
+  <div id="admin-app-shell" class="hidden min-h-screen flex flex-col">
+    <!-- Top Header Bar (Matching Prototype Aesthetic) -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shadow-sm">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-base sm:text-lg tracking-tight text-slate-900">ShikshaLite</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-slate-900 text-emerald-300 border border-slate-700">RABSEN</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">MAIN ADMIN TEAM</span>
+            </div>
+            <div class="text-xs text-slate-500 font-medium">Rabsen Product Suite • School Provisioning, Real-Time Sync &amp; Neon PostgreSQL</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="db-health-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>Connecting…</span>
+          </span>
+          <label class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-600">
+            <span>App URL:</span>
+            <input id="react-app-url-input" type="text" placeholder="http://localhost:5173" class="bg-white border border-slate-200 rounded px-2 py-0.5 text-xs font-mono text-slate-800 w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+            <span id="react-app-status-dot" title="Click to re-detect React App" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-slate-200 text-slate-600 cursor-pointer">…</span>
+          </label>
+          <button id="header-add-school-btn" type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer">
+            <span>+ Add School</span>
+          </button>
+          <span id="admin-user-pill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900">
+            <span>🛡️</span>
+            <span id="admin-user-name">Main Admin</span>
+          </span>
+          <button id="admin-logout-btn" type="button"
+            class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Shell: White Sidebar + Soft Gray Workspace -->
+    <div class="flex-1 w-full flex flex-col md:flex-row pb-16 md:pb-0">
+      <aside id="admin-sidebar" class="hidden md:flex md:flex-col w-64 shrink-0 px-3.5 py-4 border-r border-slate-200/90 bg-white">
+        <nav id="admin-nav" class="space-y-1 flex-1 min-h-0 overflow-y-auto pr-1.5"></nav>
+        <div class="pt-4 mt-4 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+          <div class="font-bold text-slate-700">Tenant Isolation Active</div>
+          <div>Each school opens its own bound Prototype, React App, API &amp; PostgreSQL partition.</div>
+        </div>
+      </aside>
+
+      <main id="admin-main" class="flex-1 min-w-0 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6"></main>
+    </div>
+
+    <!-- Mobile Nav -->
+    <nav id="admin-mobile-nav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 flex items-center justify-around"></nav>
+  </div>
+
+  <!-- Modal Container -->
+  <div id="modal-backdrop" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const HOST = window.location.hostname || 'localhost';
+      const IS_HTTP = /^https?:$/.test(location.protocol);
+      const API_BASE = IS_HTTP ? '/api/v1' : 'http://localhost:8000/api/v1';
+      const PROTO_BASE = IS_HTTP ? '/prototype' : 'http://localhost:8000/prototype';
+
+      const PLATFORM_META = [
+        { key: 'prototype', label: 'Offline-First Prototype', desc: 'Access to /prototype dashboard & offline sync' },
+        { key: 'app', label: 'React Web App', desc: 'Access to Vite/React frontend portal' },
+        { key: 'main_system', label: 'Main System & API', desc: 'Live FastAPI backend endpoints & exports' },
+        { key: 'database', label: 'PostgreSQL Database Tenant', desc: 'Isolated school schema & backups' },
+      ];
+
+      const UI_PREF_META = [
+        { key: 'scrollable_sidebar', label: 'Scrollable Navigation Sidebar (All Views)', desc: 'Enable sticky viewport-height scrollable sidebar in Management, Teacher & Student views', def: true },
+        { key: 'hide_active_class_in_leaves', label: 'Hide Active Class Pill in Leave Management', desc: 'Hide ACTIVE CLASS / + Sections bar on Leave Management for Management & Teacher views', def: true },
+        { key: 'hide_active_class_in_schedule', label: 'Hide Active Class Pill in Weekly Schedule', desc: 'Hide ACTIVE CLASS / + Sections bar on Weekly Schedule for Management & Teacher views', def: true },
+        { key: 'hide_active_class_all_views', label: 'Hide Active Class Pill Across ALL Sub-Sections', desc: 'Optional: hide ACTIVE CLASS bar on every Management & Teacher module', def: false },
+      ];
+
+      const MODULE_META = [
+        { key: 'details', label: 'Student Details', emoji: '🪪' },
+        { key: 'attendance', label: 'Attendance & Drop-Off Alerts', emoji: '📋' },
+        { key: 'reports', label: 'Reports, Tests & Marks', emoji: '📊' },
+        { key: 'diary', label: 'Assignments & Class Diary', emoji: '📓' },
+        { key: 'notices', label: 'Notice Board', emoji: '📢' },
+        { key: 'analytics', label: 'Graphical Analysis', emoji: '📈' },
+        { key: 'hpc', label: '4-Voice PARAKH HPC & UDISE+', emoji: '🎓' },
+        { key: 'fees', label: 'Fees & UPI QR Ledger', emoji: '💳' },
+        { key: 'certs', label: 'Official Certificates (QR)', emoji: '📜' },
+        { key: 'calendar', label: 'Calendar & WhatsApp Group', emoji: '📅' },
+        { key: 'ptm', label: 'PTM Slot Scheduler', emoji: '🗓️' },
+        { key: 'teachers', label: 'Staff Attendance & Reviews', emoji: '👩‍🏫' },
+        { key: 'exam_feedback', label: 'Post-Exam Student Feedback', emoji: '⭐' },
+        { key: 'leaves', label: 'Hierarchical Leave Management', emoji: '📝' },
+        { key: 'schedule', label: 'Teacher Weekly Schedule', emoji: '🗓️' },
+      ];
+
+      const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
+      const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '0.0.0.0'].includes(HOST) || /^192\.168\.|^10\./.test(HOST);
+      const DEFAULT_REACT_APP_URL = IS_LOCAL_HOST ? `http://${DEFAULT_APP_HOST}:5173` : '/app';
+      function normalizeAppUrl(raw) {
+        let u = String(raw || '').trim();
+        if (!u) return DEFAULT_REACT_APP_URL;
+        if (!/^https?:\/\//i.test(u) && !u.startsWith('/')) u = 'http://' + u;
+        return u.replace(/\/+$/, '');
+      }
+
+      const state = {
+        activeTab: 'schools', // schools | management_details | teacher_details | access | database
+        overview: null,
+        schools: [],
+        selectedSchoolId: null,
+        searchQuery: '',
+        realtimeConnected: false,
+        reactAppUrl: normalizeAppUrl(localStorage.getItem('shikshalite_admin_app_url') || DEFAULT_REACT_APP_URL),
+        detectedAppUrl: '',
+        reactAppReachable: null, // true | false | null
+        mgmtMembers: [],
+        selectedMgmtId: null,
+        teachers: [],
+        selectedTeacherId: null,
+        schoolClasses: [],
+        adminDetails: null,
+        authUsers: [],
+        userFilterRole: 'all',
+        userFilterSchoolId: 'all',
+        userSearchQuery: '',
+        expandedSchoolViews: {},
+        scheduleData: null,
+        scheduleSchoolId: null,
+        scheduleTeacherId: '',
+        scheduleViewMode: 'grid',
+        scheduleFilterDay: 'ALL',
+        scheduleForm: null,
+        scheduleDirty: false,
+      };
+
+      async function loadAdminDetails() {
+        try {
+          state.adminDetails = await apiFetch('/admin/details');
+        } catch (_) {}
+      }
+
+      async function loadAuthUsers() {
+        try {
+          const rows = await apiFetch('/admin/users');
+          state.authUsers = Array.isArray(rows) ? rows : [];
+        } catch (_) {}
+      }
+
+      function broadcastClassroomSync(detail = {}) {
+        try {
+          const ch = new BroadcastChannel('shikshalite_sync');
+          ch.postMessage({ type: 'CLASSROOM_SYNC', ts: Date.now(), ...detail });
+          ch.close();
+        } catch (_) {}
+      }
+
+      function compressPassportPhoto(file) {
+        return new Promise((resolve, reject) => {
+          if (!file || !file.type || !file.type.startsWith('image/')) {
+            return reject(new Error('Please select a valid JPEG, PNG, or WebP image.'));
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              const targetW = 350, targetH = 450;
+              const canvas = document.createElement('canvas');
+              canvas.width = targetW;
+              canvas.height = targetH;
+              const ctx = canvas.getContext('2d');
+              const tr = targetW / targetH;
+              const sr = img.width / img.height;
+              let sx = 0, sy = 0, sw = img.width, sh = img.height;
+              if (sr > tr) { sw = img.height * tr; sx = (img.width - sw) / 2; }
+              else { sh = img.width / tr; sy = (img.height - sh) / 2; }
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, targetW, targetH);
+              ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+              resolve(canvas.toDataURL('image/jpeg', 0.82));
+            };
+            img.onerror = () => reject(new Error('Could not decode image.'));
+            img.src = reader.result;
+          };
+          reader.onerror = () => reject(new Error('Could not read file.'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function loadSelectedSchoolStaff() {
+        const sid = state.selectedSchoolId || (state.schools[0] && state.schools[0].id);
+        if (!sid) return;
+        try {
+          const [mRows, tRows, cRows] = await Promise.all([
+            apiFetch(`/management-details?school_id=${sid}`).catch(() => []),
+            apiFetch(`/teachers?school_id=${sid}&view=management`).catch(() => []),
+            apiFetch(`/classes?school_id=${sid}`).catch(() => []),
+          ]);
+          state.mgmtMembers = Array.isArray(mRows) ? mRows : [];
+          state.teachers = Array.isArray(tRows) ? tRows : [];
+          state.schoolClasses = Array.isArray(cRows) ? cRows : [];
+          if (state.selectedMgmtId !== 'NEW' && !state.mgmtMembers.some((m) => String(m.id) === String(state.selectedMgmtId))) {
+            state.selectedMgmtId = state.mgmtMembers[0]?.id || null;
+          }
+          if (state.selectedTeacherId !== 'NEW' && !state.teachers.some((t) => String(t.id) === String(state.selectedTeacherId))) {
+            state.selectedTeacherId = state.teachers[0]?.id || null;
+          }
+        } catch (_) {}
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      function showToast(msg, tone = 'emerald') {
+        const container = document.getElementById('toast-container');
+        const cls = {
+          emerald: 'bg-emerald-700 border-emerald-600 text-white',
+          indigo: 'bg-indigo-700 border-indigo-600 text-white',
+          rose: 'bg-rose-600 border-rose-500 text-white',
+        }[tone] || 'bg-slate-900 border-slate-700 text-white';
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs sm:text-sm font-semibold ${cls}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => el.remove(), 3200);
+      }
+
+      async function apiFetch(path, options = {}) {
+        const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+        let tok = activeAdminSession?.token || '';
+        if (!tok) {
+          try {
+            const raw = localStorage.getItem('shikshalite_auth_session');
+            tok = (raw && JSON.parse(raw)?.token) || '';
+          } catch (_) {}
+        }
+        if (tok && !headers.Authorization) headers.Authorization = `Bearer ${tok}`;
+        const res = await fetch(API_BASE + path, {
+          cache: 'no-store',
+          ...options,
+          headers,
+        });
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try { const b = await res.json(); if (b?.detail) detail = b.detail; } catch (_) {}
+          throw new Error(detail);
+        }
+        return res.json();
+      }
+
+      function fullFeatureAccess() {
+        return {
+          platforms: Object.fromEntries(PLATFORM_META.map((p) => [p.key, true])),
+          modules: Object.fromEntries(MODULE_META.map((m) => [m.key, true])),
+        };
+      }
+
+      function countEnabled(obj) {
+        const vals = Object.values(obj || {});
+        return [vals.filter(Boolean).length, vals.length];
+      }
+
+      let activeAdminSession = null;
+
+      function schoolProtoUrl(sc) {
+        const slug = encodeURIComponent(sc.slug || 'school');
+        const tok = activeAdminSession?.token ? `&auth_token=${encodeURIComponent(activeAdminSession.token)}` : '';
+        const originBase = IS_HTTP ? '' : 'http://localhost:8000';
+        return `${originBase}/${slug}/dashboard?role=management${tok}`;
+      }
+
+      function schoolAppUrl(sc, overrideBase = '') {
+        const slug = encodeURIComponent(sc.slug || 'school');
+        const base = normalizeAppUrl(overrideBase || state.detectedAppUrl || state.reactAppUrl);
+        const tok = activeAdminSession?.token ? `&auth_token=${encodeURIComponent(activeAdminSession.token)}` : '';
+        if (base.endsWith('/app')) {
+          return `${base.replace(/\/app$/, '')}/${slug}/app?role=management${tok}`;
+        }
+        return `${base}/${slug}/dashboard?role=management${tok}`;
+      }
+
+      async function isUrlReachable(url) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 1400);
+        try {
+          if (url.startsWith('/')) {
+            const res = await fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+            return res.ok;
+          }
+          // no-cors resolves cleanly if server accepts TCP/HTTP (e.g. Vite 5173/5174), throws TypeError on connection refused
+          await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+          return true;
+        } catch (_) {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function probeReactAppUrl() {
+        const dot = document.getElementById('react-app-status-dot');
+        if (dot) {
+          dot.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-amber-100 text-amber-800 cursor-pointer';
+          dot.textContent = 'Checking…';
+        }
+        const configured = normalizeAppUrl(state.reactAppUrl);
+        const builtAppUrl = IS_HTTP ? '/app' : 'http://localhost:8000/app';
+        const candidates = Array.from(new Set([
+          configured,
+          'http://localhost:5173',
+          'http://127.0.0.1:5173',
+          'http://localhost:5174',
+          'http://127.0.0.1:5174',
+          `http://${HOST}:5173`,
+          builtAppUrl,
+        ]));
+
+        let found = '';
+        for (const c of candidates) {
+          if (await isUrlReachable(c)) {
+            found = c;
+            break;
+          }
+        }
+        state.detectedAppUrl = found;
+        state.reactAppReachable = Boolean(found);
+        if (found) {
+          const inputEl = document.getElementById('react-app-url-input');
+          if (found !== configured && inputEl && document.activeElement !== inputEl) {
+            state.reactAppUrl = found;
+            inputEl.value = found;
+            localStorage.setItem('shikshalite_admin_app_url', found);
+          }
+          if (dot) {
+            dot.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-emerald-100 text-emerald-800 cursor-pointer';
+            dot.textContent = found.endsWith('/app') ? '● /app' : `● ${found.split(':').pop()}`;
+            dot.title = `React App reachable at ${found} (click to re-check)`;
+          }
+        } else if (dot) {
+          dot.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-rose-100 text-rose-700 cursor-pointer';
+          dot.textContent = '● Offline';
+          dot.title = 'Vite dev server (5173/5174) not detected — click to re-check';
+        }
+        return found;
+      }
+
+      function showReactAppOfflineModal(sc) {
+        const directUrl = schoolAppUrl(sc, state.reactAppUrl);
+        openModal(`
+          <div class="px-5 py-4 bg-amber-600 text-white flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-base">React App Server Is Not Running</h3>
+              <p class="text-xs text-amber-100">Could not reach localhost:5173, localhost:5174, or /app</p>
+            </div>
+            <button type="button" id="modal-close-x" class="p-1 rounded-lg hover:bg-white/20 cursor-pointer">✕</button>
+          </div>
+          <div class="p-5 space-y-4 text-xs sm:text-sm text-slate-700">
+            <p>Start the Vite frontend server in a second terminal so <strong>${escapeHtml(sc.short_name)}</strong> can open in the React Web App:</p>
+            <div class="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs space-y-1">
+              <div>cd E:\shikshalite\frontend</div>
+              <div>npm run dev -- --host</div>
+            </div>
+            <p class="text-xs text-slate-500">Or run <code class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-slate-800">npm run build</code> once inside <code>frontend</code> so FastAPI serves it automatically at <code>/app</code> on port 8000.</p>
+            <div class="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-100">
+              <a href="${directUrl}" target="_blank" class="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50">
+                Try Opening ${escapeHtml(state.reactAppUrl)} Anyway ↗
+              </a>
+              <div class="flex gap-2">
+                <button type="button" id="retry-app-probe-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">🔄 Re-check &amp; Open</button>
+                <button type="button" id="close-offline-app-btn" class="px-4 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold cursor-pointer">Close</button>
+              </div>
+            </div>
+          </div>
+        `, 'max-w-lg');
+        document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+        document.getElementById('close-offline-app-btn')?.addEventListener('click', closeModal);
+        document.getElementById('retry-app-probe-btn')?.addEventListener('click', async () => {
+          const found = await probeReactAppUrl();
+          if (found) {
+            closeModal();
+            window.open(schoolAppUrl(sc, found), '_blank');
+          } else {
+            showToast('Still cannot reach Vite on 5173/5174. Start npm run dev first.', 'rose');
+          }
+        });
+      }
+
+      async function handleOpenReactAppClick(sc) {
+        if (state.reactAppReachable && state.detectedAppUrl) {
+          window.open(schoolAppUrl(sc, state.detectedAppUrl), '_blank');
+          return;
+        }
+        // Probe synchronously-friendly: open blank tab only once we confirm reachability, or re-probe first
+        const found = await probeReactAppUrl();
+        if (found) {
+          window.open(schoolAppUrl(sc, found), '_blank');
+        } else {
+          showReactAppOfflineModal(sc);
+        }
+      }
+
+      async function loadOverview() {
+        const pill = document.getElementById('db-health-pill');
+        try {
+          const data = await apiFetch('/admin/overview');
+          state.overview = data;
+          state.schools = Array.isArray(data.schools) ? data.schools : [];
+          if (!state.selectedSchoolId || !state.schools.some((s) => s.id === state.selectedSchoolId)) {
+            state.selectedSchoolId = state.schools[0]?.id || null;
+          }
+          await Promise.all([loadSelectedSchoolStaff(), loadAdminDetails(), loadAuthUsers()]);
+          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 ${state.realtimeConnected ? 'animate-pulse' : ''}"></span><span>${state.realtimeConnected ? '⚡ Real-Time Live' : 'PostgreSQL Live'} • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
+          renderAll();
+        } catch (err) {
+          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 border border-rose-200 text-rose-800';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>Backend Offline (${escapeHtml(err.message)})</span>`;
+          renderAll();
+        }
+      }
+
+      function openModal(html, maxWidth = 'max-w-2xl') {
+        const backdrop = document.getElementById('modal-backdrop');
+        const box = document.getElementById('modal-box');
+        box.className = `bg-white rounded-2xl shadow-2xl border border-slate-200 w-full ${maxWidth} max-h-[90vh] flex flex-col overflow-hidden`;
+        box.innerHTML = html;
+        backdrop.classList.remove('hidden');
+      }
+
+      function closeModal() {
+        document.getElementById('modal-backdrop').classList.add('hidden');
+      }
+
+      function openSchoolEditorModal(existing = null) {
+        const isEdit = Boolean(existing);
+        const fa = existing?.feature_access || fullFeatureAccess();
+        const inp = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+
+        openModal(`
+          <form id="admin-school-form" class="flex flex-col min-h-0" novalidate>
+            <div class="px-5 py-4 bg-gradient-to-r from-indigo-600 to-emerald-600 text-white flex items-center justify-between">
+              <div>
+                <h3 class="font-bold text-base">${isEdit ? `Edit School — ${escapeHtml(existing.short_name)}` : 'Add & Provision New School'}</h3>
+                <p class="text-xs text-indigo-100">Associate specified school name &amp; grant access to Prototype, App, Main System &amp; Database</p>
+              </div>
+              <button type="button" id="modal-close-x" class="p-1 rounded-lg hover:bg-white/20 cursor-pointer">✕</button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Specified School Name *
+                  <input id="sc-name" required maxlength="160" placeholder="e.g. Karnataka Public School, Benson Town" value="${escapeHtml(existing?.name || '')}" class="${inp}" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">Short Display Name (Header &amp; Receipts)
+                  <input id="sc-short" maxlength="80" placeholder="e.g. KPS Benson Town" value="${escapeHtml(existing?.short_name || '')}" class="${inp}" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">Branch / Campus Name
+                  <input id="sc-branch" maxlength="120" placeholder="e.g. Indiranagar Branch / Main Campus" value="${escapeHtml(existing?.branch || '')}" class="${inp}" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">School Domain Email * (Maps Staff &amp; Student Logins)
+                  <input id="sc-domain-email" type="email" maxlength="160" placeholder="e.g. office@myschool.edu.in" value="${escapeHtml(existing?.domain_email || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">UDISE+ Code (11 digits — optional on add)
+                  <input id="sc-udise" maxlength="11" inputmode="numeric" placeholder="Leave blank to auto-assign" value="${escapeHtml(existing?.udise || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">School Type
+                  <select id="sc-type" class="${inp}">
+                    <option value="GOVERNMENT" ${(existing?.school_type || 'GOVERNMENT') === 'GOVERNMENT' ? 'selected' : ''}>Government School</option>
+                    <option value="LOW_FEE_PRIVATE" ${existing?.school_type === 'LOW_FEE_PRIVATE' ? 'selected' : ''}>Private / Low-Fee Private School</option>
+                  </select>
+                </label>
+                <label class="block text-xs font-bold text-slate-600">School UPI ID (Zero-MDR Fees)
+                  <input id="sc-upi" maxlength="120" placeholder="e.g. schoolname@sbi" value="${escapeHtml(existing?.upi_id || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Campus Address
+                  <input id="sc-addr" maxlength="240" placeholder="Area, City, State — Pincode" value="${escapeHtml(existing?.address || '')}" class="${inp}" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">Custom URL Slug (Unique)
+                  <input id="sc-slug" maxlength="80" placeholder="auto-generated e.g. blue-sky-school" value="${escapeHtml(existing?.slug || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">Brand Primary Color
+                  <div class="mt-1 flex items-center gap-2">
+                    <input id="sc-color-picker" type="color" value="${escapeHtml(existing?.primary_color || '#4f46e5')}" class="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white" />
+                    <input id="sc-color" maxlength="20" value="${escapeHtml(existing?.primary_color || '#4f46e5')}" placeholder="#4f46e5" class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono text-slate-900" />
+                  </div>
+                </label>
+                <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Logo URL (Optional Image URL)
+                  <input id="sc-logo-url" maxlength="500" placeholder="https://example.com/school-logo.png" value="${escapeHtml(existing?.logo_url || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Custom Dashboard Welcome Message
+                  <input id="sc-welcome" maxlength="240" placeholder="e.g. Welcome to Blue Sky Public School Portal" value="${escapeHtml(existing?.welcome_message || '')}" class="${inp}" />
+                </label>
+                <div class="sm:col-span-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-1">
+                  <div class="font-extrabold uppercase tracking-wider text-indigo-700">Live Custom Slug Login &amp; Dashboard URLs</div>
+                  <div id="sc-slug-urls-preview" class="font-mono text-slate-700 space-y-0.5"></div>
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-extrabold uppercase tracking-wide text-indigo-900">1. Platform &amp; Infrastructure Access</span>
+                  <button type="button" id="sc-grant-all-checks" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer">✓ Grant All Access</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  ${PLATFORM_META.map((p) => `
+                    <label class="flex items-start gap-2 p-2 rounded-lg bg-white border border-indigo-100 cursor-pointer text-xs">
+                      <input type="checkbox" class="sc-plat-chk mt-0.5" data-plat="${p.key}" ${fa.platforms?.[p.key] !== false ? 'checked' : ''} />
+                      <span><strong class="block text-slate-900">${p.label}</strong><span class="text-[11px] text-slate-500">${p.desc}</span></span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-900">2. Prototype &amp; App Feature Modules (${MODULE_META.length})</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  ${MODULE_META.map((m) => `
+                    <label class="flex items-center gap-1.5 p-2 rounded-lg bg-white border border-emerald-100 cursor-pointer text-xs font-semibold text-slate-800">
+                      <input type="checkbox" class="sc-mod-chk" data-mod="${m.key}" ${fa.modules?.[m.key] !== false ? 'checked' : ''} />
+                      <span class="truncate">${m.emoji} ${m.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input id="sc-default-chk" type="checkbox" ${existing?.is_default ? 'checked' : ''} />
+                <span>Set as default active school for direct Prototype &amp; App launches</span>
+              </label>
+              <p id="sc-form-err" class="hidden text-xs font-bold text-rose-600"></p>
+            </div>
+            <div class="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" id="sc-cancel-btn" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="submit" id="sc-submit-btn" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm cursor-pointer">
+                ${isEdit ? 'Save School & Access Grants' : '+ Create & Provision School'}
+              </button>
+            </div>
+          </form>
+        `, 'max-w-2xl');
+
+        document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+        document.getElementById('sc-cancel-btn')?.addEventListener('click', closeModal);
+        document.getElementById('sc-grant-all-checks')?.addEventListener('click', () => {
+          document.querySelectorAll('.sc-plat-chk, .sc-mod-chk').forEach((c) => { c.checked = true; });
+        });
+        const colPick = document.getElementById('sc-color-picker');
+        const colTxt = document.getElementById('sc-color');
+        colPick?.addEventListener('input', () => { if (colTxt) colTxt.value = colPick.value; });
+        colTxt?.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(colTxt.value) && colPick) colPick.value = colTxt.value; });
+        const slugInp = document.getElementById('sc-slug');
+        const shortInp = document.getElementById('sc-short');
+        const nameInp = document.getElementById('sc-name');
+        const slugPrev = document.getElementById('sc-slug-urls-preview');
+        const renderSlugPreview = () => {
+          if (!slugPrev) return;
+          const raw = (slugInp?.value || shortInp?.value || nameInp?.value || 'your-school').trim().toLowerCase();
+          const s = raw.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'your-school';
+          const origin = IS_HTTP ? window.location.origin : 'http://localhost';
+          slugPrev.innerHTML = `
+            <div>🏫 Management Login: <strong class="text-indigo-700">${escapeHtml(origin)}/${escapeHtml(s)}/login/management</strong></div>
+            <div>👩‍🏫 Teacher Login: <strong class="text-sky-700">${escapeHtml(origin)}/${escapeHtml(s)}/login/teacher</strong></div>
+            <div>🎓 Student Login: <strong class="text-emerald-700">${escapeHtml(origin)}/${escapeHtml(s)}/login/student</strong></div>
+            <div>🚀 Dashboard: <strong class="text-slate-800">${escapeHtml(origin)}/${escapeHtml(s)}/dashboard</strong></div>
+          `;
+        };
+        slugInp?.addEventListener('input', renderSlugPreview);
+        shortInp?.addEventListener('input', renderSlugPreview);
+        nameInp?.addEventListener('input', renderSlugPreview);
+        renderSlugPreview();
+
+        document.getElementById('admin-school-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const errEl = document.getElementById('sc-form-err');
+          const btn = document.getElementById('sc-submit-btn');
+          errEl.classList.add('hidden');
+
+          const name = document.getElementById('sc-name').value.trim();
+          if (name.length < 3) {
+            errEl.textContent = 'Specified school name must be at least 3 characters.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+
+          const platforms = {};
+          document.querySelectorAll('.sc-plat-chk').forEach((c) => { platforms[c.dataset.plat] = c.checked; });
+          const modules = {};
+          document.querySelectorAll('.sc-mod-chk').forEach((c) => { modules[c.dataset.mod] = c.checked; });
+
+          const payload = {
+            name,
+            short_name: document.getElementById('sc-short').value.trim() || name,
+            slug: document.getElementById('sc-slug').value.trim(),
+            branch: document.getElementById('sc-branch').value.trim() || 'Main Campus',
+            domain_email: document.getElementById('sc-domain-email').value.trim(),
+            logo_url: document.getElementById('sc-logo-url').value.trim(),
+            primary_color: document.getElementById('sc-color').value.trim() || '#4f46e5',
+            welcome_message: document.getElementById('sc-welcome').value.trim(),
+            udise: document.getElementById('sc-udise').value.trim(),
+            school_type: document.getElementById('sc-type').value,
+            address: document.getElementById('sc-addr').value.trim(),
+            upi_id: document.getElementById('sc-upi').value.trim(),
+            is_default: document.getElementById('sc-default-chk').checked,
+            feature_access: { platforms, modules },
+          };
+          if (isEdit && !payload.udise) delete payload.udise;
+
+          btn.disabled = true;
+          btn.textContent = 'Saving…';
+          try {
+            if (isEdit) {
+              await apiFetch(`/schools/${existing.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+              showToast(`Updated ${payload.short_name} & access grants!`, 'emerald');
+            } else {
+              const created = await apiFetch('/schools', { method: 'POST', body: JSON.stringify(payload) });
+              state.selectedSchoolId = created.id;
+              showToast(`Provisioned ${created.short_name} with full system access!`, 'emerald');
+            }
+            closeModal();
+            await loadOverview();
+          } catch (ex) {
+            errEl.textContent = ex.message;
+            errEl.classList.remove('hidden');
+            btn.disabled = false;
+            btn.textContent = isEdit ? 'Save School & Access Grants' : '+ Create & Provision School';
+          }
+        });
+      }
+
+      function openDeleteSchoolModal(sc) {
+        openModal(`
+          <div class="p-5 space-y-4">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center font-extrabold text-lg shrink-0">!</div>
+              <div>
+                <h3 class="font-bold text-slate-900 text-base">Delete "${escapeHtml(sc.name)}"?</h3>
+                <p class="text-xs sm:text-sm text-slate-600 mt-1">
+                  This will permanently remove <strong>${escapeHtml(sc.short_name)}</strong> (UDISE: ${escapeHtml(sc.udise)}) along with its
+                  ${sc.stats?.students || 0} student(s), ${sc.stats?.teachers || 0} teacher(s), ${sc.stats?.classes || 0} class(es), and all database records.
+                </p>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button id="del-cancel" type="button" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancel</button>
+              <button id="del-confirm" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer">Delete School Permanently</button>
+            </div>
+          </div>
+        `, 'max-w-md');
+
+        document.getElementById('del-cancel')?.addEventListener('click', closeModal);
+        document.getElementById('del-confirm')?.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/schools/${sc.id}`, { method: 'DELETE' });
+            closeModal();
+            showToast(`Deleted school "${sc.short_name}"`, 'indigo');
+            await loadOverview();
+          } catch (ex) {
+            showToast(ex.message, 'rose');
+          }
+        });
+      }
+
+      function renderNav() {
+        const tabs = [
+          { id: 'schools', label: 'Schools Directory', bg: 'from-indigo-500 to-blue-600', emoji: '🏫' },
+          { id: 'admin_details', label: 'Admin Details', bg: 'from-slate-800 to-emerald-700', emoji: '🛡️' },
+          { id: 'management_details', label: 'Management Details', bg: 'from-blue-900 to-indigo-800', emoji: '🏛️' },
+          { id: 'teacher_details', label: 'Teacher Details', bg: 'from-sky-600 to-cyan-700', emoji: '👩‍🏫' },
+          { id: 'users', label: 'User Logins (DB)', bg: 'from-amber-500 to-orange-600', emoji: '🔑' },
+          { id: 'access', label: 'Feature & System Grants', bg: 'from-emerald-500 to-teal-600', emoji: '🔐' },
+          { id: 'schedule', label: 'Weekly Schedule', bg: 'from-blue-600 to-teal-600', emoji: '🗓️' },
+          { id: 'leaves', label: 'Leave Approvals', bg: 'from-sky-600 to-indigo-700', emoji: '📝' },
+          { id: 'log_status', label: 'Log Status', bg: 'from-slate-800 to-slate-950', emoji: '📜' },
+          { id: 'database', label: 'Main System & Database', bg: 'from-violet-500 to-purple-600', emoji: '🗄️' },
+        ];
+        document.getElementById('admin-nav').innerHTML = tabs.map((tb) => {
+          const active = state.activeTab === tb.id;
+          return `
+            <button data-tab="${tb.id}" class="admin-tab-btn sidebar-row w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] cursor-pointer ${
+              active ? 'bg-[#eff4ff] text-[#16a34a] font-bold shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]' : 'text-slate-700 font-medium hover:bg-slate-50'
+            }">
+              <span class="flex items-center gap-3">
+                <span class="w-8 h-8 rounded-lg bg-gradient-to-br ${tb.bg} text-white flex items-center justify-center text-sm">${tb.emoji}</span>
+                <span>${tb.label}</span>
+              </span>
+              <span class="opacity-60">›</span>
+            </button>
+          `;
+        }).join('');
+
+        document.getElementById('admin-mobile-nav').innerHTML = tabs.map((tb) => `
+          <button data-tab="${tb.id}" class="admin-tab-btn flex-1 flex flex-col items-center py-1 text-[11px] font-bold ${state.activeTab === tb.id ? 'text-indigo-600' : 'text-slate-500'}">
+            <span class="text-base">${tb.emoji}</span>
+            <span>${tb.label.split(' ')[0]}</span>
+          </button>
+        `).join('');
+
+        document.querySelectorAll('.admin-tab-btn').forEach((b) => {
+          b.addEventListener('click', async () => {
+            state.activeTab = b.dataset.tab;
+            if (state.activeTab === 'management_details' || state.activeTab === 'teacher_details') {
+              await loadSelectedSchoolStaff();
+            } else if (state.activeTab === 'admin_details') {
+              await loadAdminDetails();
+            } else if (state.activeTab === 'users') {
+              await loadAuthUsers();
+            } else if (state.activeTab === 'schedule') {
+              await loadAdminSchedule();
+            } else if (state.activeTab === 'leaves') {
+              await loadAdminLeaves();
+            } else if (state.activeTab === 'log_status') {
+              await loadAdminActivityLogs();
+            }
+            renderAll();
+          });
+        });
+      }
+
+      function renderSchoolsTab() {
+        const q = state.searchQuery.trim().toLowerCase();
+        const filtered = state.schools.filter((s) =>
+          !q || s.name.toLowerCase().includes(q) || s.short_name.toLowerCase().includes(q) || String(s.udise).includes(q)
+        );
+        const totalStudents = state.schools.reduce((a, s) => a + (s.stats?.students || 0), 0);
+        const totalTeachers = state.schools.reduce((a, s) => a + (s.stats?.teachers || 0), 0);
+
+        return `
+          <div class="space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Main Admin Team Workspace</div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-0.5">Provisioned Schools &amp; Access</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">Add or delete schools, assign each school's specified name, and launch their bound Prototype or React App.</p>
+              </div>
+              <input id="school-search-input" type="search" placeholder="Search school name or UDISE…" value="${escapeHtml(state.searchQuery)}"
+                class="w-full sm:w-64 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Total Schools</div>
+                <div class="text-2xl font-extrabold text-indigo-600 mt-1">${state.schools.length}</div>
+              </div>
+              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Active Tenants</div>
+                <div class="text-2xl font-extrabold text-emerald-600 mt-1">${state.schools.filter((s) => s.status === 'ACTIVE').length}</div>
+              </div>
+              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Total Students (DB)</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1">${totalStudents}</div>
+              </div>
+              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Total Staff (DB)</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1">${totalTeachers}</div>
+              </div>
+            </div>
+
+            <!-- Schools Grid -->
+            ${filtered.length === 0 ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
+                <div class="text-sm font-bold text-slate-700">No schools found.</div>
+                <button id="empty-add-school-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">+ Add First School</button>
+              </div>
+            ` : `
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                ${filtered.map((sc) => {
+                  const [pOn, pTot] = countEnabled(sc.feature_access?.platforms);
+                  const [mOn, mTot] = countEnabled(sc.feature_access?.modules);
+                  const allGranted = sc.status === 'ACTIVE' && pOn === pTot && mOn === mTot;
+                  return `
+                    <div class="hub-tile bg-white rounded-2xl border ${sc.is_default ? 'border-indigo-300 ring-1 ring-indigo-200/70' : 'border-slate-200'} p-5 shadow-xs flex flex-col justify-between gap-4">
+                      <div class="space-y-2.5">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'}">
+                                ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'PRIVATE' : 'GOVERNMENT'}
+                              </span>
+                              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${sc.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+                                ${sc.status}
+                              </span>
+                              ${sc.is_default ? '<span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-amber-100 text-amber-900">★ DEFAULT SCHOOL</span>' : ''}
+                            </div>
+                            <h3 class="font-extrabold text-base sm:text-lg text-slate-900 mt-1.5">${escapeHtml(sc.name)}</h3>
+
+                            <!-- View Tab below School Name -->
+                            <div class="mt-2">
+                              <button type="button" data-view-sc="${sc.id}"
+                                class="toggle-view-sc-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-t-lg border text-xs font-extrabold cursor-pointer transition ${
+                                  state.expandedSchoolViews[sc.id]
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 rounded-b-lg'
+                                }">
+                                <span>👁️ View</span>
+                                <span class="text-[10px] opacity-85">${state.expandedSchoolViews[sc.id] ? '▲ Hide Details' : '▼ School Details'}</span>
+                              </button>
+                              ${state.expandedSchoolViews[sc.id] ? `
+                                <div class="p-3.5 rounded-b-xl rounded-tr-xl bg-slate-50 border border-indigo-200 text-xs space-y-2">
+                                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Branch</div>
+                                      <div class="font-bold text-slate-900">${escapeHtml(sc.branch || 'Main Campus')}</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">UDISE+ Code</div>
+                                      <div class="font-mono font-extrabold text-indigo-800">${escapeHtml(sc.udise)}</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">School Domain Email</div>
+                                      <div class="font-mono font-bold text-emerald-800 break-all">${escapeHtml(sc.domain_email || '—')}</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Mapped Login Domain</div>
+                                      <div class="font-mono font-semibold text-slate-700">@${escapeHtml(sc.email_domain || '')}</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Short Name &amp; Type</div>
+                                      <div class="font-semibold text-slate-800">${escapeHtml(sc.short_name)} (${sc.school_type === 'LOW_FEE_PRIVATE' ? 'Private' : 'Government'})</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">School UPI ID</div>
+                                      <div class="font-mono font-semibold text-slate-700">${escapeHtml(sc.upi_id || 'Not configured')}</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Custom Dashboard URL</div>
+                                      <div class="font-mono font-bold text-indigo-700 break-all">/${escapeHtml(sc.slug || 'school')}/dashboard</div>
+                                    </div>
+                                    <div>
+                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Brand Color &amp; Welcome</div>
+                                      <div class="flex items-center gap-1.5">
+                                        <span class="inline-block w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" style="background:${escapeHtml(sc.primary_color || '#4f46e5')}"></span>
+                                        <span class="truncate text-slate-700">${escapeHtml(sc.welcome_message || 'Default')}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div class="pt-2 border-t border-slate-200 space-y-1.5">
+                                    <div class="text-[10.5px] font-bold uppercase text-indigo-700">Unique School Login Pages (Custom URL Slug)</div>
+                                    ${[
+                                      ['management', '🏫 Management', 'text-indigo-700 bg-indigo-50 border-indigo-200'],
+                                      ['teacher', '👩‍🏫 Teacher', 'text-sky-700 bg-sky-50 border-sky-200'],
+                                      ['student', '🎓 Student', 'text-emerald-700 bg-emerald-50 border-emerald-200'],
+                                    ].map(([rKey, rLbl, rCls]) => {
+                                      const rel = (sc.login_urls && sc.login_urls[rKey]) || `/${sc.slug || 'school'}/login/${rKey}`;
+                                      const fullUrl = `${IS_HTTP ? window.location.origin : 'http://localhost'}${rel}`;
+                                      return `
+                                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
+                                          <div class="min-w-0">
+                                            <span class="font-bold text-[11px] text-slate-800 mr-1.5">${rLbl}:</span>
+                                            <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="font-mono text-[11px] font-bold text-indigo-700 hover:underline break-all">${escapeHtml(rel)}</a>
+                                          </div>
+                                          <div class="flex items-center gap-1 shrink-0">
+                                            <button type="button" data-copy-url="${escapeHtml(fullUrl)}" class="copy-login-url-btn px-2 py-0.5 rounded border border-slate-200 hover:bg-slate-100 text-[10.5px] font-bold text-slate-600 cursor-pointer">Copy</button>
+                                            <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="px-2 py-0.5 rounded border text-[10.5px] font-bold ${rCls}">Open ↗</a>
+                                          </div>
+                                        </div>
+                                      `;
+                                    }).join('')}
+                                  </div>
+                                  <div class="pt-1.5 border-t border-slate-200">
+                                    <div class="text-[10.5px] font-bold uppercase text-slate-400">Campus Address</div>
+                                    <div class="text-slate-700 font-medium">${escapeHtml(sc.address || 'Not provided')}</div>
+                                  </div>
+                                  <div class="flex flex-wrap gap-2 pt-1 text-[11px] font-bold text-slate-600">
+                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🔑 ${sc.stats?.auth_users || 0} Login Accounts</span>
+                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🏛️ ${sc.stats?.management_members || 0} Management</span>
+                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">👩‍🏫 ${sc.stats?.teachers || 0} Teachers</span>
+                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🎓 ${sc.stats?.students || 0} Students</span>
+                                  </div>
+                                </div>
+                              ` : `
+                                <div class="text-xs text-slate-500 mt-1">
+                                  Branch: <strong class="text-slate-700">${escapeHtml(sc.branch || 'Main Campus')}</strong> • UDISE+: <span class="font-mono font-bold text-slate-700">${escapeHtml(sc.udise)}</span>
+                                </div>
+                              `}
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Live Tenant DB Counts -->
+                        <div class="grid grid-cols-4 gap-2 pt-1 text-center">
+                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.students || 0}</div>
+                            <div class="text-[10.5px] font-semibold text-slate-500">Students</div>
+                          </div>
+                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.teachers || 0}</div>
+                            <div class="text-[10.5px] font-semibold text-slate-500">Teachers</div>
+                          </div>
+                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.classes || 0}</div>
+                            <div class="text-[10.5px] font-semibold text-slate-500">Classes</div>
+                          </div>
+                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                            <div class="text-sm font-extrabold text-emerald-700">${pOn}/${pTot} • ${mOn}/${mTot}</div>
+                            <div class="text-[10.5px] font-semibold text-slate-500">Sys • Mods</div>
+                          </div>
+                        </div>
+
+                        <!-- Dedicated School Launchers & Custom Slug Login Links -->
+                        <div class="space-y-2 pt-1">
+                          <div class="flex flex-wrap gap-1.5">
+                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/management" target="_blank" rel="noreferrer"
+                              class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold">
+                              🏫 Mgmt Login ↗
+                            </a>
+                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/teacher" target="_blank" rel="noreferrer"
+                              class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-bold">
+                              👩‍🏫 Teacher Login ↗
+                            </a>
+                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/student" target="_blank" rel="noreferrer"
+                              class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                              🎓 Student Login ↗
+                            </a>
+                          </div>
+                          <div class="flex flex-wrap gap-2">
+                            <a href="${schoolProtoUrl(sc)}" target="_blank" rel="noreferrer"
+                              class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs">
+                              🚀 Open Prototype ↗
+                            </a>
+                            <a href="${schoolAppUrl(sc)}" data-open-app-sc="${sc.id}" target="_blank"
+                              class="open-react-app-btn px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
+                              💻 Open React App ↗
+                            </a>
+                            <a href="${API_BASE}/export/udise?school_id=${sc.id}"
+                              class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold">
+                              ⬇ DB CSV
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Admin Actions Footer -->
+                      <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap gap-1.5">
+                          ${!allGranted ? `
+                            <button type="button" data-grant-all="${sc.id}" class="grant-all-btn px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer">
+                              ✓ Grant All Access
+                            </button>
+                          ` : '<span class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">✓ Full Access Granted</span>'}
+                          ${!sc.is_default ? `
+                            <button type="button" data-set-def="${sc.id}" class="set-def-btn px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer">
+                              Set Default
+                            </button>
+                          ` : ''}
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" data-manage-access="${sc.id}" class="manage-access-btn px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">
+                            🔐 Access
+                          </button>
+                          <button type="button" data-edit-sc="${sc.id}" class="edit-sc-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+                            Edit
+                          </button>
+                          <button type="button" data-del-sc="${sc.id}" class="del-sc-btn px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      function renderAccessTab() {
+        const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+        if (!sc) return '<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">Add a school first to configure feature &amp; system access grants.</div>';
+        const fa = sc.feature_access || fullFeatureAccess();
+        const uip = sc.ui_preferences || { scrollable_sidebar: true, hide_active_class_in_leaves: true, hide_active_class_in_schedule: true, hide_active_class_all_views: false };
+
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-extrabold text-slate-900">🔐 Feature, Prototype, App &amp; Database Access Matrix</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Grant or toggle access for each school across the Prototype, React App, Main System, and PostgreSQL Database.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="access-school-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900">
+                  ${state.schools.map((x) => `<option value="${x.id}" ${x.id === sc.id ? 'selected' : ''}>${escapeHtml(x.short_name)} (${escapeHtml(x.udise)})</option>`).join('')}
+                </select>
+                <button id="access-grant-all-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
+                  ✓ Grant All Features &amp; Systems
+                </button>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div>
+                  <div class="font-extrabold text-lg text-slate-900">${escapeHtml(sc.name)}</div>
+                  <div class="text-xs text-slate-500">UDISE: <span class="font-mono font-bold">${escapeHtml(sc.udise)}</span> • Status: <strong>${sc.status}</strong></div>
+                </div>
+                <button id="toggle-school-status-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                  sc.status === 'ACTIVE' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'
+                }">
+                  ${sc.status === 'ACTIVE' ? 'Suspend School Access' : 'Activate School Access'}
+                </button>
+              </div>
+
+              <div>
+                <div class="text-xs font-extrabold uppercase tracking-wide text-indigo-700 mb-2.5">Platform &amp; Core System Grants</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${PLATFORM_META.map((p) => `
+                    <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer">
+                      <input type="checkbox" class="mat-plat-chk mt-1 w-4 h-4 accent-indigo-600" data-plat="${p.key}" ${fa.platforms?.[p.key] !== false ? 'checked' : ''} />
+                      <div>
+                        <div class="font-bold text-sm text-slate-900">${p.label}</div>
+                        <div class="text-xs text-slate-500">${p.desc}</div>
+                      </div>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div>
+                <div class="text-xs font-extrabold uppercase tracking-wide text-emerald-700 mb-2.5">All Prototype &amp; App Feature Modules</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  ${MODULE_META.map((m) => `
+                    <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer text-xs sm:text-sm font-semibold text-slate-800">
+                      <input type="checkbox" class="mat-mod-chk w-4 h-4 accent-emerald-600" data-mod="${m.key}" ${fa.modules?.[m.key] !== false ? 'checked' : ''} />
+                      <span>${m.emoji} ${m.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div>
+                <div class="text-xs font-extrabold uppercase tracking-wide text-sky-700 mb-2.5">UI &amp; Layout Preferences (Synced to Prototype, App &amp; Database)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${UI_PREF_META.map((u) => {
+                    const checked = uip[u.key] !== undefined ? Boolean(uip[u.key]) : u.def;
+                    return `
+                      <label class="flex items-start gap-3 p-3.5 rounded-xl border border-sky-100 bg-sky-50/40 cursor-pointer">
+                        <input type="checkbox" class="mat-uipref-chk mt-1 w-4 h-4 accent-sky-600" data-uipref="${u.key}" ${checked ? 'checked' : ''} />
+                        <div>
+                          <div class="font-bold text-xs sm:text-sm text-slate-900">${u.label}</div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${u.desc}</div>
+                        </div>
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="flex justify-end pt-2 border-t border-slate-100">
+                <button id="save-access-matrix-btn" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">
+                  💾 Save Access Grants &amp; UI Preferences for ${escapeHtml(sc.short_name)}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      async function loadAdminSchedule(silent = false) {
+        try {
+          const sid = state.scheduleSchoolId || state.selectedSchoolId || (state.schools[0] && state.schools[0].id);
+          if (!sid) return;
+          state.scheduleSchoolId = Number(sid);
+          const p = new URLSearchParams({ view: 'management', school_id: String(sid) });
+          if (state.scheduleTeacherId) p.set('teacher_id', String(state.scheduleTeacherId));
+          const data = await apiFetch('/teacher-schedules?' + p.toString());
+          const prevSig = JSON.stringify(state.scheduleData || {});
+          state.scheduleData = data;
+          if (data.active_teacher && (!state.scheduleTeacherId || !((data.teachers || []).some((t) => String(t.id) === String(state.scheduleTeacherId))))) {
+            state.scheduleTeacherId = String(data.active_teacher.id);
+          }
+          if (!silent || prevSig !== JSON.stringify(data)) {
+            if (state.activeTab === 'schedule' && !state.scheduleDirty) {
+              const activeEl = document.activeElement;
+              const typingInEditor = activeEl && activeEl.closest && activeEl.closest('#adm-sch-form');
+              if (!typingInEditor) renderAll();
+            }
+          }
+        } catch (err) {
+          if (!silent) showToast(err.message || 'Could not load weekly schedule', 'rose');
+        }
+      }
+
+      function renderAdminScheduleTab() {
+        const schools = state.schools || [];
+        const sid = state.scheduleSchoolId || state.selectedSchoolId || (schools[0] && schools[0].id);
+        const sd = state.scheduleData || {
+          school_name: '',
+          classes: ['1-A','2-A','3-A','4-A','5-A','6-A','7-A','8-A','9-A','10-A'],
+          active_teacher: null,
+          teachers: [],
+          teacher_loads: [],
+          days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+          periods: [
+            { period_no: 1, start_time: '09:00', end_time: '09:45' },
+            { period_no: 2, start_time: '09:45', end_time: '10:30' },
+            { period_no: 3, start_time: '10:45', end_time: '11:30' },
+            { period_no: 4, start_time: '11:30', end_time: '12:15' },
+            { period_no: 5, start_time: '13:00', end_time: '13:45' },
+            { period_no: 6, start_time: '13:45', end_time: '14:30' },
+          ],
+          today_day: 'MONDAY',
+          last_updated_at: '',
+          last_updated_by_role: '',
+          last_updated_by_name: '',
+          slots: [],
+          substitutions: [],
+          summary: { teaching_periods: 0, free_periods: 0, today_periods: 0, classes_covered: [], substitution_count: 0 },
+        };
+        const DAYS = sd.days || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+        const DAY_SHORT = { MONDAY: 'Mon', TUESDAY: 'Tue', WEDNESDAY: 'Wed', THURSDAY: 'Thu', FRIDAY: 'Fri', SATURDAY: 'Sat' };
+        const PERIODS = sd.periods || [];
+        const slots = Array.isArray(sd.slots) ? sd.slots : [];
+        const maxP = slots.reduce((m, s) => Math.max(m, Number(s.period_no || 0)), 6);
+        const displayPeriods = PERIODS.filter((p) => p.period_no <= Math.max(6, maxP));
+        const lookup = {};
+        slots.forEach((s) => { lookup[`${s.day_of_week}::${s.period_no}`] = s; });
+
+        const teachersList = Array.isArray(sd.teachers) ? sd.teachers : [];
+        const loads = Array.isArray(sd.teacher_loads) ? sd.teacher_loads : [];
+        const activeT = sd.active_teacher || teachersList.find((x) => String(x.id) === String(state.scheduleTeacherId)) || teachersList[0] || null;
+        const classesList = Array.isArray(sd.classes) && sd.classes.length ? sd.classes : ['1-A','2-A','3-A','4-A','5-A','6-A','7-A','8-A','9-A','10-A'];
+        const todayDay = sd.today_day || 'MONDAY';
+        const sum = sd.summary || { teaching_periods: 0, free_periods: 0, today_periods: 0, classes_covered: [] };
+        const subs = Array.isArray(sd.substitutions) ? sd.substitutions : [];
+        const mode = state.scheduleViewMode || 'grid';
+        const fDay = state.scheduleFilterDay || 'ALL';
+        const form = state.scheduleForm || {
+          id: null, day_of_week: 'MONDAY', period_no: 1, start_time: '09:00', end_time: '09:45',
+          grade: (activeT && activeT.primary_class_section) || classesList[0] || '5-A',
+          subject: (activeT && activeT.subject) || '', room: '', slot_type: 'CLASS', notes: '',
+        };
+        const slotStyle = (st) => ({
+          CLASS: ['bg-blue-50 border-blue-200 text-blue-800', 'Class'],
+          LAB: ['bg-emerald-50 border-emerald-200 text-emerald-800', 'Lab'],
+          FREE: ['bg-slate-50 border-slate-200 text-slate-600', 'Free / Prep'],
+          DUTY: ['bg-amber-50 border-amber-200 text-amber-800', 'Duty'],
+          ACTIVITY: ['bg-purple-50 border-purple-200 text-purple-800', 'Activity'],
+          SUBSTITUTION: ['bg-rose-50 border-rose-200 text-rose-800', 'Sub'],
+        }[st] || ['bg-blue-50 border-blue-200 text-blue-800', st]);
+        const agendaDays = fDay === 'ALL' ? DAYS : DAYS.filter((d) => d === fDay);
+
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-teal-700">Live Synchronized Timetable • Admin, Management &amp; App</div>
+                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🗓️ Weekly Schedule</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  ${activeT ? `${escapeHtml(sd.school_name || '')} • ${escapeHtml(activeT.full_name)} (${escapeHtml(activeT.emp_code || 'Staff')} • ${escapeHtml(activeT.subject || 'Faculty')})` : 'Select a school and teacher to view or manage their Mon–Sat timetable'}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="adm-sch-school" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
+                  ${schools.map((s) => `<option value="${s.id}" ${Number(sid) === Number(s.id) ? 'selected' : ''}>🏫 ${escapeHtml(s.short_name)}</option>`).join('')}
+                </select>
+                ${teachersList.length ? `
+                  <select id="adm-sch-teacher" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
+                    ${teachersList.map((tr) => `<option value="${tr.id}" ${activeT && String(tr.id) === String(activeT.id) ? 'selected' : ''}>👩‍🏫 ${tr.emp_code ? escapeHtml(tr.emp_code) + ' • ' : ''}${escapeHtml(tr.full_name)} (${escapeHtml(tr.subject || 'Faculty')})</option>`).join('')}
+                  </select>
+                ` : ''}
+                <div class="inline-flex bg-white p-0.5 rounded-xl border border-slate-200">
+                  <button type="button" data-adm-sch-mode="grid" class="adm-sch-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${mode === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-600'}">Weekly Grid</button>
+                  <button type="button" data-adm-sch-mode="agenda" class="adm-sch-mode-btn px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${mode === 'agenda' ? 'bg-teal-600 text-white' : 'text-slate-600'}">Day Agenda</button>
+                </div>
+                <button id="adm-sch-refresh" type="button" class="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold cursor-pointer">🔄 Sync</button>
+                <button id="adm-sch-csv" type="button" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">⬇ CSV</button>
+              </div>
+            </div>
+
+            <!-- Live Management Sync Banner -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+              <div class="flex items-center gap-2 font-bold text-emerald-900">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>Live DB Sync Active — Any updates made by School Management sync automatically here &amp; in the App</span>
+              </div>
+              <div class="font-mono text-[11px] font-semibold text-emerald-800">
+                ${sd.last_updated_at ? `Last updated: ${escapeHtml(sd.last_updated_at)}${sd.last_updated_by_name ? ` by ${escapeHtml(sd.last_updated_by_name)} (${escapeHtml(sd.last_updated_by_role || 'system')})` : ''}` : 'Synced with PostgreSQL'}
+              </div>
+            </div>
+
+            <!-- Faculty Quick-Switch Load Strip -->
+            ${loads.length > 0 ? `
+              <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2">
+                <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">School Faculty Timetable Overview (${loads.length} Teachers) — Click to inspect</div>
+                <div class="flex flex-wrap gap-2">
+                  ${loads.map((ld) => {
+                    const isSel = activeT && Number(ld.teacher_id) === Number(activeT.id);
+                    return `
+                      <button type="button" data-adm-pick-teacher="${ld.teacher_id}"
+                        class="adm-pick-teacher-btn px-3 py-1.5 rounded-xl border text-left text-xs transition cursor-pointer ${
+                          isSel ? 'bg-blue-600 text-white border-blue-600 shadow-xs' : 'bg-slate-50 hover:bg-blue-50 text-slate-800 border-slate-200'
+                        }">
+                        <span class="font-extrabold">${escapeHtml(ld.full_name)}</span>
+                        <span class="${isSel ? 'text-blue-100' : 'text-slate-500'} ml-1.5 font-semibold">${ld.teaching_periods} cls / ${ld.free_periods} prep</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="bg-blue-50/70 rounded-2xl p-3.5 border border-blue-200"><div class="text-[11px] font-bold uppercase text-blue-700">Today (${DAY_SHORT[todayDay] || todayDay})</div><div class="text-2xl font-extrabold text-blue-900 mt-1">${sum.today_periods || 0} Periods</div></div>
+              <div class="bg-white rounded-2xl p-3.5 border border-slate-200"><div class="text-[11px] font-bold uppercase text-slate-500">Weekly Teaching</div><div class="text-2xl font-extrabold text-slate-900 mt-1">${sum.teaching_periods || 0}</div></div>
+              <div class="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200"><div class="text-[11px] font-bold uppercase text-emerald-700">Free / Prep</div><div class="text-2xl font-extrabold text-emerald-800 mt-1">${sum.free_periods || 0}</div></div>
+              <div class="bg-white rounded-2xl p-3.5 border border-slate-200"><div class="text-[11px] font-bold uppercase text-slate-500">Classes Covered</div><div class="text-xs font-extrabold text-slate-800 mt-2">${(sum.classes_covered || []).length ? sum.classes_covered.map((c) => 'Class ' + escapeHtml(c)).join(', ') : '—'}</div></div>
+            </div>
+
+            ${subs.length ? `
+              <div class="bg-rose-50 rounded-2xl border border-rose-200 p-4 space-y-2">
+                <div class="text-xs font-extrabold text-rose-800">🔄 Active Substitution Duties (${subs.length})</div>
+                ${subs.map((sb) => `<div class="bg-white rounded-xl border border-rose-200 px-3 py-2 text-xs text-rose-900"><strong>${escapeHtml(sb.start_date)}${sb.end_date !== sb.start_date ? ' → ' + escapeHtml(sb.end_date) : ''}</strong> — Covering for <strong>${escapeHtml(sb.absent_teacher_name)}</strong>${sb.grade ? ` (Class ${escapeHtml(sb.grade)})` : ''} • ${escapeHtml(sb.leave_type)}</div>`).join('')}
+              </div>
+            ` : ''}
+
+            <!-- Admin Slot Editor (Changes sync instantly to Management & App) -->
+            <form id="adm-sch-form" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-extrabold text-sm text-slate-900">${form.id ? `✎ Edit Period Slot (${DAY_SHORT[form.day_of_week]} P${form.period_no})` : '+ Assign / Update Period Slot (Click any grid cell below)'}</div>
+                <div class="flex gap-2">
+                  <button id="adm-sch-seed-btn" type="button" class="px-3 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold cursor-pointer">✨ Auto-Generate Mon–Sat</button>
+                  ${form.id ? `<button id="adm-sch-del-btn" data-slot-id="${form.id}" type="button" class="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Remove Slot</button>` : ''}
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+                <label class="block text-[11px] font-bold text-slate-600">Day
+                  <select id="adm-sch-day" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold">
+                    ${DAYS.map((d) => `<option value="${d}" ${form.day_of_week === d ? 'selected' : ''}>${DAY_SHORT[d]}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Period
+                  <select id="adm-sch-pno" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold">
+                    ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}" ${Number(form.period_no) === n ? 'selected' : ''}>P${n}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Start
+                  <input id="adm-sch-st" type="time" value="${escapeHtml(form.start_time || '09:00')}" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">End
+                  <input id="adm-sch-et" type="time" value="${escapeHtml(form.end_time || '09:45')}" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Type
+                  <select id="adm-sch-type" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold">
+                    ${[['CLASS', 'Class'], ['LAB', 'Lab'], ['FREE', 'Free/Prep'], ['DUTY', 'Duty'], ['ACTIVITY', 'Activity'], ['SUBSTITUTION', 'Sub']].map(([v, l]) => `<option value="${v}" ${form.slot_type === v ? 'selected' : ''}>${l}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Class
+                  <select id="adm-sch-grade" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold">
+                    <option value="">— None —</option>
+                    ${classesList.map((c) => `<option value="${escapeHtml(c)}" ${form.grade === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Subject
+                  <input id="adm-sch-sub" type="text" value="${escapeHtml(form.subject || '')}" placeholder="Mathematics" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                </label>
+                <label class="block text-[11px] font-bold text-slate-600">Room
+                  <input id="adm-sch-room" type="text" value="${escapeHtml(form.room || '')}" placeholder="Room 5-A" class="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="adm-sch-notes" type="text" value="${escapeHtml(form.notes || '')}" placeholder="Optional notes..." class="flex-1 min-w-[180px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
+                <button type="submit" class="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer">💾 Save &amp; Sync Slot</button>
+              </div>
+            </form>
+
+            ${mode === 'grid' ? `
+              <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
+                <table class="w-full min-w-[740px] text-left text-xs border-collapse">
+                  <thead>
+                    <tr class="bg-slate-50 border-b-2 border-slate-200">
+                      <th class="px-3 py-2.5 w-28 text-[11px] uppercase text-slate-500">Period / Time</th>
+                      ${DAYS.map((day) => {
+                        const isT = day === todayDay;
+                        return `<th class="px-2 py-2.5 text-center border-l border-slate-200 ${isT ? 'bg-blue-50 text-blue-700' : 'text-slate-700'} font-extrabold">${DAY_SHORT[day]}${isT ? ' <span class="px-1.5 py-0.5 rounded-full bg-blue-600 text-white text-[9.5px]">TODAY</span>' : ''}</th>`;
+                      }).join('')}
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${displayPeriods.map((pObj) => `
+                      <tr>
+                        <td class="px-3 py-2.5 bg-slate-50 font-bold text-slate-700 align-top">
+                          <div>Period ${pObj.period_no}</div>
+                          <div class="text-[10.5px] font-mono text-slate-500 mt-0.5">${escapeHtml(pObj.start_time)}–${escapeHtml(pObj.end_time)}</div>
+                        </td>
+                        ${DAYS.map((day) => {
+                          const sl = lookup[`${day}::${pObj.period_no}`] || null;
+                          const isT = day === todayDay;
+                          if (!sl) {
+                            return `<td data-adm-pick-day="${day}" data-adm-pick-pno="${pObj.period_no}" class="adm-sch-cell px-2 py-2 border-l border-slate-100 text-center cursor-pointer hover:bg-slate-50 ${isT ? 'bg-blue-50/30' : ''}"><span class="text-[11px] text-slate-300">+ Assign</span></td>`;
+                          }
+                          const [cls, tag] = slotStyle(sl.slot_type);
+                          return `
+                            <td data-adm-pick-day="${day}" data-adm-pick-pno="${pObj.period_no}" class="adm-sch-cell p-1.5 border-l border-slate-100 align-top cursor-pointer ${isT ? 'bg-blue-50/30' : ''}">
+                              <div class="rounded-xl border p-2 min-h-[60px] ${cls}">
+                                <div class="flex items-center justify-between gap-1">
+                                  <span class="text-[9.5px] font-extrabold uppercase">${tag}</span>
+                                  ${sl.grade ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-900 text-[10px] font-extrabold">${escapeHtml(sl.grade)}</span>` : ''}
+                                </div>
+                                <div class="font-extrabold text-slate-900 text-xs mt-1 leading-tight">${escapeHtml(sl.subject)}</div>
+                                ${sl.room ? `<div class="text-[10px] text-slate-600 mt-0.5">📍 ${escapeHtml(sl.room)}</div>` : ''}
+                              </div>
+                            </td>
+                          `;
+                        }).join('')}
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : `
+              <div class="space-y-3">
+                <div class="flex flex-wrap gap-1.5">
+                  ${['ALL', ...DAYS].map((d) => `<button type="button" data-adm-sch-day="${d}" class="adm-sch-day-btn px-3 py-1 rounded-full border text-xs font-bold cursor-pointer ${fDay === d ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'}">${d === 'ALL' ? 'All Days' : (d === todayDay ? DAY_SHORT[d] + ' (Today)' : DAY_SHORT[d])}</button>`).join('')}
+                </div>
+                ${agendaDays.map((day) => {
+                  const dSlots = slots.filter((s) => s.day_of_week === day);
+                  const isT = day === todayDay;
+                  return `
+                    <div class="bg-white rounded-2xl border ${isT ? 'border-blue-300 bg-blue-50/20' : 'border-slate-200'} p-4 space-y-2.5">
+                      <div class="flex items-center justify-between">
+                        <strong class="text-sm ${isT ? 'text-blue-700' : 'text-slate-900'}">${day.charAt(0) + day.slice(1).toLowerCase()}${isT ? ' • Today' : ''}</strong>
+                        <span class="text-xs font-bold text-slate-500">${dSlots.filter((s) => s.slot_type !== 'FREE').length} class period(s)</span>
+                      </div>
+                      ${dSlots.length === 0 ? '<div class="text-xs text-slate-400">No periods scheduled.</div>' : dSlots.map((sl) => {
+                        const [cls, tag] = slotStyle(sl.slot_type);
+                        return `
+                          <div data-adm-pick-day="${day}" data-adm-pick-pno="${sl.period_no}" class="adm-sch-cell flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl border ${cls} cursor-pointer">
+                            <div>
+                              <div class="text-[10.5px] font-extrabold uppercase">Period ${sl.period_no} • ${escapeHtml(sl.start_time)}–${escapeHtml(sl.end_time)} • ${tag}</div>
+                              <div class="font-bold text-xs sm:text-sm text-slate-900 mt-0.5">${escapeHtml(sl.subject)}${sl.grade ? ' — Class ' + escapeHtml(sl.grade) : ''}</div>
+                              ${sl.notes ? `<div class="text-[11px] text-slate-600">${escapeHtml(sl.notes)}</div>` : ''}
+                            </div>
+                            ${sl.room ? `<span class="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700 text-xs font-bold">📍 ${escapeHtml(sl.room)}</span>` : ''}
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      async function loadAdminLeaves() {
+        try {
+          const p = new URLSearchParams({ view: 'management' });
+          if (state.admLeaveSchool && state.admLeaveSchool !== 'all') p.set('school_id', String(state.admLeaveSchool));
+          if (state.admLeaveRole && state.admLeaveRole !== 'ALL') p.set('applicant_role', state.admLeaveRole);
+          if (state.admLeaveStatus && state.admLeaveStatus !== 'ALL') p.set('status', state.admLeaveStatus);
+          const data = await apiFetch('/leaves?' + p.toString());
+          state.adminLeaves = Array.isArray(data.leaves) ? data.leaves : [];
+          state.adminLeaveSummary = data.summary || { total: state.adminLeaves.length, pending: 0, recommended: 0, approved: 0, rejected: 0 };
+        } catch (err) {
+          showToast(err.message || 'Could not load leave approvals', 'rose');
+        }
+      }
+
+      function renderAdminLeavesTab() {
+        const list = Array.isArray(state.adminLeaves) ? state.adminLeaves : [];
+        const sum = state.adminLeaveSummary || { total: list.length, pending: 0, recommended: 0, approved: 0, rejected: 0, management_pending: 0, teacher_pending: 0 };
+        const schools = (state.overview && state.overview.schools) || [];
+        const fSchool = state.admLeaveSchool || 'all';
+        const fRole = state.admLeaveRole || 'ALL';
+        const fStatus = state.admLeaveStatus || 'ALL';
+        const stCls = (s) => ({
+          PENDING: 'bg-amber-100 text-amber-800 border-amber-200',
+          RECOMMENDED: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+          APPROVED: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          REJECTED: 'bg-rose-100 text-rose-800 border-rose-200',
+          CANCELLED: 'bg-slate-100 text-slate-600 border-slate-200',
+        }[s] || 'bg-slate-100 text-slate-700 border-slate-200');
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Level 3 — Central Trust / Main Admin Approval Authority</div>
+                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">📝 Leave Approvals — Management, Teachers &amp; Students</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Approve Principal/Management leaves &amp; escalated staff requests across all provisioned schools (auto-syncs with attendance)</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="adm-lv-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold cursor-pointer">🔄 Refresh</button>
+                <button id="adm-lv-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">⬇ Export CSV</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div class="bg-indigo-50/70 rounded-2xl p-3.5 border border-indigo-200"><div class="text-[11px] font-bold uppercase text-indigo-700">Management Pending</div><div class="text-2xl font-extrabold text-indigo-900 mt-1">${sum.management_pending || 0}</div></div>
+              <div class="bg-sky-50/70 rounded-2xl p-3.5 border border-sky-200"><div class="text-[11px] font-bold uppercase text-sky-700">Teacher Pending/Esc.</div><div class="text-2xl font-extrabold text-sky-900 mt-1">${sum.teacher_pending || 0}</div></div>
+              <div class="bg-amber-50/70 rounded-2xl p-3.5 border border-amber-200"><div class="text-[11px] font-bold uppercase text-amber-700">All Pending</div><div class="text-2xl font-extrabold text-amber-800 mt-1">${(sum.pending || 0) + (sum.recommended || 0)}</div></div>
+              <div class="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200"><div class="text-[11px] font-bold uppercase text-emerald-700">Approved</div><div class="text-2xl font-extrabold text-emerald-800 mt-1">${sum.approved || 0}</div></div>
+              <div class="bg-rose-50/70 rounded-2xl p-3.5 border border-rose-200"><div class="text-[11px] font-bold uppercase text-rose-700">Rejected</div><div class="text-2xl font-extrabold text-rose-800 mt-1">${sum.rejected || 0}</div></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap gap-2.5">
+              <select id="adm-lv-school" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold">
+                <option value="all" ${fSchool === 'all' ? 'selected' : ''}>All Schools</option>
+                ${schools.map((s) => `<option value="${s.id}" ${String(fSchool) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
+              </select>
+              <select id="adm-lv-role" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold">
+                <option value="ALL" ${fRole === 'ALL' ? 'selected' : ''}>All Roles</option>
+                <option value="management" ${fRole === 'management' ? 'selected' : ''}>🏛️ Management / Principals</option>
+                <option value="teacher" ${fRole === 'teacher' ? 'selected' : ''}>👩‍🏫 Teachers</option>
+                <option value="student" ${fRole === 'student' ? 'selected' : ''}>🎓 Students</option>
+              </select>
+              <select id="adm-lv-status" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold">
+                <option value="ALL" ${fStatus === 'ALL' ? 'selected' : ''}>All Statuses</option>
+                <option value="PENDING" ${fStatus === 'PENDING' ? 'selected' : ''}>Pending</option>
+                <option value="RECOMMENDED" ${fStatus === 'RECOMMENDED' ? 'selected' : ''}>Escalated / Recommended</option>
+                <option value="APPROVED" ${fStatus === 'APPROVED' ? 'selected' : ''}>Approved</option>
+                <option value="REJECTED" ${fStatus === 'REJECTED' ? 'selected' : ''}>Rejected</option>
+              </select>
+            </div>
+
+            <div class="space-y-3">
+              ${list.length === 0 ? `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">No leave requests match this filter yet.</div>` : list.map((lr) => {
+                const isOpen = lr.status === 'PENDING' || lr.status === 'RECOMMENDED';
+                const rBadge = lr.applicant_role === 'management' ? 'bg-indigo-100 text-indigo-800' : lr.applicant_role === 'teacher' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800';
+                return `
+                  <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase ${rBadge}">${escapeHtml(lr.applicant_role === 'management' && lr.applicant_designation ? lr.applicant_designation : lr.applicant_role)}</span>
+                          <span class="font-bold text-sm text-slate-900">${escapeHtml(lr.applicant_name)}</span>
+                          <span class="text-xs font-semibold text-indigo-700">${escapeHtml(lr.school_name || '')}</span>
+                          ${lr.grade ? `<span class="text-xs text-slate-500">• Class ${escapeHtml(lr.grade)}</span>` : ''}
+                        </div>
+                        <div class="text-xs font-semibold text-slate-700 mt-1">
+                          📅 ${escapeHtml(lr.start_date)}${lr.end_date !== lr.start_date ? ' → ' + escapeHtml(lr.end_date) : ''} (${lr.total_days} day${lr.total_days === 1 ? '' : 's'} • ${escapeHtml(lr.leave_type)})
+                          ${lr.handover_to ? `<span class="ml-2 text-indigo-700">🤝 Acting-in-Charge: ${escapeHtml(lr.handover_to)}</span>` : ''}
+                          ${lr.substitute_teacher_name ? `<span class="ml-2 text-sky-700">🔄 Substitute: ${escapeHtml(lr.substitute_teacher_name)}</span>` : ''}
+                        </div>
+                      </div>
+                      <div class="text-right">
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${stCls(lr.status)}">${escapeHtml(lr.status)}</span>
+                        <div class="text-[10.5px] text-slate-500 mt-1">Stage: <strong>${escapeHtml(({ L1_TEACHER: 'L1: Class Teacher', L2_MANAGEMENT: 'L2: Principal / VP', L2_PRINCIPAL_VP: 'L2: Principal / VP', L2_PRINCIPAL: 'L2: Principal', L3_ADMIN: 'L3: Main Admin', COMPLETED: 'Closed' }[lr.approval_stage] || lr.approval_stage))}</strong></div>
+                      </div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
+                      <strong>Reason:</strong> ${escapeHtml(lr.reason)}
+                      ${lr.attachment_note ? `<div class="text-[11px] text-slate-500 mt-1">📎 ${escapeHtml(lr.attachment_note)}</div>` : ''}
+                    </div>
+                    ${(lr.l1_reviewer_name || lr.final_reviewer_name) ? `
+                      <div class="text-[11px] text-slate-500 flex flex-wrap gap-3">
+                        ${lr.l1_reviewer_name ? `<span>✓ L1 (${escapeHtml(lr.l1_action)}): <strong>${escapeHtml(lr.l1_reviewer_name)}</strong>${lr.l1_remarks ? ` — "${escapeHtml(lr.l1_remarks)}"` : ''}</span>` : ''}
+                        ${lr.final_reviewer_name ? `<span>✓ Final (${escapeHtml(lr.status)}): <strong>${escapeHtml(lr.final_reviewer_name)}</strong>${lr.final_remarks ? ` — "${escapeHtml(lr.final_remarks)}"` : ''} (${escapeHtml(lr.final_at)})</span>` : ''}
+                      </div>
+                    ` : ''}
+                    ${isOpen ? `
+                      <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                        <input data-adm-lv-rem="${lr.id}" type="text" placeholder="Main Admin approval / rejection remarks..." class="adm-lv-rem flex-1 min-w-[180px] rounded-xl border border-slate-300 px-3 py-1.5 text-xs">
+                        <button type="button" data-adm-lv-id="${lr.id}" data-adm-lv-act="APPROVE" class="adm-lv-act px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">✓ Approve Leave</button>
+                        <button type="button" data-adm-lv-id="${lr.id}" data-adm-lv-act="REJECT" class="adm-lv-act px-3.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">✕ Reject</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      async function loadAdminActivityLogs() {
+        try {
+          const p = new URLSearchParams();
+          if (state.logSchoolFilter && state.logSchoolFilter !== 'all') p.set('school_id', String(state.logSchoolFilter));
+          if (state.logRoleFilter && state.logRoleFilter !== 'ALL') p.set('actor_role', state.logRoleFilter);
+          if (state.logActionFilter && state.logActionFilter !== 'ALL') p.set('action_type', state.logActionFilter);
+          if (state.logModuleFilter && state.logModuleFilter !== 'ALL') p.set('module', state.logModuleFilter);
+          if (state.logStartDate) p.set('start_date', state.logStartDate);
+          if (state.logEndDate) p.set('end_date', state.logEndDate);
+          if (state.logSearch && state.logSearch.trim()) p.set('search', state.logSearch.trim());
+          const data = await apiFetch('/activity-logs?' + p.toString());
+          state.activityLogs = Array.isArray(data.logs) ? data.logs : [];
+          state.activityLogSummary = data.summary || { total: state.activityLogs.length };
+          state.activityLogModules = data.modules || [];
+        } catch (err) {
+          showToast(err.detail || 'Could not load activity logs', 'rose');
+        }
+      }
+
+      function renderAdminLogStatusTab() {
+        const logs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+        const sum = state.activityLogSummary || { total: logs.length, teacher_count: 0, student_count: 0, add_count: 0, update_count: 0, entry_count: 0, delete_count: 0 };
+        const mods = Array.isArray(state.activityLogModules) ? state.activityLogModules : [];
+        const schools = (state.overview && state.overview.schools) || [];
+        const fSchool = state.logSchoolFilter || 'all';
+        const fRole = state.logRoleFilter || 'ALL';
+        const fAct = state.logActionFilter || 'ALL';
+        const fMod = state.logModuleFilter || 'ALL';
+        const badgeCls = (act) => ({
+          ADD: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          DELETE: 'bg-rose-100 text-rose-800 border-rose-200',
+          ENTRY: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+          UPDATE: 'bg-sky-100 text-sky-800 border-sky-200',
+        }[act] || 'bg-slate-100 text-slate-700 border-slate-200');
+
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Admin &amp; Management Audit Monitor</div>
+                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">📜 Log Status — Teacher &amp; Student Changes</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Track all additions, updates, entries, and deletions by Teachers &amp; Students across provisioned schools</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="adm-log-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold cursor-pointer">🔄 Refresh</button>
+                <button id="adm-log-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">⬇ Export CSV</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs"><div class="text-[11px] font-bold uppercase text-slate-500">Total Logs</div><div class="text-2xl font-extrabold text-slate-900 mt-1">${sum.total || 0}</div></div>
+              <div class="bg-sky-50/70 rounded-2xl p-3.5 border border-sky-200"><div class="text-[11px] font-bold uppercase text-sky-700">Teachers</div><div class="text-2xl font-extrabold text-sky-800 mt-1">${sum.teacher_count || 0}</div></div>
+              <div class="bg-emerald-50/70 rounded-2xl p-3.5 border border-emerald-200"><div class="text-[11px] font-bold uppercase text-emerald-700">Students</div><div class="text-2xl font-extrabold text-emerald-800 mt-1">${sum.student_count || 0}</div></div>
+              <div class="bg-green-50/70 rounded-2xl p-3.5 border border-green-200"><div class="text-[11px] font-bold uppercase text-green-700">Additions</div><div class="text-2xl font-extrabold text-green-800 mt-1">${sum.add_count || 0}</div></div>
+              <div class="bg-indigo-50/70 rounded-2xl p-3.5 border border-indigo-200"><div class="text-[11px] font-bold uppercase text-indigo-700">Changes / Entries</div><div class="text-2xl font-extrabold text-indigo-800 mt-1">${(sum.update_count || 0) + (sum.entry_count || 0)}</div></div>
+              <div class="bg-rose-50/70 rounded-2xl p-3.5 border border-rose-200"><div class="text-[11px] font-bold uppercase text-rose-700">Deletions</div><div class="text-2xl font-extrabold text-rose-800 mt-1">${sum.delete_count || 0}</div></div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 items-end">
+              <label class="block text-[11px] font-bold text-slate-600">School
+                <select id="adm-log-school" class="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold">
+                  <option value="all" ${fSchool === 'all' ? 'selected' : ''}>All Schools</option>
+                  ${schools.map((s) => `<option value="${s.id}" ${String(fSchool) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
+                </select>
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">Role
+                <select id="adm-log-role" class="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold">
+                  <option value="ALL" ${fRole === 'ALL' ? 'selected' : ''}>All</option>
+                  <option value="teacher" ${fRole === 'teacher' ? 'selected' : ''}>Teachers</option>
+                  <option value="student" ${fRole === 'student' ? 'selected' : ''}>Students</option>
+                </select>
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">Action
+                <select id="adm-log-action" class="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold">
+                  <option value="ALL" ${fAct === 'ALL' ? 'selected' : ''}>All</option>
+                  <option value="ADD" ${fAct === 'ADD' ? 'selected' : ''}>ADD</option>
+                  <option value="UPDATE" ${fAct === 'UPDATE' ? 'selected' : ''}>UPDATE</option>
+                  <option value="ENTRY" ${fAct === 'ENTRY' ? 'selected' : ''}>ENTRY</option>
+                  <option value="DELETE" ${fAct === 'DELETE' ? 'selected' : ''}>DELETE</option>
+                </select>
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">Module
+                <select id="adm-log-mod" class="mt-1 w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs font-bold">
+                  <option value="ALL" ${fMod === 'ALL' ? 'selected' : ''}>All Modules</option>
+                  ${mods.map((m) => `<option value="${escapeHtml(m)}" ${fMod === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+                </select>
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">From
+                <input id="adm-log-start" type="date" value="${escapeHtml(state.logStartDate || '')}" class="mt-1 w-full rounded-xl border border-slate-300 px-2 py-2 text-xs font-bold">
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">To
+                <input id="adm-log-end" type="date" value="${escapeHtml(state.logEndDate || '')}" class="mt-1 w-full rounded-xl border border-slate-300 px-2 py-2 text-xs font-bold">
+              </label>
+              <label class="block text-[11px] font-bold text-slate-600">Search
+                <div class="mt-1 flex gap-1">
+                  <input id="adm-log-search" type="text" placeholder="Filter..." value="${escapeHtml(state.logSearch || '')}" class="w-full min-w-0 rounded-xl border border-slate-300 px-2.5 py-2 text-xs">
+                  <button id="adm-log-go" type="button" class="px-2.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">Go</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
+              ${logs.length === 0 ? `<div class="p-10 text-center text-sm text-slate-500">No teacher or student activity logs recorded yet.</div>` : `
+                <table class="w-full text-left text-xs sm:text-sm">
+                  <thead class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-600">
+                    <tr>
+                      <th class="px-4 py-3 whitespace-nowrap">Date &amp; Time</th>
+                      <th class="px-4 py-3">School</th>
+                      <th class="px-4 py-3">User &amp; Role</th>
+                      <th class="px-4 py-3">Action</th>
+                      <th class="px-4 py-3">Module / Class</th>
+                      <th class="px-4 py-3">Description of Change</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    ${logs.map((l) => `
+                      <tr class="hover:bg-slate-50/70">
+                        <td class="px-4 py-3 whitespace-nowrap font-mono text-xs">
+                          <div class="font-bold text-slate-900">${escapeHtml(l.logged_date)}</div>
+                          <div class="text-[11px] text-slate-500">${escapeHtml(l.logged_time)}</div>
+                        </td>
+                        <td class="px-4 py-3 text-xs font-semibold text-slate-700">${escapeHtml(l.school_name || '')}</td>
+                        <td class="px-4 py-3">
+                          <div class="font-bold text-slate-900">${escapeHtml(l.actor_name || l.actor_role)}</div>
+                          <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${l.actor_role === 'teacher' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">
+                            ${l.actor_role === 'teacher' ? '👩‍🏫 Teacher' : '🎓 Student'}
+                          </span>
+                        </td>
+                        <td class="px-4 py-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeCls(l.action_type)}">${escapeHtml(l.action_type)}</span></td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <div class="font-bold text-slate-800">${escapeHtml(l.module || 'General')}</div>
+                          ${l.grade ? `<div class="text-[11px] text-slate-500">Class ${escapeHtml(l.grade)}</div>` : ''}
+                        </td>
+                        <td class="px-4 py-3 text-slate-700 leading-relaxed">${escapeHtml(l.description)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              `}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderDatabaseTab() {
+        const ov = state.overview;
+        const counts = ov?.table_counts || {};
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-extrabold text-slate-900">🗄️ Main System &amp; PostgreSQL Database Overview</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Live telemetry from your central FastAPI backend and PostgreSQL database.</p>
+              </div>
+              <button id="refresh-db-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
+                🔄 Refresh Live Stats
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl border border-slate-800 p-4 shadow-xs">
+                <div class="text-[11px] font-bold uppercase text-emerald-300">Parent Startup / Neon Org</div>
+                <div class="text-lg font-extrabold mt-1">${escapeHtml(ov?.company_name || 'Rabsen')}</div>
+                <div class="text-xs text-slate-300 mt-0.5">Product: ${escapeHtml(ov?.product_name || 'ShikshaLite')} (${escapeHtml(ov?.neon_project || 'shikshalite')})</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div class="text-xs font-bold uppercase text-slate-500">${escapeHtml(ov?.database_provider || 'Database Instance')}</div>
+                <div class="text-lg font-extrabold text-slate-900 mt-1 font-mono">${escapeHtml(ov?.database_name || 'neondb')}</div>
+                <div class="text-xs text-slate-500 mt-0.5 truncate" title="${escapeHtml(ov?.database_host || '')}">${escapeHtml(ov?.database_host || 'localhost:5432')}</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div class="text-xs font-bold uppercase text-slate-500">Engine Version</div>
+                <div class="text-sm font-extrabold text-emerald-700 mt-1">${escapeHtml(ov?.postgres_version || 'Disconnected')}</div>
+              </div>
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                <div class="text-xs font-bold uppercase text-slate-500">Main API Endpoint</div>
+                <div class="text-sm font-extrabold text-indigo-700 mt-1 font-mono">${escapeHtml(API_BASE)}</div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+              <div class="text-xs font-extrabold uppercase tracking-wide text-slate-500 mb-3">PostgreSQL Table Row Counts (${Object.keys(counts).length} Tables)</div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                ${Object.entries(counts).map(([tbl, cnt]) => `
+                  <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <span class="font-mono text-xs font-bold text-slate-700 truncate">${escapeHtml(tbl)}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-extrabold">${cnt}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+
+      function renderAdminManagementTab() {
+        const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+        if (!sc) return '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">Add a school first.</div>';
+        const list = state.mgmtMembers || [];
+        const sel = state.selectedMgmtId === 'NEW' ? null : (list.find((m) => String(m.id) === String(state.selectedMgmtId)) || list[0] || null);
+        const m = sel || { id: null, emp_code: '', full_name: '', designation: 'Principal', email: '', phone: '', alt_phone: '', education: '', experience_years: '', joining_date: '', dob: '', address: '', emergency_contact: '', photo_data: '' };
+        const inp = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900';
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">🏛️ Management Details</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Manage Principal &amp; School Management profiles + passport photo — Admin &amp; Management access only</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="admin-staff-school-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
+                  ${state.schools.map((s) => `<option value="${s.id}" ${s.id === sc.id ? 'selected' : ''}>${escapeHtml(s.short_name)} (${escapeHtml(s.udise)})</option>`).join('')}
+                </select>
+                <button id="admin-new-mgmt-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs cursor-pointer">+ Add Management Member</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">${escapeHtml(sc.short_name)} (${list.length})</div>
+                <div class="divide-y divide-slate-100 max-h-[560px] overflow-y-auto">
+                  ${list.length === 0 ? '<div class="p-6 text-center text-xs text-slate-500">No management members yet.</div>' : list.map((item) => `
+                    <div data-adm-pick-mg="${item.id}" class="adm-pick-mg px-4 py-3 cursor-pointer flex items-center gap-3 ${sel && sel.id === item.id ? 'bg-indigo-50 border-l-4 border-indigo-700' : 'hover:bg-slate-50'}">
+                      <div class="w-9 h-11 rounded-md border border-slate-300 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                        ${item.photo_data ? `<img src="${item.photo_data}" class="w-full h-full object-cover">` : '<span>🏛️</span>'}
+                      </div>
+                      <div class="min-w-0">
+                        <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(item.full_name)}</div>
+                        <div class="text-xs text-slate-500">${escapeHtml(item.designation || 'Principal')} ${item.emp_code ? '• ' + escapeHtml(item.emp_code) : ''}</div>
+                        ${item.login_username ? `<div class="text-[10.5px] font-mono text-indigo-700 truncate">🔑 ${escapeHtml(item.login_username)}</div>` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+              <form id="admin-mgmt-form" class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                  <div class="flex items-center gap-4">
+                    <div id="adm-mg-preview" class="w-[78px] h-[100px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0">
+                      ${m.photo_data ? `<img src="${m.photo_data}" class="w-full h-full object-cover">` : '<span class="text-[10px] text-slate-400 text-center">35×45 mm<br>Passport</span>'}
+                    </div>
+                    <div class="space-y-1.5">
+                      <div class="font-extrabold text-sm text-slate-900">${m.id ? 'Edit Management Member' : 'Add Management Member'}</div>
+                      <div class="flex flex-wrap gap-2">
+                        <label class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">
+                          <span>📷 Upload Passport Photo</span>
+                          <input id="adm-mg-photo-input" type="file" accept="image/*" class="hidden">
+                        </label>
+                        ${m.photo_data ? '<button id="adm-mg-photo-clear" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Remove Photo</button>' : ''}
+                      </div>
+                    </div>
+                  </div>
+                  ${m.id ? '<button id="adm-del-mg-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Delete</button>' : ''}
+                </div>
+                <input id="adm-mg-photo-hidden" type="hidden" value="${escapeHtml(m.photo_data || '')}">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <label class="block text-xs font-bold text-slate-600">Emp Code<input id="amg-code" value="${escapeHtml(m.emp_code || '')}" placeholder="M-01" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Full Name *<input id="amg-name" required value="${escapeHtml(m.full_name || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Designation *<input id="amg-desig" list="adm-mg-desig-list" value="${escapeHtml(m.designation || 'Principal')}" placeholder="Principal / Vice Principal / HR Manager / Admin Officer" class="${inp}"><datalist id="adm-mg-desig-list"><option value="Principal"><option value="Vice Principal"><option value="HR Manager"><option value="HR Executive"><option value="Admin Officer"><option value="Office Manager"><option value="Accountant"><option value="Operations Coordinator"></datalist></label>
+                  <label class="block text-xs font-bold text-slate-600">Email<input id="amg-email" type="email" value="${escapeHtml(m.email || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Phone<input id="amg-phone" value="${escapeHtml(m.phone || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Alt Phone<input id="amg-altphone" value="${escapeHtml(m.alt_phone || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Education<input id="amg-edu" value="${escapeHtml(m.education || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Experience<input id="amg-exp" value="${escapeHtml(m.experience_years || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Joining Date<input id="amg-join" type="date" value="${escapeHtml(m.joining_date || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">DOB (DDMMYYYY)<input id="amg-dob" maxlength="8" value="${escapeHtml(m.dob || '')}" class="${inp} font-mono"></label>
+                  <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Emergency Contact<input id="amg-emerg" value="${escapeHtml(m.emergency_contact || '')}" class="${inp}"></label>
+                </div>
+                <label class="block text-xs font-bold text-slate-600">Residential Address<textarea id="amg-addr" rows="2" class="${inp}">${escapeHtml(m.address || '')}</textarea></label>
+                <div class="flex justify-end">
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer">💾 Save Management Details</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAdminTeacherTab() {
+        const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+        if (!sc) return '<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">Add a school first.</div>';
+        const list = state.teachers || [];
+        const sel = state.selectedTeacherId === 'NEW' ? null : (list.find((t) => String(t.id) === String(state.selectedTeacherId)) || list[0] || null);
+        const tr = sel || {
+          id: null, emp_code: '', full_name: '', subject: '', primary_class_section: '5-A',
+          assigned_classes: '5-A', is_primary_teacher: false, is_subject_teacher: true,
+          experience_years: '', education: '', email: '', phone: '', alt_phone: '',
+          dob: '', joining_date: '', address: '', emergency_contact: '', login_pin: '1234', has_photo: false,
+        };
+        const classes = state.schoolClasses.length ? state.schoolClasses : Array.from({ length: 10 }, (_, i) => ({ label: `${i + 1}-A` }));
+        const inp = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900';
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">👩‍🏫 Teacher Details</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Class &amp; Section, Primary/Subject Teacher, Experience, Education &amp; Passport Photo — synced across Teacher View, Student View, App &amp; Database</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="admin-staff-school-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
+                  ${state.schools.map((s) => `<option value="${s.id}" ${s.id === sc.id ? 'selected' : ''}>${escapeHtml(s.short_name)} (${escapeHtml(s.udise)})</option>`).join('')}
+                </select>
+                <button id="admin-new-teacher-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs cursor-pointer">+ Add Teacher</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">${escapeHtml(sc.short_name)} Teachers (${list.length})</div>
+                <div class="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
+                  ${list.map((item) => `
+                    <div data-adm-pick-tr="${item.id}" class="adm-pick-tr px-4 py-3 cursor-pointer ${sel && sel.id === item.id ? 'bg-sky-50 border-l-4 border-sky-600' : 'hover:bg-slate-50'}">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-sm text-slate-900 truncate">${item.emp_code ? escapeHtml(item.emp_code) + ' • ' : ''}${escapeHtml(item.full_name)}</span>
+                        ${item.has_photo ? '<span title="Photo uploaded (Viewable in Teacher View)" class="text-xs">📷</span>' : ''}
+                      </div>
+                      <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(item.subject || 'Faculty')}${item.primary_class_section ? ' • Class ' + escapeHtml(item.primary_class_section) : ''}</div>
+                      ${item.login_username ? `<div class="text-[10.5px] font-mono text-sky-700 truncate mt-0.5">🔑 ${escapeHtml(item.login_username)}</div>` : ''}
+                      <div class="flex flex-wrap gap-1 mt-1">
+                        ${item.is_primary_teacher ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Primary Teacher</span>' : ''}
+                        ${item.is_subject_teacher !== false ? '<span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">Subject Teacher</span>' : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+              <form id="admin-teacher-form" class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                  <div>
+                    <div class="font-extrabold text-sm text-slate-900">${tr.id ? 'Edit Teacher: ' + escapeHtml(tr.full_name) : 'Add New Teacher'}</div>
+                    <div class="text-[11px] text-slate-500">🔒 Passport photos uploaded here are viewable strictly in Teacher View.</div>
+                  </div>
+                  ${tr.id ? '<button id="adm-del-tr-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Delete Teacher</button>' : ''}
+                </div>
+                ${tr.id ? `
+                  <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2.5">
+                    <div class="text-xs font-bold text-sky-900">
+                      📷 Teacher Passport Photo (35×45 mm):
+                      <span class="${tr.has_photo ? 'text-emerald-700' : 'text-slate-500'}">${tr.has_photo ? '✓ Uploaded (Viewable in Teacher View only)' : 'Not uploaded yet'}</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <label class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">
+                        <span>${tr.has_photo ? 'Replace Photo' : 'Upload Passport Photo'}</span>
+                        <input id="adm-tr-photo-input" type="file" accept="image/*" class="hidden">
+                      </label>
+                      ${tr.has_photo ? '<button id="adm-tr-photo-clear" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Remove</button>' : ''}
+                    </div>
+                  </div>
+                ` : ''}
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <label class="block text-xs font-bold text-slate-600">Emp Code<input id="atr-code" value="${escapeHtml(tr.emp_code || '')}" placeholder="T-05" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Full Name *<input id="atr-name" required value="${escapeHtml(tr.full_name || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Class &amp; Section (Primary)
+                    <select id="atr-pcs" class="${inp}">
+                      <option value="">— Select Class &amp; Section —</option>
+                      ${classes.map((c) => `<option value="${escapeHtml(c.label)}" ${tr.primary_class_section === c.label ? 'selected' : ''}>Class ${escapeHtml(c.label)}</option>`).join('')}
+                    </select>
+                  </label>
+                  <label class="block text-xs font-bold text-slate-600">Assigned Classes<input id="atr-classes" value="${escapeHtml(tr.assigned_classes || '')}" placeholder="4-A, 5-A" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Subject(s)<input id="atr-sub" value="${escapeHtml(tr.subject || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Experience (Years)<input id="atr-exp" value="${escapeHtml(tr.experience_years || '')}" placeholder="8 Years" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Education<input id="atr-edu" value="${escapeHtml(tr.education || '')}" placeholder="M.Sc., B.Ed" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Email<input id="atr-email" type="email" value="${escapeHtml(tr.email || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Phone<input id="atr-phone" value="${escapeHtml(tr.phone || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Alt Phone<input id="atr-altphone" value="${escapeHtml(tr.alt_phone || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">DOB (DDMMYYYY)<input id="atr-dob" maxlength="8" value="${escapeHtml(tr.dob || '')}" class="${inp} font-mono"></label>
+                  <label class="block text-xs font-bold text-slate-600">Joining Date<input id="atr-join" type="date" value="${escapeHtml(tr.joining_date || '')}" class="${inp}"></label>
+                  <label class="block text-xs font-bold text-slate-600">Login PIN<input id="atr-pin" maxlength="12" value="${escapeHtml(tr.login_pin || '1234')}" class="${inp} font-mono"></label>
+                  <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Emergency Contact<input id="atr-emerg" value="${escapeHtml(tr.emergency_contact || '')}" class="${inp}"></label>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-5 text-xs sm:text-sm font-bold text-slate-800">
+                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-pri" type="checkbox" ${tr.is_primary_teacher ? 'checked' : ''}><span>⭐ Primary / Class Teacher</span></label>
+                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-sub" type="checkbox" ${tr.is_subject_teacher !== false ? 'checked' : ''}><span>📚 Subject Teacher</span></label>
+                </div>
+                <label class="block text-xs font-bold text-slate-600">Residential Address<textarea id="atr-addr" rows="2" class="${inp}">${escapeHtml(tr.address || '')}</textarea></label>
+                <div class="flex justify-end">
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer">💾 Save &amp; Sync Teacher Details</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+
+      function renderAdminDetailsTab() {
+        const adm = state.adminDetails || {
+          username: 'admin',
+          email: 'admin@shikshalite.in',
+          mobile: '9845000001',
+          display_name: 'ShikshaLite Main Admin',
+          security_pin: '2026',
+          last_login_at: '',
+        };
+        const inp = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+        return `
+          <div class="space-y-5 max-w-3xl">
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">Main Administrator Profile</div>
+              <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🛡️ Admin Details</h1>
+              <p class="text-xs sm:text-sm text-slate-500 mt-1">Manage your Main Admin username, registered mobile number, and email address (used for Admin login &amp; Forgot Password recovery).</p>
+            </div>
+
+            <form id="admin-details-form" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5" novalidate>
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+                <div class="flex items-center gap-3">
+                  <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-900 to-emerald-600 text-white flex items-center justify-center text-xl shadow-sm">🛡️</div>
+                  <div>
+                    <div class="font-extrabold text-base text-slate-900">${escapeHtml(adm.display_name || 'ShikshaLite Main Admin')}</div>
+                    <div class="text-xs text-slate-500">
+                      Last Sign-In: <span class="font-mono font-semibold text-slate-700">${escapeHtml(adm.last_login_at || 'Active Session')}</span>
+                    </div>
+                  </div>
+                </div>
+                <span class="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">ROLE: MAIN ADMIN</span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label class="block text-xs font-bold text-slate-700">Admin Username *
+                  <input id="ad-username" required maxlength="120" value="${escapeHtml(adm.username || '')}" placeholder="e.g. admin" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700">Registered Mobile Number *
+                  <input id="ad-mobile" type="tel" inputmode="numeric" maxlength="15" value="${escapeHtml(adm.mobile || '')}" placeholder="e.g. 9845000001" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700 sm:col-span-2">Registered Email Address *
+                  <input id="ad-email" type="email" required maxlength="160" value="${escapeHtml(adm.email || '')}" placeholder="admin@shikshalite.in" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700">Display Name
+                  <input id="ad-display" maxlength="160" value="${escapeHtml(adm.display_name || '')}" class="${inp}" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700">4-Digit Security PIN
+                  <input id="ad-pin" maxlength="12" inputmode="numeric" value="${escapeHtml(adm.security_pin || '')}" placeholder="2026" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-700 sm:col-span-2">New Master Password (leave blank to keep current)
+                  <input id="ad-new-pass" type="password" minlength="4" placeholder="Enter new password only if changing" class="${inp}" />
+                </label>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900">
+                🔑 <strong>Forgot Password Recovery:</strong> Your registered mobile number and email address above are verified when using the <em>Forgot Password</em> flow on <code>/login/admin</code>.
+              </div>
+
+              <div class="flex justify-end pt-2 border-t border-slate-100">
+                <button type="submit" id="save-admin-details-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">
+                  💾 Save Admin Details
+                </button>
+              </div>
+            </form>
+          </div>
+        `;
+      }
+
+      function openEditAuthUserModal(u) {
+        const inp = 'mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900';
+        openModal(`
+          <form id="edit-auth-user-form" class="flex flex-col min-h-0" novalidate>
+            <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <h3 class="font-bold text-base">Edit User Login — ${escapeHtml(u.display_name)}</h3>
+                <p class="text-xs text-slate-300 uppercase">${escapeHtml(u.role)} • ${escapeHtml(u.school_name)}</p>
+              </div>
+              <button type="button" id="modal-close-x" class="p-1 rounded-lg hover:bg-white/20 cursor-pointer">✕</button>
+            </div>
+            <div class="p-5 space-y-3.5 overflow-y-auto">
+              <label class="block text-xs font-bold text-slate-600">Login Username (Domain-Mapped / Student Email)
+                <input id="eu-username" required value="${escapeHtml(u.username || '')}" class="${inp} font-mono" />
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label class="block text-xs font-bold text-slate-600">Email Address
+                  <input id="eu-email" type="email" value="${escapeHtml(u.email || '')}" class="${inp} font-mono" />
+                </label>
+                <label class="block text-xs font-bold text-slate-600">${u.role === 'student' ? 'Parent / Guardian Mobile' : 'Registered Mobile'}
+                  <input id="eu-mobile" value="${escapeHtml(u.mobile || '')}" class="${inp} font-mono" />
+                </label>
+              </div>
+              ${u.role === 'student' ? `
+                <label class="block text-xs font-bold text-slate-600">Parent / Guardian Recovery Email
+                  <input id="eu-parent-email" type="email" value="${escapeHtml(u.parent_email || '')}" class="${inp} font-mono" />
+                </label>
+              ` : ''}
+              <label class="block text-xs font-bold text-slate-600">Reset Password (leave blank to keep existing)
+                <input id="eu-new-pass" type="password" minlength="4" placeholder="Enter new password / PIN" class="${inp}" />
+              </label>
+              <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input id="eu-active" type="checkbox" ${u.is_active !== false ? 'checked' : ''} />
+                <span>Account Active (can sign in)</span>
+              </label>
+            </div>
+            <div class="px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" id="eu-cancel" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">💾 Save Login Record</button>
+            </div>
+          </form>
+        `, 'max-w-lg');
+        document.getElementById('modal-close-x')?.addEventListener('click', closeModal);
+        document.getElementById('eu-cancel')?.addEventListener('click', closeModal);
+        document.getElementById('edit-auth-user-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const body = {
+            username: document.getElementById('eu-username').value.trim(),
+            email: document.getElementById('eu-email').value.trim(),
+            mobile: document.getElementById('eu-mobile').value.trim(),
+            is_active: document.getElementById('eu-active').checked,
+          };
+          const pe = document.getElementById('eu-parent-email');
+          if (pe) body.parent_email = pe.value.trim();
+          const np = document.getElementById('eu-new-pass').value.trim();
+          if (np) body.new_password = np;
+          try {
+            await apiFetch(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify(body) });
+            closeModal();
+            await loadAuthUsers();
+            renderAll();
+            showToast(`Updated login details for ${u.display_name}!`, 'emerald');
+          } catch (ex) { showToast(ex.message, 'rose'); }
+        });
+      }
+
+      function renderAdminUsersTab() {
+        const q = state.userSearchQuery.trim().toLowerCase();
+        const filtered = (state.authUsers || []).filter((u) => {
+          if (state.userFilterRole !== 'all' && u.role !== state.userFilterRole) return false;
+          if (state.userFilterSchoolId !== 'all' && String(u.school_id || 'central') !== String(state.userFilterSchoolId)) return false;
+          if (!q) return true;
+          return [u.display_name, u.username, u.email, u.mobile, u.parent_email, u.school_name]
+            .some((v) => String(v || '').toLowerCase().includes(q));
+        });
+        const roleBadge = (r) => ({
+          admin: 'bg-slate-900 text-emerald-300',
+          management: 'bg-indigo-100 text-indigo-800',
+          teacher: 'bg-sky-100 text-sky-800',
+          student: 'bg-emerald-100 text-emerald-800',
+        }[r] || 'bg-slate-100 text-slate-700');
+
+        return `
+          <div class="space-y-5">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Central Admin Database (auth_users)</div>
+                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🔑 All User Login Credentials</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Domain-mapped usernames for Management &amp; Teachers, email usernames for Students, and recovery contacts stored centrally.</p>
+              </div>
+              <button id="refresh-users-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">🔄 Refresh Directory</button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-2.5">
+              <select id="user-filter-role" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50">
+                <option value="all" ${state.userFilterRole === 'all' ? 'selected' : ''}>All Roles (${state.authUsers.length})</option>
+                <option value="admin" ${state.userFilterRole === 'admin' ? 'selected' : ''}>Admin</option>
+                <option value="management" ${state.userFilterRole === 'management' ? 'selected' : ''}>Management</option>
+                <option value="teacher" ${state.userFilterRole === 'teacher' ? 'selected' : ''}>Teacher</option>
+                <option value="student" ${state.userFilterRole === 'student' ? 'selected' : ''}>Student</option>
+              </select>
+              <select id="user-filter-school" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50">
+                <option value="all" ${state.userFilterSchoolId === 'all' ? 'selected' : ''}>All Schools</option>
+                ${state.schools.map((s) => `<option value="${s.id}" ${String(state.userFilterSchoolId) === String(s.id) ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
+              </select>
+              <input id="user-search-input" type="search" value="${escapeHtml(state.userSearchQuery)}" placeholder="Search username, name, mobile, email…"
+                class="flex-1 min-w-[200px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
+              <table class="w-full text-left text-xs sm:text-sm">
+                <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase">
+                  <tr>
+                    <th class="px-4 py-3">Role</th>
+                    <th class="px-4 py-3">User &amp; School</th>
+                    <th class="px-4 py-3">Login Username</th>
+                    <th class="px-4 py-3">Recovery Contact (Mobile / Email)</th>
+                    <th class="px-4 py-3">Status</th>
+                    <th class="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${filtered.length === 0 ? `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">No user login records match your filter.</td></tr>` : filtered.map((u) => `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold uppercase ${roleBadge(u.role)}">${escapeHtml(u.role)}</span></td>
+                      <td class="px-4 py-3">
+                        <div class="font-bold text-slate-900">${escapeHtml(u.display_name)}</div>
+                        <div class="text-[11px] text-slate-500">${escapeHtml(u.school_name)}</div>
+                      </td>
+                      <td class="px-4 py-3 font-mono text-xs font-bold text-indigo-800 break-all">${escapeHtml(u.username)}</td>
+                      <td class="px-4 py-3 text-xs text-slate-700">
+                        ${u.mobile ? `<div>📱 <span class="font-mono">${escapeHtml(u.mobile)}</span></div>` : ''}
+                        ${u.parent_email ? `<div class="text-[11px] text-emerald-700">👪 ${escapeHtml(u.parent_email)}</div>` : (u.email && u.email !== u.username ? `<div class="text-[11px] text-slate-500">✉️ ${escapeHtml(u.email)}</div>` : '')}
+                        ${!u.mobile && !u.parent_email && (!u.email || u.email === u.username) ? '<span class="text-slate-400">—</span>' : ''}
+                      </td>
+                      <td class="px-4 py-3">
+                        <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold ${u.is_active !== false ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
+                          ${u.is_active !== false ? 'ACTIVE' : 'DISABLED'}
+                        </span>
+                      </td>
+                      <td class="px-4 py-3 text-right">
+                        <button type="button" data-edit-au="${u.id}" class="edit-au-btn px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">Edit / Reset PW</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAll() {
+        renderNav();
+        const main = document.getElementById('admin-main');
+        if (state.activeTab === 'schools') {
+          main.innerHTML = renderSchoolsTab();
+          document.getElementById('school-search-input')?.addEventListener('input', (e) => {
+            state.searchQuery = e.target.value;
+            renderAll();
+          });
+          document.getElementById('empty-add-school-btn')?.addEventListener('click', () => openSchoolEditorModal(null));
+          document.querySelectorAll('.open-react-app-btn').forEach((a) => {
+            a.addEventListener('click', (e) => {
+              e.preventDefault();
+              const sc = state.schools.find((x) => x.id === Number(a.dataset.openAppSc));
+              if (sc) handleOpenReactAppClick(sc);
+            });
+          });
+          document.querySelectorAll('.toggle-view-sc-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              const sid = Number(b.dataset.viewSc);
+              state.expandedSchoolViews[sid] = !state.expandedSchoolViews[sid];
+              renderAll();
+            });
+          });
+          document.querySelectorAll('.copy-login-url-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const url = b.dataset.copyUrl || '';
+              try {
+                await navigator.clipboard.writeText(url);
+                showToast(`Copied: ${url}`, 'emerald');
+              } catch (_) {
+                showToast(url, 'indigo');
+              }
+            });
+          });
+          document.querySelectorAll('.edit-sc-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              const sc = state.schools.find((x) => x.id === Number(b.dataset.editSc));
+              if (sc) openSchoolEditorModal(sc);
+            });
+          });
+          document.querySelectorAll('.del-sc-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              const sc = state.schools.find((x) => x.id === Number(b.dataset.delSc));
+              if (sc) openDeleteSchoolModal(sc);
+            });
+          });
+          document.querySelectorAll('.manage-access-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              state.selectedSchoolId = Number(b.dataset.manageAccess);
+              state.activeTab = 'access';
+              renderAll();
+            });
+          });
+          document.querySelectorAll('.grant-all-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+              try {
+                await apiFetch(`/schools/${b.dataset.grantAll}/grant-all`, { method: 'POST' });
+                showToast('Granted full access to Prototype, App, Main System & Database!', 'emerald');
+                await loadOverview();
+              } catch (ex) { showToast(ex.message, 'rose'); }
+            });
+          });
+          document.querySelectorAll('.set-def-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+              try {
+                await apiFetch(`/schools/${b.dataset.setDef}/set-default`, { method: 'POST' });
+                showToast('Updated default active school!', 'emerald');
+                await loadOverview();
+              } catch (ex) { showToast(ex.message, 'rose'); }
+            });
+          });
+        } else if (state.activeTab === 'admin_details') {
+          main.innerHTML = renderAdminDetailsTab();
+          document.getElementById('admin-details-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+              username: document.getElementById('ad-username').value.trim(),
+              mobile: document.getElementById('ad-mobile').value.trim(),
+              email: document.getElementById('ad-email').value.trim(),
+              display_name: document.getElementById('ad-display').value.trim(),
+              security_pin: document.getElementById('ad-pin').value.trim(),
+            };
+            const np = document.getElementById('ad-new-pass').value.trim();
+            if (np) payload.new_password = np;
+            try {
+              const saved = await apiFetch('/admin/details', { method: 'PUT', body: JSON.stringify(payload) });
+              state.adminDetails = saved;
+              const nameEl = document.getElementById('admin-user-name');
+              if (nameEl) nameEl.textContent = saved.display_name || 'Main Admin';
+              await loadAuthUsers();
+              renderAll();
+              showToast('Admin details saved to Admin Database!', 'emerald');
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+        } else if (state.activeTab === 'users') {
+          main.innerHTML = renderAdminUsersTab();
+          document.getElementById('refresh-users-btn')?.addEventListener('click', async () => { await loadAuthUsers(); renderAll(); });
+          document.getElementById('user-filter-role')?.addEventListener('change', (e) => { state.userFilterRole = e.target.value; renderAll(); });
+          document.getElementById('user-filter-school')?.addEventListener('change', (e) => { state.userFilterSchoolId = e.target.value; renderAll(); });
+          document.getElementById('user-search-input')?.addEventListener('input', (e) => { state.userSearchQuery = e.target.value; renderAll(); });
+          document.querySelectorAll('.edit-au-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+              const u = state.authUsers.find((x) => x.id === Number(b.dataset.editAu));
+              if (u) openEditAuthUserModal(u);
+            });
+          });
+        } else if (state.activeTab === 'management_details') {
+          main.innerHTML = renderAdminManagementTab();
+          const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+          const sel = state.selectedMgmtId === 'NEW' ? null : (state.mgmtMembers.find((m) => String(m.id) === String(state.selectedMgmtId)) || state.mgmtMembers[0] || null);
+          document.getElementById('admin-staff-school-select')?.addEventListener('change', async (e) => {
+            state.selectedSchoolId = Number(e.target.value);
+            state.selectedMgmtId = null;
+            await loadSelectedSchoolStaff();
+            renderAll();
+          });
+          document.getElementById('admin-new-mgmt-btn')?.addEventListener('click', () => { state.selectedMgmtId = 'NEW'; renderAll(); });
+          document.querySelectorAll('.adm-pick-mg').forEach((el) => el.addEventListener('click', () => { state.selectedMgmtId = Number(el.dataset.admPickMg); renderAll(); }));
+          document.getElementById('adm-mg-photo-input')?.addEventListener('change', async (e) => {
+            const f = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (!f) return;
+            try {
+              const dataUrl = await compressPassportPhoto(f);
+              document.getElementById('adm-mg-photo-hidden').value = dataUrl;
+              document.getElementById('adm-mg-preview').innerHTML = `<img src="${dataUrl}" class="w-full h-full object-cover">`;
+              if (sel && sel.id) {
+                await apiFetch(`/management-details/${sel.id}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: dataUrl }) });
+                broadcastClassroomSync({ type: 'MGMT_SYNC', school_id: sc.id });
+                await loadSelectedSchoolStaff();
+                renderAll();
+                showToast('Management passport photo uploaded!', 'emerald');
+              }
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+          document.getElementById('adm-mg-photo-clear')?.addEventListener('click', async () => {
+            if (!sel || !sel.id) return;
+            await apiFetch(`/management-details/${sel.id}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
+            await loadSelectedSchoolStaff();
+            renderAll();
+          });
+          document.getElementById('adm-del-mg-btn')?.addEventListener('click', async () => {
+            if (!sel || !sel.id || !confirm(`Delete ${sel.full_name}?`)) return;
+            await apiFetch(`/management-details/${sel.id}`, { method: 'DELETE' });
+            state.selectedMgmtId = null;
+            broadcastClassroomSync({ type: 'MGMT_SYNC', school_id: sc.id });
+            await loadSelectedSchoolStaff();
+            renderAll();
+            showToast('Deleted management record.', 'indigo');
+          });
+          document.getElementById('admin-mgmt-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!sc) return;
+            const payload = {
+              school_id: sc.id,
+              emp_code: document.getElementById('amg-code').value.trim(),
+              full_name: document.getElementById('amg-name').value.trim(),
+              designation: document.getElementById('amg-desig').value.trim() || 'Principal',
+              email: document.getElementById('amg-email').value.trim(),
+              phone: document.getElementById('amg-phone').value.trim(),
+              alt_phone: document.getElementById('amg-altphone').value.trim(),
+              education: document.getElementById('amg-edu').value.trim(),
+              experience_years: document.getElementById('amg-exp').value.trim(),
+              joining_date: document.getElementById('amg-join').value.trim(),
+              dob: document.getElementById('amg-dob').value.replace(/\D/g, '').slice(0, 8),
+              emergency_contact: document.getElementById('amg-emerg').value.trim(),
+              address: document.getElementById('amg-addr').value.trim(),
+              photo_data: document.getElementById('adm-mg-photo-hidden').value || '',
+            };
+            try {
+              const saved = sel && sel.id
+                ? await apiFetch(`/management-details/${sel.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+                : await apiFetch('/management-details', { method: 'POST', body: JSON.stringify(payload) });
+              state.selectedMgmtId = saved.id;
+              broadcastClassroomSync({ type: 'MGMT_SYNC', school_id: sc.id });
+              await loadOverview();
+              showToast('Saved Management Details!', 'emerald');
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+        } else if (state.activeTab === 'teacher_details') {
+          main.innerHTML = renderAdminTeacherTab();
+          const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+          const sel = state.selectedTeacherId === 'NEW' ? null : (state.teachers.find((t) => String(t.id) === String(state.selectedTeacherId)) || state.teachers[0] || null);
+          document.getElementById('admin-staff-school-select')?.addEventListener('change', async (e) => {
+            state.selectedSchoolId = Number(e.target.value);
+            state.selectedTeacherId = null;
+            await loadSelectedSchoolStaff();
+            renderAll();
+          });
+          document.getElementById('admin-new-teacher-btn')?.addEventListener('click', () => { state.selectedTeacherId = 'NEW'; renderAll(); });
+          document.querySelectorAll('.adm-pick-tr').forEach((el) => el.addEventListener('click', () => { state.selectedTeacherId = Number(el.dataset.admPickTr); renderAll(); }));
+          document.getElementById('adm-tr-photo-input')?.addEventListener('change', async (e) => {
+            const f = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (!f || !sel || !sel.id) return;
+            try {
+              const dataUrl = await compressPassportPhoto(f);
+              await apiFetch(`/teachers/${sel.id}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: dataUrl }) });
+              broadcastClassroomSync({ type: 'TEACHER_SYNC', school_id: sc.id, teacher_id: sel.id });
+              await loadSelectedSchoolStaff();
+              renderAll();
+              showToast('Teacher passport photo uploaded (viewable only in Teacher View).', 'emerald');
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+          document.getElementById('adm-tr-photo-clear')?.addEventListener('click', async () => {
+            if (!sel || !sel.id) return;
+            await apiFetch(`/teachers/${sel.id}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
+            broadcastClassroomSync({ type: 'TEACHER_SYNC', school_id: sc.id, teacher_id: sel.id });
+            await loadSelectedSchoolStaff();
+            renderAll();
+          });
+          document.getElementById('adm-del-tr-btn')?.addEventListener('click', async () => {
+            if (!sel || !sel.id || !confirm(`Delete teacher ${sel.full_name}?`)) return;
+            await apiFetch(`/teachers/${sel.id}`, { method: 'DELETE' });
+            state.selectedTeacherId = null;
+            broadcastClassroomSync({ type: 'TEACHER_SYNC', school_id: sc.id });
+            await loadOverview();
+            showToast('Deleted teacher.', 'indigo');
+          });
+          document.getElementById('admin-teacher-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!sc) return;
+            const payload = {
+              school_id: sc.id,
+              emp_code: document.getElementById('atr-code').value.trim(),
+              full_name: document.getElementById('atr-name').value.trim(),
+              primary_class_section: document.getElementById('atr-pcs').value.trim(),
+              assigned_classes: document.getElementById('atr-classes').value.trim(),
+              subject: document.getElementById('atr-sub').value.trim(),
+              experience_years: document.getElementById('atr-exp').value.trim(),
+              education: document.getElementById('atr-edu').value.trim(),
+              email: document.getElementById('atr-email').value.trim(),
+              phone: document.getElementById('atr-phone').value.trim(),
+              alt_phone: document.getElementById('atr-altphone').value.trim(),
+              dob: document.getElementById('atr-dob').value.replace(/\D/g, '').slice(0, 8),
+              joining_date: document.getElementById('atr-join').value.trim(),
+              login_pin: document.getElementById('atr-pin').value.trim() || '1234',
+              emergency_contact: document.getElementById('atr-emerg').value.trim(),
+              is_primary_teacher: Boolean(document.getElementById('atr-is-pri').checked),
+              is_subject_teacher: Boolean(document.getElementById('atr-is-sub').checked),
+              address: document.getElementById('atr-addr').value.trim(),
+            };
+            try {
+              const saved = sel && sel.id
+                ? await apiFetch(`/teachers/${sel.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+                : await apiFetch('/teachers', { method: 'POST', body: JSON.stringify(payload) });
+              state.selectedTeacherId = saved.id;
+              broadcastClassroomSync({ type: 'TEACHER_SYNC', school_id: sc.id, teacher_id: saved.id });
+              await loadOverview();
+              showToast('Teacher details saved & synced across Teacher, Student, App & DB!', 'emerald');
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+        } else if (state.activeTab === 'access') {
+          main.innerHTML = renderAccessTab();
+          const sc = state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0];
+          document.getElementById('access-school-select')?.addEventListener('change', (e) => {
+            state.selectedSchoolId = Number(e.target.value);
+            renderAll();
+          });
+          document.getElementById('access-grant-all-btn')?.addEventListener('click', async () => {
+            if (!sc) return;
+            await apiFetch(`/schools/${sc.id}/grant-all`, { method: 'POST' });
+            showToast(`Granted ALL features & systems to ${sc.short_name}!`, 'emerald');
+            await loadOverview();
+          });
+          document.getElementById('toggle-school-status-btn')?.addEventListener('click', async () => {
+            if (!sc) return;
+            const nextStatus = sc.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+            await apiFetch(`/schools/${sc.id}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+            showToast(`${sc.short_name} is now ${nextStatus}`, nextStatus === 'ACTIVE' ? 'emerald' : 'indigo');
+            await loadOverview();
+          });
+          document.getElementById('save-access-matrix-btn')?.addEventListener('click', async () => {
+            if (!sc) return;
+            const platforms = {};
+            document.querySelectorAll('.mat-plat-chk').forEach((c) => { platforms[c.dataset.plat] = c.checked; });
+            const modules = {};
+            document.querySelectorAll('.mat-mod-chk').forEach((c) => { modules[c.dataset.mod] = c.checked; });
+            const ui_preferences = {};
+            document.querySelectorAll('.mat-uipref-chk').forEach((c) => { ui_preferences[c.dataset.uipref] = c.checked; });
+            await apiFetch(`/schools/${sc.id}`, { method: 'PATCH', body: JSON.stringify({ feature_access: { platforms, modules }, ui_preferences }) });
+            broadcastClassroomSync({ type: 'UI_PREFS_SYNC', school_id: sc.id });
+            showToast(`Saved access grants & UI preferences for ${sc.short_name}!`, 'emerald');
+            await loadOverview();
+          });
+        } else if (state.activeTab === 'schedule') {
+          main.innerHTML = renderAdminScheduleTab();
+          const sd = state.scheduleData || {};
+          document.getElementById('adm-sch-school')?.addEventListener('change', async (e) => {
+            state.scheduleSchoolId = Number(e.target.value);
+            state.selectedSchoolId = state.scheduleSchoolId;
+            state.scheduleTeacherId = '';
+            state.scheduleForm = null;
+            state.scheduleDirty = false;
+            await loadAdminSchedule();
+          });
+          document.getElementById('adm-sch-teacher')?.addEventListener('change', async (e) => {
+            state.scheduleTeacherId = e.target.value;
+            state.scheduleForm = null;
+            state.scheduleDirty = false;
+            await loadAdminSchedule();
+          });
+          document.querySelectorAll('.adm-pick-teacher-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+              state.scheduleTeacherId = b.dataset.admPickTeacher;
+              state.scheduleForm = null;
+              state.scheduleDirty = false;
+              await loadAdminSchedule();
+            });
+          });
+          document.querySelectorAll('.adm-sch-mode-btn').forEach((b) => {
+            b.addEventListener('click', () => { state.scheduleViewMode = b.dataset.admSchMode; renderAll(); });
+          });
+          document.querySelectorAll('.adm-sch-day-btn').forEach((b) => {
+            b.addEventListener('click', () => { state.scheduleFilterDay = b.dataset.admSchDay; renderAll(); });
+          });
+          document.getElementById('adm-sch-refresh')?.addEventListener('click', async () => {
+            state.scheduleDirty = false;
+            await loadAdminSchedule();
+            showToast('Synced latest schedule from PostgreSQL!', 'emerald');
+          });
+          document.getElementById('adm-sch-csv')?.addEventListener('click', () => {
+            const slots = Array.isArray(sd.slots) ? sd.slots : [];
+            const tName = (sd.active_teacher && sd.active_teacher.full_name) || 'teacher';
+            const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const hdr = ['School', 'Teacher', 'Day', 'Period', 'Start', 'End', 'Type', 'Class', 'Subject', 'Room', 'Notes', 'Updated By', 'Updated At'];
+            const csv = [hdr.map(esc).join(','), ...slots.map((s) => [sd.school_name, tName, s.day_of_week, s.period_no, s.start_time, s.end_time, s.slot_type, s.grade, s.subject, s.room, s.notes, s.updated_by_name, s.updated_at_fmt].map(esc).join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `weekly_schedule_${tName.replace(/\s+/g, '_')}.csv`; a.click(); URL.revokeObjectURL(url);
+          });
+          document.querySelectorAll('.adm-sch-cell').forEach((cell) => {
+            cell.addEventListener('click', () => {
+              const day = cell.dataset.admPickDay;
+              const pno = Number(cell.dataset.admPickPno || 1);
+              const slots = Array.isArray(sd.slots) ? sd.slots : [];
+              const found = slots.find((s) => s.day_of_week === day && Number(s.period_no) === pno);
+              const pObj = (sd.periods || []).find((p) => p.period_no === pno) || { start_time: '09:00', end_time: '09:45' };
+              const actT = sd.active_teacher || {};
+              state.scheduleForm = found
+                ? { ...found }
+                : { id: null, day_of_week: day, period_no: pno, start_time: pObj.start_time, end_time: pObj.end_time, grade: actT.primary_class_section || (sd.classes && sd.classes[0]) || '5-A', subject: actT.subject || '', room: actT.primary_class_section ? 'Room ' + actT.primary_class_section : '', slot_type: 'CLASS', notes: '' };
+              state.scheduleDirty = false;
+              renderAll();
+            });
+          });
+          document.getElementById('adm-sch-form')?.addEventListener('input', () => { state.scheduleDirty = true; });
+          document.getElementById('adm-sch-seed-btn')?.addEventListener('click', async () => {
+            const tid = Number(state.scheduleTeacherId || (sd.active_teacher && sd.active_teacher.id) || 0);
+            if (!tid || !confirm('Auto-generate a fresh Mon–Sat weekly schedule for this teacher?')) return;
+            try {
+              await apiFetch('/teacher-schedules/seed-default', { method: 'POST', body: JSON.stringify({ school_id: state.scheduleSchoolId, teacher_id: tid, overwrite: true }) });
+              state.scheduleDirty = false;
+              showToast('Generated & synced Mon–Sat schedule!', 'emerald');
+              broadcastClassroomSync({ type: 'SCHEDULE_SYNC', school_id: state.scheduleSchoolId, teacher_id: tid });
+              await loadAdminSchedule();
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+          document.getElementById('adm-sch-del-btn')?.addEventListener('click', async (e) => {
+            const slotId = e.currentTarget.dataset.slotId;
+            if (!slotId || !confirm('Remove this period slot?')) return;
+            try {
+              await apiFetch(`/teacher-schedules/${slotId}`, { method: 'DELETE' });
+              state.scheduleForm = null;
+              state.scheduleDirty = false;
+              showToast('Removed period slot & synced!', 'indigo');
+              broadcastClassroomSync({ type: 'SCHEDULE_SYNC', school_id: state.scheduleSchoolId });
+              await loadAdminSchedule();
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+          document.getElementById('adm-sch-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const tid = Number(state.scheduleTeacherId || (sd.active_teacher && sd.active_teacher.id) || 0);
+            if (!tid) return showToast('Select a teacher first.', 'rose');
+            const stype = document.getElementById('adm-sch-type')?.value || 'CLASS';
+            const subj = (document.getElementById('adm-sch-sub')?.value || '').trim();
+            if (stype !== 'FREE' && !subj) return showToast('Enter a subject or activity name.', 'rose');
+            const payload = {
+              school_id: state.scheduleSchoolId,
+              teacher_id: tid,
+              day_of_week: document.getElementById('adm-sch-day')?.value || 'MONDAY',
+              period_no: Number(document.getElementById('adm-sch-pno')?.value || 1),
+              start_time: document.getElementById('adm-sch-st')?.value || '',
+              end_time: document.getElementById('adm-sch-et')?.value || '',
+              grade: stype === 'FREE' ? '' : (document.getElementById('adm-sch-grade')?.value || ''),
+              subject: subj,
+              room: (document.getElementById('adm-sch-room')?.value || '').trim(),
+              slot_type: stype,
+              notes: (document.getElementById('adm-sch-notes')?.value || '').trim(),
+            };
+            try {
+              const saved = await apiFetch('/teacher-schedules', { method: 'POST', body: JSON.stringify(payload) });
+              state.scheduleForm = saved;
+              state.scheduleDirty = false;
+              showToast(`Saved & synced ${payload.day_of_week.slice(0, 3)} P${payload.period_no}!`, 'emerald');
+              broadcastClassroomSync({ type: 'SCHEDULE_SYNC', school_id: state.scheduleSchoolId, teacher_id: tid });
+              await loadAdminSchedule();
+            } catch (ex) { showToast(ex.message, 'rose'); }
+          });
+        } else if (state.activeTab === 'leaves') {
+          main.innerHTML = renderAdminLeavesTab();
+          const reloadLv = async () => { await loadAdminLeaves(); renderAll(); };
+          document.getElementById('adm-lv-refresh')?.addEventListener('click', reloadLv);
+          document.getElementById('adm-lv-school')?.addEventListener('change', (e) => { state.admLeaveSchool = e.target.value; reloadLv(); });
+          document.getElementById('adm-lv-role')?.addEventListener('change', (e) => { state.admLeaveRole = e.target.value; reloadLv(); });
+          document.getElementById('adm-lv-status')?.addEventListener('change', (e) => { state.admLeaveStatus = e.target.value; reloadLv(); });
+          document.querySelectorAll('.adm-lv-act').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const lid = b.dataset.admLvId;
+              const act = b.dataset.admLvAct;
+              const rem = document.querySelector(`.adm-lv-rem[data-adm-lv-rem="${lid}"]`)?.value.trim() || '';
+              try {
+                await apiFetch(`/leaves/${lid}/action`, { method: 'PATCH', body: JSON.stringify({ action: act, remarks: rem }) });
+                showToast(`Leave request ${act.toLowerCase()}d!`, act === 'APPROVE' ? 'emerald' : 'indigo');
+                broadcastClassroomSync({ type: 'LEAVE_SYNC' });
+                await reloadLv();
+              } catch (ex) { showToast(ex.message, 'rose'); }
+            });
+          });
+          document.getElementById('adm-lv-csv')?.addEventListener('click', () => {
+            const list = Array.isArray(state.adminLeaves) ? state.adminLeaves : [];
+            const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const hdr = ['ID', 'School', 'Role', 'Applicant', 'Class', 'Type', 'From', 'To', 'Days', 'Status', 'Stage', 'Reason', 'Final Reviewer'];
+            const csv = [hdr.map(esc).join(','), ...list.map((l) => [l.id, l.school_name, l.applicant_role, l.applicant_name, l.grade, l.leave_type, l.start_date, l.end_date, l.total_days, l.status, l.approval_stage, l.reason, l.final_reviewer_name].map(esc).join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `shikshalite_leaves_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
+          });
+        } else if (state.activeTab === 'log_status') {
+          main.innerHTML = renderAdminLogStatusTab();
+          const reload = async () => { await loadAdminActivityLogs(); renderAll(); };
+          document.getElementById('adm-log-refresh')?.addEventListener('click', reload);
+          document.getElementById('adm-log-school')?.addEventListener('change', (e) => { state.logSchoolFilter = e.target.value; reload(); });
+          document.getElementById('adm-log-role')?.addEventListener('change', (e) => { state.logRoleFilter = e.target.value; reload(); });
+          document.getElementById('adm-log-action')?.addEventListener('change', (e) => { state.logActionFilter = e.target.value; reload(); });
+          document.getElementById('adm-log-mod')?.addEventListener('change', (e) => { state.logModuleFilter = e.target.value; reload(); });
+          document.getElementById('adm-log-start')?.addEventListener('change', (e) => { state.logStartDate = e.target.value; reload(); });
+          document.getElementById('adm-log-end')?.addEventListener('change', (e) => { state.logEndDate = e.target.value; reload(); });
+          document.getElementById('adm-log-go')?.addEventListener('click', () => { state.logSearch = document.getElementById('adm-log-search')?.value || ''; reload(); });
+          document.getElementById('adm-log-search')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { state.logSearch = e.target.value; reload(); } });
+          document.getElementById('adm-log-csv')?.addEventListener('click', () => {
+            const logs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+            const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const hdr = ['Log ID', 'Date', 'Time', 'School', 'Role', 'User', 'Action', 'Module', 'Class', 'Description'];
+            const csv = [hdr.map(esc).join(','), ...logs.map((l) => [l.id, l.logged_date, l.logged_time, l.school_name, String(l.actor_role || '').toUpperCase(), l.actor_name, l.action_type, l.module, l.grade, l.description].map(esc).join(','))].join('\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `shikshalite_log_status_${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(url);
+          });
+        } else {
+          main.innerHTML = renderDatabaseTab();
+          document.getElementById('refresh-db-btn')?.addEventListener('click', loadOverview);
+        }
+      }
+
+      document.getElementById('header-add-school-btn')?.addEventListener('click', () => openSchoolEditorModal(null));
+      document.getElementById('modal-backdrop')?.addEventListener('click', (e) => {
+        if (e.target.id === 'modal-backdrop') closeModal();
+      });
+
+      const appUrlInput = document.getElementById('react-app-url-input');
+      if (appUrlInput) {
+        appUrlInput.value = state.reactAppUrl;
+        const applyUrl = async (val, doProbe) => {
+          state.reactAppUrl = normalizeAppUrl(val);
+          state.detectedAppUrl = '';
+          state.reactAppReachable = null;
+          localStorage.setItem('shikshalite_admin_app_url', state.reactAppUrl);
+          if (doProbe) await probeReactAppUrl();
+          renderAll();
+        };
+        appUrlInput.addEventListener('change', (e) => applyUrl(e.target.value, true));
+        appUrlInput.addEventListener('input', (e) => {
+          state.reactAppUrl = normalizeAppUrl(e.target.value);
+          state.detectedAppUrl = '';
+          state.reactAppReachable = null;
+          localStorage.setItem('shikshalite_admin_app_url', state.reactAppUrl);
+        });
+      }
+      document.getElementById('react-app-status-dot')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        probeReactAppUrl().then(() => renderAll());
+      });
+
+      const ADMIN_LOGIN_URL = IS_HTTP ? '/login/admin' : 'login_admin.html';
+
+      function readStoredToken() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlTok = (urlParams.get('auth_token') || '').trim();
+        if (urlTok) {
+          urlParams.delete('auth_token');
+          const qs = urlParams.toString();
+          window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+          return urlTok;
+        }
+        try {
+          const raw = localStorage.getItem('shikshalite_auth_session');
+          if (!raw) return '';
+          const parsed = JSON.parse(raw);
+          return (parsed && parsed.token) ? String(parsed.token) : '';
+        } catch (_) {
+          return '';
+        }
+      }
+
+      async function verifyAdminSession() {
+        const token = readStoredToken();
+        if (!token) {
+          window.location.replace(ADMIN_LOGIN_URL);
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/auth/me`, {
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) {
+            localStorage.removeItem('shikshalite_auth_session');
+            window.location.replace(ADMIN_LOGIN_URL);
+            return;
+          }
+          const session = await res.json();
+          if (String(session.role || '').toLowerCase() !== 'admin') {
+            window.location.replace(ADMIN_LOGIN_URL);
+            return;
+          }
+          activeAdminSession = session;
+          localStorage.setItem('shikshalite_auth_session', JSON.stringify(session));
+          const nameEl = document.getElementById('admin-user-name');
+          if (nameEl) nameEl.textContent = session.display_name || 'Main Admin';
+          const gScreen = document.getElementById('auth-guard-screen');
+          if (gScreen) { gScreen.classList.remove('flex'); gScreen.classList.add('hidden'); gScreen.style.display = 'none'; }
+          const aShell = document.getElementById('admin-app-shell');
+          if (aShell) { aShell.classList.remove('hidden'); aShell.style.display = 'flex'; }
+          loadOverview();
+          probeReactAppUrl();
+          connectAdminRealtimeStream();
+        } catch (err) {
+          const sub = document.getElementById('auth-guard-sub');
+          if (sub) sub.textContent = 'Cannot reach backend on port 8000. Redirecting to Admin Login…';
+          setTimeout(() => { window.location.replace(ADMIN_LOGIN_URL); }, 900);
+        }
+      }
+
+      document.getElementById('admin-logout-btn')?.addEventListener('click', async () => {
+        const tok = activeAdminSession?.token || '';
+        if (tok) {
+          try {
+            await fetch(`${API_BASE}/auth/logout`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${tok}` },
+            });
+          } catch (_) {}
+        }
+        localStorage.removeItem('shikshalite_auth_session');
+        window.location.replace(ADMIN_LOGIN_URL);
+      });
+
+      // Real-Time Server-Sent Events (SSE) Sync with Management, Teachers, Students, Prototype, App & DB
+      let adminEventSource = null;
+      let adminRtTimer = null;
+
+      function isUserTypingInAdmin() {
+        const modalOpen = !document.getElementById('modal-backdrop')?.classList.contains('hidden');
+        if (modalOpen) return true;
+        const ae = document.activeElement;
+        if (!ae) return false;
+        const tag = (ae.tagName || '').toUpperCase();
+        return ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && Boolean(ae.closest('form'));
+      }
+
+      async function handleAdminRealtimeSync(domain = 'general') {
+        if (!activeAdminSession || document.hidden) return;
+        if (state.activeTab === 'schedule') {
+          await loadAdminSchedule(true);
+          return;
+        }
+        if (state.activeTab === 'leaves') {
+          await loadAdminLeaves();
+          if (!isUserTypingInAdmin()) renderAll();
+          return;
+        }
+        if (state.activeTab === 'log_status') {
+          await loadAdminActivityLogs();
+          if (!isUserTypingInAdmin()) renderAll();
+          return;
+        }
+        if (!isUserTypingInAdmin()) {
+          await loadOverview();
+        }
+      }
+
+      function connectAdminRealtimeStream() {
+        if (adminEventSource) {
+          try { adminEventSource.close(); } catch (_) {}
+          adminEventSource = null;
+        }
+        if (!activeAdminSession?.token || typeof EventSource === 'undefined') return;
+        try {
+          const es = new EventSource(`${API_BASE}/realtime/stream?token=${encodeURIComponent(activeAdminSession.token)}`);
+          adminEventSource = es;
+          es.addEventListener('connected', () => {
+            state.realtimeConnected = true;
+            const pill = document.getElementById('db-health-pill');
+            if (pill && state.schools.length) {
+              pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>⚡ Real-Time Live • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
+            }
+          });
+          es.addEventListener('sync', (ev) => {
+            if (!activeAdminSession || document.hidden) return;
+            let dom = 'general';
+            try { dom = JSON.parse(ev.data || '{}').domain || 'general'; } catch (_) {}
+            clearTimeout(adminRtTimer);
+            adminRtTimer = setTimeout(() => handleAdminRealtimeSync(dom), 250);
+          });
+          es.onerror = () => {
+            state.realtimeConnected = false;
+          };
+        } catch (_) {}
+      }
+
+      try {
+        const adminSyncCh = new BroadcastChannel('shikshalite_sync');
+        adminSyncCh.onmessage = () => handleAdminRealtimeSync('broadcast');
+      } catch (_) {}
+      window.addEventListener('focus', () => {
+        if (!activeAdminSession || document.hidden) return;
+        handleAdminRealtimeSync('focus');
+      });
+      setInterval(() => {
+        if (!activeAdminSession || document.hidden) return;
+        if (state.activeTab === 'schedule') loadAdminSchedule(true);
+        else if (!state.realtimeConnected && !isUserTypingInAdmin()) handleAdminRealtimeSync('poll');
+      }, 15000);
+
+      function syncAdminHeaderHeight() {
+        const hdr = document.querySelector('#admin-app-shell header');
+        if (hdr) {
+          const h = Math.ceil(hdr.getBoundingClientRect().height);
+          if (h > 20) document.documentElement.style.setProperty('--sl-header-h', `${h}px`);
+        }
+      }
+      window.addEventListener('resize', syncAdminHeaderHeight);
+      try {
+        const hdr = document.querySelector('#admin-app-shell header');
+        if (hdr && typeof ResizeObserver !== 'undefined') new ResizeObserver(syncAdminHeaderHeight).observe(hdr);
+      } catch (_) {}
+
+      verifyAdminSession();
+    })();
+  </script>
+</body>
+</html>

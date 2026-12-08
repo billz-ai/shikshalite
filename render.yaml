@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: rabsen-shikshalite
+    runtime: python
+    region: singapore
+    plan: free
+    healthCheckPath: /health
+    buildCommand: |
+      pip install -r backend/requirements.txt
+      if [ -f frontend/package.json ]; then
+        cd frontend && npm install && npm run build
+      fi
+    startCommand: uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: COMPANY_NAME
+        value: Rabsen
+      - key: PRODUCT_NAME
+        value: ShikshaLite
+      - key: NEON_PROJECT_NAME
+        value: shikshalite
+      - key: DATABASE_URL
+        sync: false

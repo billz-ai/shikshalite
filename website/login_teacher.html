@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShikshaLite by Rabsen — Teacher Classroom Login</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-sky-50 via-white to-teal-50 text-slate-900 antialiased flex flex-col justify-between">
+
+  <!-- Clean Classroom Top Bar -->
+  <header class="max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-teal-500 text-white flex items-center justify-center shadow-sm text-lg">👩‍🏫</div>
+      <div>
+        <div class="font-extrabold text-base text-slate-900 leading-tight">ShikshaLite <span class="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider">by Rabsen</span></div>
+        <div data-t="brandSub" class="text-[11px] font-bold text-sky-700">Teacher Classroom Portal</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2.5">
+      <div class="inline-flex bg-white p-1 rounded-xl border border-sky-200 shadow-2xs" role="group" aria-label="Language">
+        <button type="button" data-lang="en" class="t-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">EN</button>
+        <button type="button" data-lang="hi" class="t-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">हिन्दी</button>
+        <button type="button" data-lang="kn" class="t-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">ಕನ್ನಡ</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Card -->
+  <main class="flex-1 flex items-center justify-center px-4 py-6">
+    <div class="w-full max-w-md bg-white rounded-3xl border border-sky-100 shadow-[0_18px_50px_rgba(14,165,233,0.12)] overflow-hidden">
+
+      <!-- Soft Sky Banner -->
+      <div class="bg-gradient-to-r from-sky-600 to-teal-600 px-6 py-6 text-white">
+        <div class="flex items-center justify-between">
+          <span data-t="badge" class="px-2.5 py-1 rounded-full bg-white/20 text-[11px] font-bold">Fast 2-Tap Teacher Sign In</span>
+          <button id="fill-demo-btn" type="button" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-[11px] font-bold cursor-pointer">Demo: T-01</button>
+        </div>
+        <h1 data-t="heading" class="text-2xl font-extrabold mt-3">Welcome Back, Teacher!</h1>
+        <p data-t="sub" class="text-xs text-sky-100 mt-1">Sign in with your Teacher Code or Phone Number &amp; 4-digit PIN.</p>
+      </div>
+
+      <form id="teacher-login-form" class="p-6 sm:p-7 space-y-4" novalidate>
+      <!-- Dynamic School Branding Banner (Auto-populated on /{org_slug}/login/{role}) -->
+      <div id="slug-school-banner" class="hidden mb-4 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex items-center gap-3">
+        <div id="slug-school-logo" class="w-11 h-11 rounded-xl text-white font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden shadow-xs bg-indigo-600">SL</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span id="slug-school-name" class="font-extrabold text-sm text-slate-900 truncate"></span>
+          </div>
+          <div id="slug-school-sub" class="text-[11px] text-slate-500 truncate mt-0.5"></div>
+        </div>
+      </div>
+
+        <div>
+          <label for="teacher-ident" data-t="identLbl" class="block text-xs font-bold text-slate-600 mb-1.5">Teacher Username (Mapped to School Domain)</label>
+          <input id="teacher-ident" type="text" autocomplete="username" required placeholder="t-01@ghps-indiranagar.shikshalite.in"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <p class="text-[11px] text-slate-500 mt-1">No school selection needed — your school domain automatically routes you to the right school (multi-school supported).</p>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="teacher-pin" data-t="pinLbl" class="block text-xs font-bold text-slate-600">Password / Classroom PIN</label>
+            <button id="open-forgot-btn" type="button" class="text-xs font-bold text-sky-700 hover:text-sky-900 cursor-pointer">Forgot Password?</button>
+          </div>
+          <input id="teacher-pin" type="password" autocomplete="current-password" required placeholder="••••"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+          <div class="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+            <span data-t="pinHint">Default starter PIN: <strong class="font-mono text-slate-700">1234</strong></span>
+            <button id="clear-pin-btn" type="button" class="text-sky-700 font-bold hover:underline cursor-pointer">Clear</button>
+          </div>
+        </div>
+
+        <div id="login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-700"></div>
+        <div id="login-success" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-bold text-emerald-800"></div>
+
+        <button id="login-submit-btn" type="submit"
+          class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white text-sm font-extrabold shadow-md shadow-sky-500/20 transition cursor-pointer disabled:opacity-60">
+          <span data-t="cta">Open Classroom Dashboard →</span>
+        </button>
+
+
+      </form>
+    </div>
+  </main>
+
+  <footer class="py-4 text-center text-xs text-slate-400">
+    Works offline inside classrooms • ShikshaLite Teacher Portal
+  </footer>
+
+
+  <!-- Forgot Password Modal -->
+  <div id="forgot-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="font-extrabold text-base">Teacher Password Reset</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Reset using your school-domain Username or registered Mobile Number</p>
+        </div>
+        <button id="fp-close-btn" type="button" class="px-2 py-1 rounded-lg text-xs font-bold hover:bg-slate-100 text-slate-500 cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <form id="fp-request-form" class="space-y-3" novalidate>
+          <label class="block text-xs font-bold text-slate-700">Username with School Domain or Registered Mobile Number
+            <input id="fp-ident" type="text" required placeholder="t-01@ghps-indiranagar.shikshalite.in or 9845022101" class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <button id="fp-req-btn" type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
+            Send Verification Code →
+          </button>
+        </form>
+
+        <form id="fp-reset-form" class="hidden space-y-3 pt-2 border-t border-slate-100" novalidate>
+          <div id="fp-account-banner" class="rounded-xl p-3 text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-900"></div>
+          <label class="block text-xs font-bold text-slate-700">6-Digit Verification Code
+            <input id="fp-otp" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit code" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <label class="block text-xs font-bold text-slate-700">New Password
+            <input id="fp-new-pass" type="password" required minlength="4" placeholder="Enter new password (min 4 chars)" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <label class="block text-xs font-bold text-slate-700">Confirm New Password
+            <input id="fp-confirm-pass" type="password" required minlength="4" placeholder="Re-enter new password" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </label>
+          <button id="fp-reset-btn" type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
+            Reset Password ✓
+          </button>
+        </form>
+
+        <div id="fp-error" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700"></div>
+        <div id="fp-success" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-800"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const HOST = window.location.hostname || 'localhost';
+      const IS_HTTP = /^https?:$/.test(location.protocol);
+      const IS_VITE = IS_HTTP && ['5173', '5174', '4173'].includes(location.port);
+      let BACKEND_ORIGIN = IS_HTTP ? '' : 'http://localhost';
+      let API_BASE = `${BACKEND_ORIGIN}/api/v1`;
+      const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
+      const APP_BASE = IS_VITE
+        ? window.location.origin
+        : (localStorage.getItem('shikshalite_admin_app_url') || `http://${DEFAULT_APP_HOST}:5173`);
+
+      // When opened directly via file:/// from File Explorer, rewrite relative links & auto-detect backend port (80 or 8000)
+      if (!IS_HTTP) {
+        const FILE_LINK_MAP = {
+          '/': 'index.html',
+          '/login/admin': 'login_admin.html',
+          '/login/management': 'login_management.html',
+          '/login/teacher': 'login_teacher.html',
+          '/login/student': 'login_student.html',
+        };
+        document.querySelectorAll('a[href]').forEach((a) => {
+          const raw = (a.getAttribute('href') || '').split('?')[0].replace(/\/+$/, '') || '/';
+          if (FILE_LINK_MAP[raw]) a.setAttribute('href', FILE_LINK_MAP[raw]);
+        });
+      }
+
+      async function resolveLiveApiBase() {
+        if (IS_HTTP) {
+          try {
+            const r = await fetch('/api/v1/auth/schools', { cache: 'no-store' });
+            const ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (r.ok && ct.includes('application/json')) {
+              BACKEND_ORIGIN = '';
+              API_BASE = '/api/v1';
+              return API_BASE;
+            }
+          } catch (_) {}
+        }
+        for (const origin of [`http://${DEFAULT_APP_HOST}`, `http://${DEFAULT_APP_HOST}:8000`]) {
+          try {
+            const r = await fetch(`${origin}/api/v1/auth/schools`, { cache: 'no-store' });
+            const ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (r.ok && ct.includes('application/json')) {
+              BACKEND_ORIGIN = origin;
+              API_BASE = `${origin}/api/v1`;
+              return API_BASE;
+            }
+          } catch (_) {}
+        }
+        return API_BASE;
+      }
+      const apiReadyPromise = resolveLiveApiBase();
+      // Detect school Custom URL Slug from /{org_slug}/login/teacher (or ?school=slug)
+      const slugMatch = String(window.location.pathname || '').match(/^\/([a-z0-9][a-z0-9-]*)\/login\/(management|teacher|student)\/?$/i);
+      const PAGE_SCHOOL_SLUG = (slugMatch ? slugMatch[1] : (new URLSearchParams(window.location.search).get('school') || '')).trim().toLowerCase();
+      let BOUND_SCHOOL = null;
+
+      async function hydrateSlugSchoolBranding() {
+        if (!PAGE_SCHOOL_SLUG) return;
+        await apiReadyPromise;
+        try {
+          const res = await fetch(`${API_BASE}/public/schools/${encodeURIComponent(PAGE_SCHOOL_SLUG)}`, { cache: 'no-store' });
+          const data = await res.json().catch(() => ({}));
+          const errEl = document.getElementById('login-error');
+          const submitBtn = document.getElementById('login-submit-btn');
+          if (!res.ok) {
+            if (errEl) {
+              errEl.textContent = data.detail || `School "/${PAGE_SCHOOL_SLUG}" was not found.`;
+              errEl.classList.remove('hidden');
+            }
+            if (submitBtn) submitBtn.disabled = true;
+            return;
+          }
+          BOUND_SCHOOL = data;
+          document.title = `${data.short_name || data.name} — Teacher Login | ShikshaLite`;
+          const banner = document.getElementById('slug-school-banner');
+          const logoEl = document.getElementById('slug-school-logo');
+          const nameEl = document.getElementById('slug-school-name');
+          const pillEl = document.getElementById('slug-school-pill');
+          const subEl = document.getElementById('slug-school-sub');
+          if (banner && nameEl) {
+            const color = data.primary_color || '#4f46e5';
+            banner.style.borderColor = `${color}44`;
+            banner.style.background = `${color}0d`;
+            if (logoEl) {
+              logoEl.style.background = color;
+              logoEl.innerHTML = data.logo_url
+                ? `<img src="${data.logo_url}" alt="" class="w-full h-full object-cover">`
+                : (data.short_name || data.name || 'S').slice(0, 2).toUpperCase();
+            }
+            nameEl.textContent = data.name || data.short_name;
+
+            if (subEl) {
+              subEl.textContent = data.welcome_message || `${data.branch ? data.branch + ' • ' : ''}UDISE: ${data.udise}`;
+            }
+            banner.classList.remove('hidden');
+          }
+          // Update input placeholder to this school's actual domain
+          const userInp = document.getElementById('teacher-ident');
+          if (userInp && data.email_domain) {
+            userInp.placeholder = `t-01@${data.email_domain}`;
+          }
+          // Rewrite sibling role links on this page to keep the school's custom slug
+          document.querySelectorAll('a[href^="/login/"]').forEach((a) => {
+            const href = a.getAttribute('href') || '';
+            const m = href.match(/^\/login\/(management|teacher|student)(\?.*)?$/i);
+            if (m) {
+              a.setAttribute('href', `/${data.slug}/login/${m[1].toLowerCase()}${m[2] || ''}`);
+            }
+          });
+          if ((data.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
+            if (errEl) {
+              errEl.textContent = `Access for ${data.short_name} is currently paused by the Main Admin Team.`;
+              errEl.classList.remove('hidden');
+            }
+            if (submitBtn) submitBtn.disabled = true;
+          }
+        } catch (_) {}
+      }
+      hydrateSlugSchoolBranding();
+
+      const DEFAULT_LAUNCH_TARGET = 'prototype';
+
+      const COPY = {
+        en: {
+          brandSub: 'Teacher Classroom Portal',
+          badge: 'Fast 2-Tap Teacher Sign In',
+          heading: 'Welcome Back, Teacher!',
+          sub: 'Sign in with your school-domain Username & Password — your school is detected automatically.',
+          schoolLbl: 'Your School',
+          identLbl: 'Teacher Username (Mapped to School Domain)',
+          pinLbl: 'Password / Classroom PIN',
+          cta: 'Open Classroom Dashboard →',
+        },
+        hi: {
+          brandSub: 'शिक्षक कक्षा पोर्टल',
+          badge: 'तेज़ २-टैप शिक्षक लॉगिन',
+          heading: 'स्वागत है, शिक्षक जी!',
+          sub: 'अपने शिक्षक कोड (T-01) या फ़ोन नंबर और ४-अंकीय पिन से प्रवेश करें।',
+          schoolLbl: 'आपका विद्यालय',
+          identLbl: 'शिक्षक कोड (जैसे T-01) या मोबाइल नंबर',
+          pinLbl: '४-अंकीय कक्षा पिन',
+          cta: 'कक्षा डैशबोर्ड खोलें →',
+        },
+        kn: {
+          brandSub: 'ಶಿಕ್ಷಕರ ತರಗತಿ ಪೋರ್ಟಲ್',
+          badge: 'ವೇಗದ ೨-ಟ್ಯಾಪ್ ಶಿಕ್ಷಕರ ಲಾಗಿನ್',
+          heading: 'ಸ್ವಾಗತ, ಶಿಕ್ಷಕರೇ!',
+          sub: 'ನಿಮ್ಮ ಶಿಕ್ಷಕರ ಕೋಡ್ (T-01) ಅಥವಾ ಫೋನ್ ಸಂಖ್ಯೆ ಮತ್ತು ೪-ಅಂಕಿಯ ಪಿನ್ ನಮೂದಿಸಿ.',
+          schoolLbl: 'ನಿಮ್ಮ ಶಾಲೆ',
+          identLbl: 'ಶಿಕ್ಷಕರ ಕೋಡ್ (ಉದಾ: T-01) ಅಥವಾ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ',
+          pinLbl: '೪-ಅಂಕಿಯ ತರಗತಿ ಪಿನ್',
+          cta: 'ತರಗತಿ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ತೆರೆಯಿರಿ →',
+        },
+      };
+
+      function setLang(l) {
+        const d = COPY[l] || COPY.en;
+        document.querySelectorAll('[data-t]').forEach((el) => {
+          const k = el.getAttribute('data-t');
+          if (d[k]) el.textContent = d[k];
+        });
+        document.querySelectorAll('.t-lang-btn').forEach((b) => {
+          const on = b.getAttribute('data-lang') === l;
+          b.className = `t-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+            on ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-sky-700'
+          }`;
+        });
+      }
+
+      document.querySelectorAll('.t-lang-btn').forEach((b) => {
+        b.addEventListener('click', () => setLang(b.getAttribute('data-lang')));
+      });
+      setLang('en');
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      async function loadSchools() {
+        const sel = document.getElementById('teacher-school');
+        try {
+          const res = await fetch(`${API_BASE}/auth/schools`, { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const rows = await res.json();
+          sel.innerHTML = rows.map((s) =>
+            `<option value="${s.id}">${escapeHtml(s.short_name)} (UDISE: ${escapeHtml(s.udise)})</option>`
+          ).join('');
+        } catch (err) {
+          sel.innerHTML = '<option value="">Backend offline — start FastAPI on port 8000</option>';
+        }
+      }
+
+      document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
+        const dom = BOUND_SCHOOL?.email_domain || 'ghps-indiranagar.shikshalite.in';
+        document.getElementById('teacher-ident').value = `t-01@${dom}`;
+        document.getElementById('teacher-pin').value = '1234';
+      });
+      document.getElementById('clear-pin-btn')?.addEventListener('click', () => {
+        document.getElementById('teacher-pin').value = '';
+        document.getElementById('teacher-pin').focus();
+      });
+
+      document.getElementById('teacher-login-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('login-error');
+        const okEl = document.getElementById('login-success');
+        const btn = document.getElementById('login-submit-btn');
+        errEl.classList.add('hidden');
+        okEl.classList.add('hidden');
+
+        const identifier = document.getElementById('teacher-ident').value.trim();
+        const password = document.getElementById('teacher-pin').value.trim();
+        const target = DEFAULT_LAUNCH_TARGET;
+
+        if (!identifier || !password) {
+          errEl.textContent = 'Enter your Teacher Username (with school domain) and Password.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        btn.disabled = true;
+        try {
+          await apiReadyPromise;
+          const res = await fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              role: 'teacher',
+              identifier,
+              password,
+              school_slug: PAGE_SCHOOL_SLUG || '',
+              school_id: BOUND_SCHOOL ? BOUND_SCHOOL.id : null,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Sign-in failed (HTTP ${res.status})`);
+
+          localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
+          routeAfterLogin(data, target, okEl);
+        } catch (ex) {
+          errEl.textContent = ex.message || 'Could not reach the server.';
+          errEl.classList.remove('hidden');
+          btn.disabled = false;
+        }
+      });
+
+
+      
+      function buildSlugDest(data, target, overrideSlug = '') {
+        const slug = (overrideSlug || data.school_slug || 'school').replace(/^\/+|\/+$/g, '');
+        const baseApp = (APP_BASE || 'http://localhost:5173').replace(/\/+$/, '');
+        const appPath = data.redirect_app_path && !overrideSlug ? data.redirect_app_path : `/${slug}/dashboard`;
+        const q = data.redirect_app_query || `?role=${encodeURIComponent(data.role || 'management')}&auth_token=${encodeURIComponent(data.token || '')}`;
+        if (target === 'app') {
+          if (baseApp.endsWith('/app')) return `${baseApp.replace(/\/app$/, '')}/${slug}/app${q}`;
+          return `${baseApp}${appPath}${q}`;
+        }
+        const protoOrigin = IS_HTTP ? '' : (BACKEND_ORIGIN || 'http://localhost');
+        return `${protoOrigin}/${slug}/dashboard${q}`;
+      }
+
+      function routeAfterLogin(data, target, okEl) {
+        const assoc = Array.isArray(data.associated_schools) ? data.associated_schools : [];
+        if (data.requires_org_picker && assoc.length > 1) {
+          const modal = document.getElementById('org-picker-modal');
+          const listEl = document.getElementById('org-picker-list');
+          const subEl = document.getElementById('org-picker-sub');
+          if (modal && listEl) {
+            if (subEl) subEl.textContent = `Welcome, ${data.display_name}. Choose which organization to enter:`;
+            listEl.innerHTML = assoc.map((sc) => {
+              const color = sc.primary_color || '#4f46e5';
+              const slug = sc.slug || 'school';
+              return `
+                <button type="button" data-pick-sid="${sc.id}" data-pick-slug="${slug}"
+                  class="org-pick-btn w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 transition flex items-center gap-3 cursor-pointer">
+                  <div class="w-10 h-10 rounded-xl text-white font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden" style="background:${color}">
+                    ${sc.logo_url ? `<img src="${sc.logo_url}" alt="" class="w-full h-full object-cover">` : (sc.short_name || 'S').slice(0, 2).toUpperCase()}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-extrabold text-sm text-slate-900 truncate">${sc.short_name || sc.name}</div>
+                    <div class="text-[11px] text-slate-500 truncate">${sc.branch || sc.name || ''}</div>
+                  </div>
+                  <span class="text-indigo-600 font-bold text-sm">→</span>
+                </button>
+              `;
+            }).join('');
+            modal.classList.remove('hidden');
+            listEl.querySelectorAll('.org-pick-btn').forEach((b) => {
+              b.addEventListener('click', async () => {
+                const chosenSid = Number(b.dataset.pickSid);
+                const chosenSlug = b.dataset.pickSlug;
+                b.disabled = true;
+                try {
+                  if (chosenSid && chosenSid !== Number(data.school_id)) {
+                    await fetch(`${API_BASE}/auth/switch-school`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.token}` },
+                      body: JSON.stringify({ school_id: chosenSid }),
+                    });
+                    data.school_id = chosenSid;
+                    data.school_slug = chosenSlug;
+                    localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
+                  }
+                } catch (_) {}
+                window.location.href = buildSlugDest(data, target, chosenSlug);
+              });
+            });
+            return;
+          }
+        }
+        const dest = buildSlugDest(data, target);
+        if (okEl) {
+          okEl.textContent = `Welcome, ${data.display_name}! Redirecting to your dashboard…`;
+          okEl.classList.remove('hidden');
+        }
+        setTimeout(() => { window.location.href = dest; }, 350);
+      }
+
+      // Forgot Password flow (teacher)
+      let fpResetToken = '';
+      const fpModal = document.getElementById('forgot-modal');
+      const fpReqForm = document.getElementById('fp-request-form');
+      const fpResetForm = document.getElementById('fp-reset-form');
+      const fpErr = document.getElementById('fp-error');
+      const fpOk = document.getElementById('fp-success');
+      const fpBanner = document.getElementById('fp-account-banner');
+
+      function openForgotModal() {
+        fpResetToken = '';
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        fpResetForm.classList.add('hidden');
+        fpReqForm.classList.remove('hidden');
+        const curIdent = (document.getElementById('teacher-ident')?.value || '').trim();
+        const fpInp = document.getElementById('fp-ident');
+        if (fpInp && curIdent) fpInp.value = curIdent;
+        fpModal?.classList.remove('hidden');
+        fpInp?.focus();
+      }
+      function closeForgotModal() { fpModal?.classList.add('hidden'); }
+
+      document.getElementById('open-forgot-btn')?.addEventListener('click', openForgotModal);
+      document.getElementById('fp-close-btn')?.addEventListener('click', closeForgotModal);
+      fpModal?.addEventListener('click', (e) => { if (e.target === fpModal) closeForgotModal(); });
+
+      fpReqForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        const identVal = (document.getElementById('fp-ident')?.value || '').trim();
+        if (!identVal) {
+          fpErr.textContent = 'Please enter your registered recovery detail.';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        const reqBtn = document.getElementById('fp-req-btn');
+        reqBtn.disabled = true;
+        try {
+          await apiReadyPromise;
+          const res = await fetch(`${API_BASE}/auth/forgot-password/request`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'teacher', identifier: identVal, school_slug: PAGE_SCHOOL_SLUG || '' }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Could not verify account (HTTP ${res.status})`);
+          fpResetToken = data.reset_token;
+          fpBanner.innerHTML = `Verified account: <strong>${data.display_name}</strong> (${data.username} • ${data.school_name}).<br/>Verification Code (local): <span class="font-mono font-extrabold text-sm tracking-widest">${data.local_verification_code}</span>`;
+          document.getElementById('fp-otp').value = data.local_verification_code || '';
+          fpResetForm.classList.remove('hidden');
+          document.getElementById('fp-new-pass')?.focus();
+        } catch (ex) {
+          fpErr.textContent = ex.message || 'Could not reach server.';
+          fpErr.classList.remove('hidden');
+        } finally {
+          reqBtn.disabled = false;
+        }
+      });
+
+      fpResetForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        const otp = (document.getElementById('fp-otp')?.value || '').trim();
+        const np = document.getElementById('fp-new-pass')?.value || '';
+        const cp = document.getElementById('fp-confirm-pass')?.value || '';
+        if (!otp || np.length < 4) {
+          fpErr.textContent = 'Enter the 6-digit code and a new password (min 4 characters).';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        if (np !== cp) {
+          fpErr.textContent = 'Passwords do not match.';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        const rBtn = document.getElementById('fp-reset-btn');
+        rBtn.disabled = true;
+        try {
+          const res = await fetch(`${API_BASE}/auth/forgot-password/reset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reset_token: fpResetToken, otp_code: otp, new_password: np }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Reset failed (HTTP ${res.status})`);
+          fpOk.textContent = data.message || 'Password reset successfully! Sign in now.';
+          fpOk.classList.remove('hidden');
+          const loginInp = document.getElementById('teacher-ident');
+          if (loginInp && data.username) loginInp.value = data.username;
+          setTimeout(() => closeForgotModal(), 1500);
+        } catch (ex) {
+          fpErr.textContent = ex.message || 'Could not reset password.';
+          fpErr.classList.remove('hidden');
+        } finally {
+          rBtn.disabled = false;
+        }
+      });
+
+    })();
+  </script>
+
+  <!-- Multi-Organization Picker Modal (Shown ONLY if account is linked to >1 school) -->
+  <div id="org-picker-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white">
+        <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">Multiple Organizations Linked</div>
+        <h3 class="font-extrabold text-base mt-0.5">Choose Your School Dashboard</h3>
+        <p id="org-picker-sub" class="text-xs text-slate-300 mt-0.5">Select the organization you want to open now.</p>
+      </div>
+      <div id="org-picker-list" class="p-4 space-y-2.5 max-h-[60vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+</body>
+</html>

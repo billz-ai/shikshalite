@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rabsen • ShikshaLite — Main Admin Control Center Login</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .font-mono-code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .cyber-grid {
+      background-image:
+        linear-gradient(to right, rgba(99, 102, 241, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(16, 185, 129, 0.07) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#060b16] text-slate-100 cyber-grid flex flex-col justify-between antialiased">
+
+  <!-- Top Console Strip -->
+  <header class="border-b border-slate-800/90 bg-[#080f1f]/90 backdrop-blur px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+    <a href="/" class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold shadow-sm">SL</div>
+      <div class="leading-tight">
+        <div class="font-extrabold text-sm tracking-tight text-white">Rabsen · ShikshaLite <span class="text-emerald-400 font-mono-code text-xs">/ROOT</span></div>
+        <div class="text-[11px] text-slate-400">Central Infrastructure &amp; Multi-School Provisioning</div>
+      </div>
+    </a>
+    <div class="flex items-center gap-3 text-xs">
+      <span id="db-live-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 font-mono-code text-slate-300">
+        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span>Checking PostgreSQL…</span>
+      </span>
+      <a href="/" class="text-slate-400 hover:text-white font-semibold">← Main Site</a>
+    </div>
+  </header>
+
+  <!-- Main Centered Console Panel -->
+  <main class="flex-1 flex items-center justify-center px-4 py-10">
+    <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border border-slate-800 shadow-[0_25px_70px_rgba(0,0,0,0.65)] bg-[#0b1324]">
+
+      <!-- Left: System Telemetry & Security Brief -->
+      <div class="lg:col-span-5 p-7 sm:p-8 bg-gradient-to-b from-[#0e1930] to-[#081020] border-b lg:border-b-0 lg:border-r border-slate-800 flex flex-col justify-between gap-6">
+        <div class="space-y-5">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-mono-code font-bold uppercase tracking-wider">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            Main Admin Team Only
+          </span>
+
+          <div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">System Control Access</h1>
+            <p class="text-xs sm:text-sm text-slate-400 mt-2 leading-relaxed">
+              Restricted portal for the ShikshaLite core administration team. Provision schools, manage tenant isolation, and govern platform-wide access grants.
+            </p>
+          </div>
+
+          <div class="space-y-2.5 font-mono-code text-[11.5px]">
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+              <span class="text-slate-400">AUTH_ENGINE</span>
+              <span class="text-emerald-400 font-bold">PBKDF2-SHA256</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+              <span class="text-slate-400">DATABASE_TENANTS</span>
+              <span id="telemetry-schools" class="text-indigo-300 font-bold">—</span>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+              <span class="text-slate-400">AUDIT_SCOPE</span>
+              <span class="text-amber-300 font-bold">17 PG TABLES</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="text-[11px] text-slate-500 border-t border-slate-800/80 pt-4 leading-relaxed">
+          All admin sign-ins create 7-day revocable tokens in <span class="font-mono-code text-slate-300">auth_sessions</span>. Never share master credentials with school staff.
+        </div>
+      </div>
+
+      <!-- Right: Admin Credentials Form -->
+      <div class="lg:col-span-7 p-7 sm:p-9 bg-[#0b1324]">
+        <div class="flex items-center justify-between gap-2 mb-6">
+          <div>
+            <h2 class="text-xl font-extrabold text-white">Authenticate Operator</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Sign in to open <span class="font-mono-code text-emerald-400">/admin</span></p>
+          </div>
+          <button id="fill-demo-btn" type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono-code font-bold text-emerald-300 cursor-pointer transition">
+            Fill Local Default
+          </button>
+        </div>
+
+        <form id="admin-login-form" class="space-y-4" novalidate>
+          <div>
+            <label for="admin-email" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Admin Username, Email, or Mobile</label>
+            <input id="admin-email" type="text" autocomplete="username" required placeholder="admin or admin@shikshalite.in"
+              class="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-4 py-3 text-sm text-white font-mono-code placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="admin-password" class="block text-xs font-bold uppercase tracking-wider text-slate-400">Master Password</label>
+              <div class="flex items-center gap-3">
+                <button id="open-forgot-btn" type="button" class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 cursor-pointer">Forgot Password?</button>
+                <button id="toggle-pass-btn" type="button" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 cursor-pointer">Show</button>
+              </div>
+            </div>
+            <input id="admin-password" type="password" autocomplete="current-password" required placeholder="••••••••••••"
+              class="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-4 py-3 text-sm text-white font-mono-code placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label for="admin-pin" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">4-Digit Security PIN</label>
+            <input id="admin-pin" type="password" inputmode="numeric" maxlength="6" placeholder="2026"
+              class="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-4 py-3 text-sm text-white font-mono-code tracking-[0.4em] placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+          </div>
+
+          <!-- Workspace Launch Target Selector -->
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Launch Workspace</div>
+            <div class="grid grid-cols-3 gap-2">
+              <label class="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 cursor-pointer text-[11.5px] font-bold text-emerald-200 text-center">
+                <input type="radio" name="launch_target" value="admin" checked class="accent-emerald-400" />
+                <span>Admin Portal</span>
+              </label>
+              <label class="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-slate-700 bg-slate-900/80 cursor-pointer text-[11.5px] font-bold text-slate-200 text-center">
+                <input type="radio" name="launch_target" value="prototype" class="accent-emerald-400" />
+                <span>Prototype</span>
+              </label>
+              <label class="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 cursor-pointer text-[11.5px] font-bold text-indigo-200 text-center">
+                <input type="radio" name="launch_target" value="app" class="accent-emerald-400" />
+                <span>React App</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="login-error" class="hidden rounded-xl bg-rose-950/70 border border-rose-500/40 px-4 py-2.5 text-xs font-semibold text-rose-200"></div>
+          <div id="login-success" class="hidden rounded-xl bg-emerald-950/70 border border-emerald-500/40 px-4 py-2.5 text-xs font-semibold text-emerald-200"></div>
+
+          <button id="login-submit-btn" type="submit"
+            class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 text-sm font-extrabold shadow-lg shadow-emerald-500/20 transition cursor-pointer disabled:opacity-60">
+            Verify &amp; Enter Main Admin Portal →
+          </button>
+        </form>
+
+        <!-- Cross-Role Links -->
+        <div class="mt-7 pt-5 border-t border-slate-800">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2.5">Switch Login Portal</div>
+          <div class="grid grid-cols-3 gap-2 text-center text-xs font-semibold">
+            <a href="/login/management" class="py-2 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition">🏫 Management</a>
+            <a href="/login/teacher" class="py-2 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition">👩‍🏫 Teacher</a>
+            <a href="/login/student" class="py-2 px-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white transition">🎓 Student</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="px-5 py-3 text-center text-[11px] text-slate-500 font-mono-code border-t border-slate-900">
+    ShikshaLite Main Admin Console • Local Default: admin@shikshalite.in / Admin@123 / PIN 2026
+  </footer>
+
+
+  <!-- Forgot Password Modal -->
+  <div id="forgot-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden bg-[#0b1324] border-slate-700 text-slate-100">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 class="font-extrabold text-base">Admin Password Recovery</h3>
+          <p class="text-xs text-slate-400 mt-0.5">Reset using your registered Mobile Number or Email Address</p>
+        </div>
+        <button id="fp-close-btn" type="button" class="px-2 py-1 rounded-lg text-xs font-bold hover:bg-slate-800 text-slate-400 cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <form id="fp-request-form" class="space-y-3" novalidate>
+          <label class="block text-xs font-bold text-slate-300">Registered Mobile Number or Email Address
+            <input id="fp-ident" type="text" required placeholder="9845000001 or admin@shikshalite.in" class="mt-1.5 w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </label>
+          <button id="fp-req-btn" type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
+            Send Verification Code →
+          </button>
+        </form>
+
+        <form id="fp-reset-form" class="hidden space-y-3 pt-2 border-t border-slate-800" novalidate>
+          <div id="fp-account-banner" class="rounded-xl p-3 text-xs font-semibold bg-emerald-950/60 border border-emerald-500/30 text-emerald-200"></div>
+          <label class="block text-xs font-bold text-slate-300">6-Digit Verification Code
+            <input id="fp-otp" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit code" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono tracking-widest" />
+          </label>
+          <label class="block text-xs font-bold text-slate-300">New Password
+            <input id="fp-new-pass" type="password" required minlength="4" placeholder="Enter new password (min 4 chars)" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </label>
+          <label class="block text-xs font-bold text-slate-300">Confirm New Password
+            <input id="fp-confirm-pass" type="password" required minlength="4" placeholder="Re-enter new password" class="mt-1 w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </label>
+          <button id="fp-reset-btn" type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
+            Reset Password ✓
+          </button>
+        </form>
+
+        <div id="fp-error" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-rose-950/70 border border-rose-500/40 text-rose-200"></div>
+        <div id="fp-success" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-950/70 border border-emerald-500/40 text-emerald-200"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const HOST = window.location.hostname || 'localhost';
+      const IS_HTTP = /^https?:$/.test(location.protocol);
+      const IS_VITE = IS_HTTP && ['5173', '5174', '4173'].includes(location.port);
+      let BACKEND_ORIGIN = IS_HTTP ? '' : 'http://localhost';
+      let API_BASE = `${BACKEND_ORIGIN}/api/v1`;
+      const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
+      const APP_BASE = IS_VITE
+        ? window.location.origin
+        : (localStorage.getItem('shikshalite_admin_app_url') || `http://${DEFAULT_APP_HOST}:5173`);
+
+      // When opened directly via file:/// from File Explorer, rewrite relative links & auto-detect backend port (80 or 8000)
+      if (!IS_HTTP) {
+        const FILE_LINK_MAP = {
+          '/': 'index.html',
+          '/login/admin': 'login_admin.html',
+          '/login/management': 'login_management.html',
+          '/login/teacher': 'login_teacher.html',
+          '/login/student': 'login_student.html',
+        };
+        document.querySelectorAll('a[href]').forEach((a) => {
+          const raw = (a.getAttribute('href') || '').split('?')[0].replace(/\/+$/, '') || '/';
+          if (FILE_LINK_MAP[raw]) a.setAttribute('href', FILE_LINK_MAP[raw]);
+        });
+      }
+
+      async function resolveLiveApiBase() {
+        if (IS_HTTP) {
+          try {
+            const r = await fetch('/api/v1/auth/schools', { cache: 'no-store' });
+            const ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (r.ok && ct.includes('application/json')) {
+              BACKEND_ORIGIN = '';
+              API_BASE = '/api/v1';
+              return API_BASE;
+            }
+          } catch (_) {}
+        }
+        for (const origin of [`http://${DEFAULT_APP_HOST}`, `http://${DEFAULT_APP_HOST}:8000`]) {
+          try {
+            const r = await fetch(`${origin}/api/v1/auth/schools`, { cache: 'no-store' });
+            const ct = (r.headers.get('content-type') || '').toLowerCase();
+            if (r.ok && ct.includes('application/json')) {
+              BACKEND_ORIGIN = origin;
+              API_BASE = `${origin}/api/v1`;
+              return API_BASE;
+            }
+          } catch (_) {}
+        }
+        return API_BASE;
+      }
+      const apiReadyPromise = resolveLiveApiBase();
+
+      // Auto-select React App or Prototype when redirected from localhost:5173 (?target=app)
+      const urlTarget = (new URLSearchParams(window.location.search).get('target') || '').trim().toLowerCase();
+      if (['admin', 'prototype', 'app'].includes(urlTarget)) {
+        const radio = document.querySelector(`input[name="launch_target"][value="${urlTarget}"]`);
+        if (radio) radio.checked = true;
+      }
+
+      async function checkHealth() {
+        await apiReadyPromise;
+        const pill = document.getElementById('db-live-pill');
+        const tel = document.getElementById('telemetry-schools');
+        try {
+          const res = await fetch(`${API_BASE}/admin/overview`, { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>PG ONLINE • ${data.school_count} SCHOOL(S)</span>`;
+          if (tel) tel.textContent = `${data.active_schools}/${data.school_count} ACTIVE`;
+        } catch (err) {
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>BACKEND OFFLINE</span>`;
+          if (tel) tel.textContent = 'UNREACHABLE';
+        }
+      }
+
+      document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
+        const inp = document.getElementById('admin-password');
+        const showing = inp.type === 'text';
+        inp.type = showing ? 'password' : 'text';
+        e.target.textContent = showing ? 'Show' : 'Hide';
+      });
+
+      document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
+        document.getElementById('admin-email').value = 'admin@shikshalite.in';
+        document.getElementById('admin-password').value = 'Admin@123';
+        document.getElementById('admin-pin').value = '2026';
+      });
+
+      document.getElementById('admin-login-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('login-error');
+        const okEl = document.getElementById('login-success');
+        const btn = document.getElementById('login-submit-btn');
+        errEl.classList.add('hidden');
+        okEl.classList.add('hidden');
+
+        const identifier = document.getElementById('admin-email').value.trim();
+        const password = document.getElementById('admin-password').value;
+        const security_pin = document.getElementById('admin-pin').value.trim();
+
+        if (!identifier || !password) {
+          errEl.textContent = 'Enter both Admin Email and Master Password.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Authenticating…';
+        try {
+          await apiReadyPromise;
+          const res = await fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'admin', identifier, password, security_pin }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Login failed (HTTP ${res.status})`);
+
+          localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
+          const target = document.querySelector('input[name="launch_target"]:checked')?.value || 'admin';
+          const tokQuery = `role=management&auth_token=${encodeURIComponent(data.token || '')}`;
+          const webOrigin = IS_HTTP ? '' : (BACKEND_ORIGIN || 'http://localhost');
+          let dest = IS_HTTP ? (data.redirect_url || '/admin') : `${webOrigin}/admin?auth_token=${encodeURIComponent(data.token || '')}`;
+          let destLabel = 'Main Admin Portal';
+          const slug = data.school_slug || 'school';
+          if (target === 'app') {
+            const appQ = data.redirect_app_query || `?${tokQuery}`;
+            const baseApp = APP_BASE.replace(/\/+$/, '');
+            dest = baseApp.endsWith('/app')
+              ? `${baseApp.replace(/\/app$/, '')}/${slug}/app${appQ}`
+              : `${baseApp}/${slug}/dashboard${appQ}`;
+            destLabel = `React Web App (/${slug}/dashboard)`;
+          } else if (target === 'prototype') {
+            dest = `${webOrigin}/${slug}/dashboard?${tokQuery}`;
+            destLabel = `Offline Prototype (/${slug}/dashboard)`;
+          }
+          okEl.textContent = `Authenticated as ${data.display_name}. Opening ${destLabel}…`;
+          okEl.classList.remove('hidden');
+          setTimeout(() => { window.location.href = dest; }, 450);
+        } catch (ex) {
+          errEl.textContent = ex.message || 'Could not reach the authentication server.';
+          errEl.classList.remove('hidden');
+          btn.disabled = false;
+          btn.textContent = 'Verify & Enter Main Admin Portal →';
+        }
+      });
+
+
+      // Forgot Password flow (admin)
+      let fpResetToken = '';
+      const fpModal = document.getElementById('forgot-modal');
+      const fpReqForm = document.getElementById('fp-request-form');
+      const fpResetForm = document.getElementById('fp-reset-form');
+      const fpErr = document.getElementById('fp-error');
+      const fpOk = document.getElementById('fp-success');
+      const fpBanner = document.getElementById('fp-account-banner');
+
+      function openForgotModal() {
+        fpResetToken = '';
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        fpResetForm.classList.add('hidden');
+        fpReqForm.classList.remove('hidden');
+        const curIdent = (document.getElementById('admin-email')?.value || '').trim();
+        const fpInp = document.getElementById('fp-ident');
+        if (fpInp && curIdent) fpInp.value = curIdent;
+        fpModal?.classList.remove('hidden');
+        fpInp?.focus();
+      }
+      function closeForgotModal() { fpModal?.classList.add('hidden'); }
+
+      document.getElementById('open-forgot-btn')?.addEventListener('click', openForgotModal);
+      document.getElementById('fp-close-btn')?.addEventListener('click', closeForgotModal);
+      fpModal?.addEventListener('click', (e) => { if (e.target === fpModal) closeForgotModal(); });
+
+      fpReqForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        const identVal = (document.getElementById('fp-ident')?.value || '').trim();
+        if (!identVal) {
+          fpErr.textContent = 'Please enter your registered recovery detail.';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        const reqBtn = document.getElementById('fp-req-btn');
+        reqBtn.disabled = true;
+        try {
+          await apiReadyPromise;
+          const res = await fetch(`${API_BASE}/auth/forgot-password/request`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'admin', identifier: identVal }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Could not verify account (HTTP ${res.status})`);
+          fpResetToken = data.reset_token;
+          fpBanner.innerHTML = `Verified account: <strong>${data.display_name}</strong> (${data.username} • ${data.school_name}).<br/>Verification Code (local): <span class="font-mono font-extrabold text-sm tracking-widest">${data.local_verification_code}</span>`;
+          document.getElementById('fp-otp').value = data.local_verification_code || '';
+          fpResetForm.classList.remove('hidden');
+          document.getElementById('fp-new-pass')?.focus();
+        } catch (ex) {
+          fpErr.textContent = ex.message || 'Could not reach server.';
+          fpErr.classList.remove('hidden');
+        } finally {
+          reqBtn.disabled = false;
+        }
+      });
+
+      fpResetForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        fpErr.classList.add('hidden');
+        fpOk.classList.add('hidden');
+        const otp = (document.getElementById('fp-otp')?.value || '').trim();
+        const np = document.getElementById('fp-new-pass')?.value || '';
+        const cp = document.getElementById('fp-confirm-pass')?.value || '';
+        if (!otp || np.length < 4) {
+          fpErr.textContent = 'Enter the 6-digit code and a new password (min 4 characters).';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        if (np !== cp) {
+          fpErr.textContent = 'Passwords do not match.';
+          fpErr.classList.remove('hidden');
+          return;
+        }
+        const rBtn = document.getElementById('fp-reset-btn');
+        rBtn.disabled = true;
+        try {
+          const res = await fetch(`${API_BASE}/auth/forgot-password/reset`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reset_token: fpResetToken, otp_code: otp, new_password: np }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Reset failed (HTTP ${res.status})`);
+          fpOk.textContent = data.message || 'Password reset successfully! Sign in now.';
+          fpOk.classList.remove('hidden');
+          const loginInp = document.getElementById('admin-email');
+          if (loginInp && data.username) loginInp.value = data.username;
+          setTimeout(() => closeForgotModal(), 1500);
+        } catch (ex) {
+          fpErr.textContent = ex.message || 'Could not reset password.';
+          fpErr.classList.remove('hidden');
+        } finally {
+          rBtn.disabled = false;
+        }
+      });
+
+      checkHealth();
+    })();
+  </script>
+</body>
+</html>
