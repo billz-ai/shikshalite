@@ -215,9 +215,12 @@
       let BACKEND_ORIGIN = IS_HTTP ? '' : 'http://localhost';
       let API_BASE = `${BACKEND_ORIGIN}/api/v1`;
       const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
+      const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '0.0.0.0'].includes(HOST) || /^192\.168\.|^10\./.test(HOST);
+      const _savedAppUrl = (localStorage.getItem('shikshalite_admin_app_url') || '').trim();
+      const _validSavedAppUrl = _savedAppUrl && (IS_LOCAL_HOST || !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.)/i.test(_savedAppUrl)) ? _savedAppUrl : '';
       const APP_BASE = IS_VITE
         ? window.location.origin
-        : (localStorage.getItem('shikshalite_admin_app_url') || `http://${DEFAULT_APP_HOST}:5173`);
+        : (IS_LOCAL_HOST ? (_validSavedAppUrl || `http://${DEFAULT_APP_HOST}:5173`) : (_validSavedAppUrl || '/app'));
 
       // When opened directly via file:/// from File Explorer, rewrite relative links & auto-detect backend port (80 or 8000)
       if (!IS_HTTP) {
@@ -340,7 +343,7 @@
             dest = baseApp.endsWith('/app')
               ? `${baseApp.replace(/\/app$/, '')}/${slug}/app${appQ}`
               : `${baseApp}/${slug}/dashboard${appQ}`;
-            destLabel = `React Web App (/${slug}/dashboard)`;
+            destLabel = baseApp.endsWith('/app') ? `React Web App (/${slug}/app)` : `React Web App (/${slug}/dashboard)`;
           } else if (target === 'prototype') {
             dest = `${webOrigin}/${slug}/dashboard?${tokQuery}`;
             destLabel = `Offline Prototype (/${slug}/dashboard)`;

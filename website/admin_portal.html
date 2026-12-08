@@ -159,9 +159,13 @@
       const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
       const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '0.0.0.0'].includes(HOST) || /^192\.168\.|^10\./.test(HOST);
       const DEFAULT_REACT_APP_URL = IS_LOCAL_HOST ? `http://${DEFAULT_APP_HOST}:5173` : '/app';
+      function isLocalOnlyUrl(u) {
+        return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.|10\.)/i.test(String(u || '').trim());
+      }
       function normalizeAppUrl(raw) {
         let u = String(raw || '').trim();
         if (!u) return DEFAULT_REACT_APP_URL;
+        if (!IS_LOCAL_HOST && isLocalOnlyUrl(u)) return '/app';
         if (!/^https?:\/\//i.test(u) && !u.startsWith('/')) u = 'http://' + u;
         return u.replace(/\/+$/, '');
       }
@@ -373,15 +377,19 @@
         }
         const configured = normalizeAppUrl(state.reactAppUrl);
         const builtAppUrl = IS_HTTP ? '/app' : 'http://localhost:8000/app';
-        const candidates = Array.from(new Set([
-          configured,
-          'http://localhost:5173',
-          'http://127.0.0.1:5173',
-          'http://localhost:5174',
-          'http://127.0.0.1:5174',
-          `http://${HOST}:5173`,
-          builtAppUrl,
-        ]));
+        const candidates = Array.from(new Set(
+          IS_LOCAL_HOST
+            ? [
+                configured,
+                'http://localhost:5173',
+                'http://127.0.0.1:5173',
+                'http://localhost:5174',
+                'http://127.0.0.1:5174',
+                `http://${HOST}:5173`,
+                builtAppUrl,
+              ]
+            : [configured, builtAppUrl]
+        ));
 
         let found = '';
         for (const c of candidates) {
@@ -456,6 +464,12 @@
       async function handleOpenReactAppClick(sc) {
         if (state.reactAppReachable && state.detectedAppUrl) {
           window.open(schoolAppUrl(sc, state.detectedAppUrl), '_blank');
+          return;
+        }
+        if (!IS_LOCAL_HOST && state.reactAppReachable !== false) {
+          // On cloud deployments (Render), open /app synchronously so browsers don't block the popup
+          window.open(schoolAppUrl(sc, '/app'), '_blank');
+          probeReactAppUrl();
           return;
         }
         // Probe synchronously-friendly: open blank tab only once we confirm reachability, or re-probe first
