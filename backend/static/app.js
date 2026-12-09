@@ -22,6 +22,7 @@
     notices: [],
     leaves: [],
     leaveSummary: {},
+    activeScheduleTeacherId: null,
     schedule: { days: [], periods: [], slots: [], summary: {}, today_day: 'MONDAY' },
     sseConnected: false,
     feeDraft: null,
@@ -634,7 +635,11 @@
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
-      api(`/teacher-schedules?${base.toString()}`).catch(() => ({ days: [], periods: [], slots: [], summary: {} })),
+      (() => {
+        const schQs = new URLSearchParams(base);
+        if (state.activeScheduleTeacherId) schQs.set('teacher_id', String(state.activeScheduleTeacherId));
+        return api(`/teacher-schedules?${schQs.toString()}`).catch(() => ({ days: [], periods: [], slots: [], summary: {} }));
+      })(),
     ]);
 
     state.students = Array.isArray(students) ? students : [];
@@ -664,6 +669,7 @@
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
+    if (!state.activeScheduleTeacherId && state.schedule.active_teacher?.id) state.activeScheduleTeacherId = state.schedule.active_teacher.id;
     hydrateHeader();
     renderNav();
 
@@ -3226,6 +3232,12 @@
     const days = state.schedule.days || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
     const periods = state.schedule.periods || [];
     const slots = state.schedule.slots || [];
+    const schTeachers = state.schedule.teachers || state.teachers || [];
+    const activeTid = state.schedule.active_teacher?.id || state.activeScheduleTeacherId || schTeachers[0]?.id || '';
+    const canManage = canEditAdminOrMgmt();
+    const canImport = canManage || (state.session?.role === 'teacher' && state.school?.role_permissions?.teacher?.sections?.schedule === 'edit');
+    const maxSlotP = slots.reduce((mx, s) => Math.max(mx, Number(s.period_no) || 0), 6);
+    const visiblePeriods = periods.filter((p) => p.period_no <= Math.max(6, Math.min(10, maxSlotP)));
     const map = {};
     slots.forEach((s) => { map[`${s.day_of_week}::${s.period_no}`] = s; });
 
@@ -3235,9 +3247,19 @@
           <h4 class="fw-bold mb-0">Weekly Schedule</h4>
           <div class="small text-muted">${esc(state.schedule.active_teacher?.full_name || 'Faculty Timetable')} • Mon–Sat</div>
         </div>
-        <span class="badge text-bg-primary-subtle text-primary-emphasis px-3 py-2">
-          Today: ${esc(state.schedule.today_day || 'MONDAY')}
-        </span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          ${canManage && schTeachers.length ? `
+            <select id="sch-teacher-select" class="form-select form-select-sm fw-semibold" style="width: auto; min-width: 190px;">
+              ${schTeachers.map((t) => `<option value="${t.id}" ${Number(t.id) === Number(activeTid) ? 'selected' : ''}>${esc(t.emp_code ? `${t.emp_code} — ` : '')}${esc(t.full_name)}</option>`).join('')}
+            </select>` : ''}
+          ${canImport ? `
+            <button type="button" id="btn-open-bulk-schedule" class="btn btn-outline-primary btn-sm fw-semibold">
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import Schedule CSV
+            </button>` : ''}
+          <span class="badge text-bg-primary-subtle text-primary-emphasis px-3 py-2">
+            Today: ${esc(state.schedule.today_day || 'MONDAY')}
+          </span>
+        </div>
       </div>
 
       <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
@@ -3250,7 +3272,7 @@
               </tr>
             </thead>
             <tbody>
-              ${periods.slice(0, 6).map((p) => `
+              ${visiblePeriods.map((p) => `
                 <tr>
                   <td class="fw-bold bg-light">
                     <div>P${p.period_no}</div>
@@ -3259,10 +3281,19 @@
                   ${days.map((d) => {
                     const sl = map[`${d}::${p.period_no}`];
                     if (!sl) return '<td class="text-muted">—</td>';
-                    const cls = sl.slot_type === 'FREE' ? 'bg-light text-muted' : 'bg-primary-subtle';
+                    const cls = sl.slot_type === 'FREE'
+                      ? 'bg-light text-muted'
+                      : sl.slot_type === 'LAB'
+                        ? 'bg-info-subtle'
+                        : sl.slot_type === 'DUTY' || sl.slot_type === 'ACTIVITY'
+                          ? 'bg-warning-subtle'
+                          : 'bg-primary-subtle';
                     return `<td class="${cls}">
                       <div class="fw-bold text-dark">${esc(sl.subject)}</div>
-                      ${sl.grade ? `<span class="badge text-bg-light border text-dark">${esc(sl.grade)}</span>` : ''}
+                      <div class="d-flex flex-wrap justify-content-center gap-1 mt-1">
+                        ${sl.grade ? `<span class="badge text-bg-light border text-dark">${esc(sl.grade)}</span>` : ''}
+                        ${sl.room ? `<span class="badge text-bg-white border text-muted">${esc(sl.room)}</span>` : ''}
+                      </div>
                     </td>`;
                   }).join('')}
                 </tr>`).join('')}
@@ -4296,6 +4327,97 @@
     box.classList.remove('d-none');
   }
 
+
+  function openBulkScheduleImportModal() {
+    const canManage = canEditAdminOrMgmt();
+    const canTeacherEdit = state.session?.role === 'teacher' && state.school?.role_permissions?.teacher?.sections?.schedule === 'edit';
+    if (!canManage && !canTeacherEdit) {
+      showToast('You do not have edit access to import schedules.', 'danger');
+      return;
+    }
+    document.getElementById('form-bulk-schedule')?.reset();
+    const schTeachers = state.schedule.teachers || state.teachers || [];
+    const activeTid = state.schedule.active_teacher?.id || state.activeScheduleTeacherId || schTeachers[0]?.id || '';
+    const sel = document.getElementById('bsch-default-teacher');
+    if (sel) {
+      if (canManage) {
+        sel.disabled = false;
+        sel.innerHTML = schTeachers.length
+          ? schTeachers.map((t) => `<option value="${t.id}" ${Number(t.id) === Number(activeTid) ? 'selected' : ''}>${esc(t.emp_code ? `${t.emp_code} — ` : '')}${esc(t.full_name)}</option>`).join('')
+          : '<option value="">No teachers found</option>';
+      } else {
+        const own = schTeachers.find((t) => Number(t.id) === Number(activeTid)) || schTeachers[0];
+        sel.innerHTML = own ? `<option value="${own.id}" selected>${esc(own.emp_code ? `${own.emp_code} — ` : '')}${esc(own.full_name)}</option>` : '<option value="">My Schedule</option>';
+        sel.disabled = true;
+      }
+    }
+    const scopeSel = document.getElementById('bsch-template-scope');
+    if (scopeSel) {
+      scopeSel.value = 'teacher';
+      scopeSel.disabled = !canManage;
+    }
+    const ov = document.getElementById('bsch-overwrite');
+    if (ov) ov.checked = true;
+    document.getElementById('bsch-modal-subtitle').textContent = `${schTeachers.length} faculty member(s) in school • Checks class double-booking automatically`;
+    document.getElementById('bsch-preview-box')?.classList.add('d-none');
+    document.getElementById('bsch-result-box')?.classList.add('d-none');
+    showModal('bulkScheduleImportModal');
+  }
+
+  async function downloadScheduleTemplateCsv() {
+    const scopeVal = document.getElementById('bsch-template-scope')?.value || 'teacher';
+    const tid = document.getElementById('bsch-default-teacher')?.value || state.activeScheduleTeacherId;
+    const qs = new URLSearchParams({ scope: scopeVal });
+    if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+    if (scopeVal !== 'all' && tid) qs.set('teacher_id', String(tid));
+    try {
+      const res = await fetch(`${API_BASE}/teacher-schedules/import-template.csv?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error(`Template download failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `teacher_schedule_template_${scopeVal}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Pre-filled weekly schedule CSV template downloaded!');
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
+  function renderBulkScheduleResult(res) {
+    const box = document.getElementById('bsch-result-box');
+    if (!box || !res) return;
+    const errs = Array.isArray(res.errors) ? res.errors : [];
+    const tone = res.slots_saved > 0 ? (errs.length ? 'alert-warning' : 'alert-success') : 'alert-danger';
+    box.className = `alert ${tone} rounded-3 small mb-0`;
+    box.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="fw-bold"><i class="bi bi-check2-circle me-1"></i>Weekly Schedule Import Complete (${res.total_rows || 0} row(s) scanned)</div>
+        <div class="d-flex flex-wrap gap-1">
+          <span class="badge text-bg-success">${res.inserted || 0} Added</span>
+          <span class="badge text-bg-primary">${res.updated || 0} Updated</span>
+          <span class="badge text-bg-info">${res.teachers_updated || 0} Teacher(s)</span>
+          ${res.cleared ? `<span class="badge text-bg-secondary">${res.cleared} Replaced</span>` : ''}
+          <span class="badge text-bg-warning">${res.skipped || 0} Skipped</span>
+          <span class="badge text-bg-danger">${res.error_count || 0} Issues</span>
+        </div>
+      </div>
+      ${errs.length ? `
+        <div class="bg-white border rounded-2 p-2" style="max-height: 150px; overflow-y: auto;">
+          <div class="fw-bold text-danger mb-1">Row Issues / Conflicts:</div>
+          <ul class="mb-0 ps-3">
+            ${errs.map((e) => `<li><strong>Row ${e.row}</strong> (${esc(e.identifier)}): ${esc(e.error)}</li>`).join('')}
+          </ul>
+        </div>` : '<div>All period slots imported cleanly with zero class double-booking conflicts!</div>'}`;
+    box.classList.remove('d-none');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -4343,6 +4465,11 @@
       });
     }
     document.getElementById('btn-open-bulk-teachers')?.addEventListener('click', openBulkTeacherImportModal);
+    document.getElementById('sch-teacher-select')?.addEventListener('change', (e) => {
+      state.activeScheduleTeacherId = Number(e.target.value) || null;
+      loadAllData();
+    });
+    document.getElementById('btn-open-bulk-schedule')?.addEventListener('click', openBulkScheduleImportModal);
     document.getElementById('btn-td-add-teacher')?.addEventListener('click', () => openTeacherDetailsModal(null));
 
     const searchInp = document.getElementById('student-search-input');
@@ -5334,6 +5461,54 @@
         });
         renderBulkAttendanceResult(res);
         showToast(`Saved ${res.records_saved || 0} attendance record(s) across ${res.students_updated || 0} student(s)`, res.records_saved > 0 ? 'success' : 'warning');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
+    });
+
+
+    // Bulk CSV Import: Teacher Weekly Schedule (Template download + File reader + preview + submit)
+    document.getElementById('btn-download-schedule-template')?.addEventListener('click', downloadScheduleTemplateCsv);
+    document.getElementById('bsch-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        document.getElementById('bsch-csv-text').value = text;
+        renderCsvPreview('bsch', text);
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('bsch-csv-text')?.addEventListener('input', (e) => {
+      renderCsvPreview('bsch', e.target.value);
+    });
+    document.getElementById('form-bulk-schedule')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const csvText = document.getElementById('bsch-csv-text').value.trim();
+      if (!csvText) { showToast('Choose a schedule CSV file or paste CSV rows first.', 'warning'); return; }
+      const defTid = Number(document.getElementById('bsch-default-teacher')?.value) || null;
+      const btn = document.getElementById('btn-run-bulk-schedule');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing Schedule…';
+      try {
+        const res = await api('/teacher-schedules/bulk-import', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            default_teacher_id: defTid,
+            csv_text: csvText,
+            overwrite_existing: document.getElementById('bsch-overwrite').checked,
+            clear_before_import: document.getElementById('bsch-clear-before').checked,
+          }),
+        });
+        renderBulkScheduleResult(res);
+        showToast(`Saved ${res.slots_saved || 0} period slot(s) across ${res.teachers_updated || 0} teacher(s)`, res.slots_saved > 0 ? 'success' : 'warning');
         await loadAllData();
       } catch (err) {
         showToast(err.message, 'danger');

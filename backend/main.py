@@ -3173,6 +3173,25 @@ def _parse_attendance_cell(raw_val: str) -> Optional[str]:
     raise ValueError(f"Invalid status '{raw_val}' (use P/PRESENT, H/HALF-DAY, A/ABSENT, or blank)")
 
 
+class BulkScheduleCsvImportPayload(BaseModel):
+    school_id: Optional[int] = None
+    default_teacher_id: Optional[int] = None
+    csv_text: str
+    overwrite_existing: bool = True
+    clear_before_import: bool = False
+
+
+def _parse_csv_period_no(raw: str) -> int:
+    s = re.sub(r"^[^0-9]*", "", str(raw or "").strip())
+    m = re.match(r"^(\d+)", s)
+    if not m:
+        raise ValueError(f"Invalid period_no '{raw}' (use 1 to 10)")
+    p = int(m.group(1))
+    if not (1 <= p <= 10):
+        raise ValueError(f"period_no '{p}' out of range (must be 1 to 10)")
+    return p
+
+
 class AuthLoginRequest(BaseModel):
     role: str  # admin | management | teacher | student
     school_id: Optional[int] = None
@@ -11343,6 +11362,300 @@ def upsert_teacher_schedule_slot(
         )
         conn.commit()
         return saved
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/teacher-schedules/import-template.csv")
+def download_teacher_schedule_import_template(
+    school_id: Optional[int] = None,
+    teacher_id: Optional[int] = None,
+    scope: str = "teacher",
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+):
+    """Download a pre-filled CSV template for bulk teacher weekly schedule import."""
+    scoped_sid = enforce_school_scope(session, school_id)
+    clean_scope = (scope or "teacher").strip().lower()
+    if session["role"] == "teacher":
+        clean_scope = "teacher"
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        seed_default_teachers(cur, sid)
+        seed_default_teacher_schedules(cur, sid)
+        conn.commit()
+
+        cur.execute(
+            "SELECT id, emp_code, full_name, subject, assigned_classes FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC;",
+            (sid,),
+        )
+        teachers = cur.fetchall()
+
+        target_teachers = teachers
+        if clean_scope != "all":
+            tid = teacher_id
+            if session["role"] == "teacher":
+                tid = session.get("subject_id") or (session.get("meta") or {}).get("teacher_id")
+            if tid is not None:
+                target_teachers = [t for t in teachers if int(t["id"]) == int(tid)]
+            elif teachers:
+                target_teachers = [teachers[0]]
+
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        writer.writerow([
+            "emp_code", "teacher_name", "day_of_week", "period_no",
+            "start_time", "end_time", "grade", "subject", "room", "slot_type", "notes",
+        ])
+
+        wrote_rows = 0
+        for tr in target_teachers:
+            cur.execute(
+                """
+                SELECT day_of_week, period_no, start_time, end_time, grade, subject, room, slot_type, notes
+                FROM teacher_schedules
+                WHERE school_id = %s AND teacher_id = %s
+                ORDER BY CASE day_of_week
+                    WHEN 'MONDAY' THEN 1 WHEN 'TUESDAY' THEN 2 WHEN 'WEDNESDAY' THEN 3
+                    WHEN 'THURSDAY' THEN 4 WHEN 'FRIDAY' THEN 5 WHEN 'SATURDAY' THEN 6 ELSE 7 END,
+                    period_no ASC;
+                """,
+                (sid, tr["id"]),
+            )
+            slots = cur.fetchall()
+            for sl in slots:
+                writer.writerow([
+                    tr["emp_code"],
+                    tr["full_name"],
+                    sl["day_of_week"],
+                    sl["period_no"],
+                    sl["start_time"],
+                    sl["end_time"],
+                    sl["grade"],
+                    sl["subject"],
+                    sl["room"],
+                    sl["slot_type"],
+                    sl["notes"],
+                ])
+                wrote_rows += 1
+
+        if wrote_rows == 0:
+            sample_code = target_teachers[0]["emp_code"] if target_teachers else "T-01"
+            sample_name = target_teachers[0]["full_name"] if target_teachers else "Meenakshi Rao"
+            writer.writerow([sample_code, sample_name, "MONDAY", 1, "09:00", "09:45", "5-A", "Mathematics", "Room 5-A", "CLASS", ""])
+            writer.writerow([sample_code, sample_name, "MONDAY", 2, "09:45", "10:30", "6-A", "Mathematics", "Room 6-A", "CLASS", ""])
+            writer.writerow([sample_code, sample_name, "MONDAY", 3, "10:45", "11:30", "", "Prep / Free Period", "Staff Room", "FREE", ""])
+
+        buf.seek(0)
+        suffix = "all_faculty" if clean_scope == "all" else (re.sub(r"[^A-Za-z0-9_-]+", "_", target_teachers[0]["emp_code"]) if target_teachers else "teacher")
+        return StreamingResponse(
+            iter([buf.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=teacher_schedule_template_{suffix}.csv"},
+        )
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.post("/api/v1/teacher-schedules/bulk-import")
+def bulk_import_teacher_schedules(
+    payload: BulkScheduleCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """
+    Bulk import or upsert teacher weekly schedule slots (Mon-Sat, P1-P10) from CSV.
+    Checks class double-booking conflicts across faculty and runs each row inside a SAVEPOINT.
+    """
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    _, rows = _parse_bulk_csv(payload.csv_text)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    inserted_cnt = 0
+    updated_cnt = 0
+    skipped_cnt = 0
+    cleared_cnt = 0
+    errors = []
+    touched_teachers = set()
+    cleared_teachers = set()
+
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=400, detail="School not found")
+
+        my_teacher_id = None
+        if session["role"] == "teacher":
+            perms = get_school_permissions(cur, sid)
+            if perms.get("teacher", {}).get("sections", {}).get("schedule", "view") != "edit":
+                raise HTTPException(status_code=403, detail="Forbidden: Teachers have read-only access to schedules.")
+            my_teacher_id = session.get("subject_id") or (session.get("meta") or {}).get("teacher_id")
+            if not my_teacher_id:
+                raise HTTPException(status_code=403, detail="Teacher account is not linked to a faculty profile.")
+
+        cur.execute(
+            "SELECT id, emp_code, full_name FROM teachers WHERE school_id = %s ORDER BY id ASC;",
+            (sid,),
+        )
+        all_teachers = cur.fetchall()
+        tr_by_id = {int(t["id"]): t for t in all_teachers}
+        tr_by_code = {str(t["emp_code"] or "").strip().lower(): t for t in all_teachers if (t["emp_code"] or "").strip()}
+        tr_by_name = {str(t["full_name"] or "").strip().lower(): t for t in all_teachers if (t["full_name"] or "").strip()}
+
+        default_tr = None
+        if my_teacher_id is not None:
+            default_tr = tr_by_id.get(int(my_teacher_id))
+        elif payload.default_teacher_id is not None:
+            default_tr = tr_by_id.get(int(payload.default_teacher_id))
+
+        actor_role = session.get("role", "management")
+        actor_name = session.get("display_name") or actor_role.title()
+
+        for row_num, r in rows:
+            emp_raw = _pick_csv_val(r, ("emp_code", "employee_code", "teacher_code", "staff_code", "code"))
+            tname_raw = _pick_csv_val(r, ("teacher_name", "full_name", "teacher", "faculty_name", "name"))
+            day_raw = _pick_csv_val(r, ("day_of_week", "day", "weekday"))
+            period_raw = _pick_csv_val(r, ("period_no", "period", "slot", "period_number"))
+
+            tr = None
+            if emp_raw:
+                tr = tr_by_code.get(emp_raw.strip().lower())
+            if not tr and tname_raw:
+                tr = tr_by_name.get(tname_raw.strip().lower())
+            if not tr and not emp_raw and not tname_raw and default_tr:
+                tr = default_tr
+
+            if not tr:
+                skipped_cnt += 1
+                ident_lbl = emp_raw or tname_raw or f"Row {row_num}"
+                errors.append({"row": row_num, "identifier": ident_lbl, "error": f"Teacher '{ident_lbl}' not found in school faculty"})
+                continue
+
+            if my_teacher_id is not None and int(tr["id"]) != int(my_teacher_id):
+                skipped_cnt += 1
+                errors.append({"row": row_num, "identifier": f"{tr['emp_code']} ({tr['full_name']})", "error": "Teachers can only import slots into their own weekly schedule"})
+                continue
+
+            cur.execute("SAVEPOINT sp_sch_import;")
+            try:
+                day = _normalize_day_of_week(day_raw)
+                p_no = _parse_csv_period_no(period_raw)
+                slot_type = _normalize_slot_type(_pick_csv_val(r, ("slot_type", "type", "category")) or "CLASS")
+                def_st, def_et = _default_timing_for_period(p_no)
+                start_time = clean_text(_pick_csv_val(r, ("start_time", "start", "from_time")), 15) or def_st
+                end_time = clean_text(_pick_csv_val(r, ("end_time", "end", "to_time")), 15) or def_et
+                grade = clean_text(_pick_csv_val(r, ("grade", "class", "class_section", "section")), 40)
+                subject = clean_text(_pick_csv_val(r, ("subject", "activity", "title")), 100)
+                room = clean_text(_pick_csv_val(r, ("room", "classroom", "venue")), 60)
+                notes = clean_text(_pick_csv_val(r, ("notes", "note", "remarks")), 240)
+
+                if slot_type == "FREE":
+                    subject = subject or "Prep / Free Period"
+                    room = room or "Staff Room"
+                    grade = ""
+                elif not subject:
+                    raise ValueError("Missing subject or activity title")
+
+                # Optional clear-before-import once per affected teacher
+                if payload.clear_before_import and tr["id"] not in cleared_teachers:
+                    cur.execute(
+                        "DELETE FROM teacher_schedules WHERE school_id = %s AND teacher_id = %s;",
+                        (sid, tr["id"]),
+                    )
+                    cleared_cnt += cur.rowcount
+                    cleared_teachers.add(tr["id"])
+
+                # Class double-booking guard for CLASS / LAB slots
+                if grade and slot_type in ("CLASS", "LAB"):
+                    cur.execute(
+                        """
+                        SELECT ts.id, t.full_name AS other_teacher
+                        FROM teacher_schedules ts
+                        JOIN teachers t ON t.id = ts.teacher_id
+                        WHERE ts.school_id = %s AND ts.day_of_week = %s AND ts.period_no = %s
+                          AND LOWER(ts.grade) = LOWER(%s) AND ts.teacher_id != %s
+                          AND ts.slot_type IN ('CLASS', 'LAB')
+                        LIMIT 1;
+                        """,
+                        (sid, day, p_no, grade, tr["id"]),
+                    )
+                    conflict = cur.fetchone()
+                    if conflict:
+                        raise ValueError(f"Class {grade} is already scheduled with {conflict['other_teacher']} on {day.title()} P{p_no}")
+
+                cur.execute(
+                    "SELECT id FROM teacher_schedules WHERE school_id = %s AND teacher_id = %s AND day_of_week = %s AND period_no = %s LIMIT 1;",
+                    (sid, tr["id"], day, p_no),
+                )
+                ex = cur.fetchone()
+                if ex:
+                    if not payload.overwrite_existing:
+                        skipped_cnt += 1
+                        cur.execute("RELEASE SAVEPOINT sp_sch_import;")
+                        continue
+                    cur.execute(
+                        """
+                        UPDATE teacher_schedules SET
+                            start_time = %s, end_time = %s, grade = %s, subject = %s,
+                            room = %s, slot_type = %s, notes = %s,
+                            updated_by_role = %s, updated_by_name = %s, updated_at = CURRENT_TIMESTAMP
+                        WHERE id = %s;
+                        """,
+                        (start_time, end_time, grade, subject, room, slot_type, notes, clean_text(actor_role, 20), clean_text(actor_name, 160), ex["id"]),
+                    )
+                    updated_cnt += 1
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO teacher_schedules (
+                            school_id, teacher_id, day_of_week, period_no, start_time, end_time,
+                            grade, subject, room, slot_type, notes, updated_by_role, updated_by_name, updated_at
+                        )
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP);
+                        """,
+                        (sid, tr["id"], day, p_no, start_time, end_time, grade, subject, room, slot_type, notes, clean_text(actor_role, 20), clean_text(actor_name, 160)),
+                    )
+                    inserted_cnt += 1
+
+                touched_teachers.add(tr["id"])
+                cur.execute("RELEASE SAVEPOINT sp_sch_import;")
+            except HTTPException as hex_err:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_sch_import;")
+                cur.execute("RELEASE SAVEPOINT sp_sch_import;")
+                skipped_cnt += 1
+                errors.append({"row": row_num, "identifier": f"{tr['emp_code']} {day_raw} P{period_raw}", "error": str(hex_err.detail)})
+            except Exception as exc:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_sch_import;")
+                cur.execute("RELEASE SAVEPOINT sp_sch_import;")
+                skipped_cnt += 1
+                errors.append({"row": row_num, "identifier": f"{tr['emp_code']} {day_raw} P{period_raw}", "error": str(exc)[:180]})
+
+        total_saved = inserted_cnt + updated_cnt
+        if total_saved > 0:
+            record_activity_log(
+                cur, sid, session, "ENTRY", "Weekly Schedule",
+                f"Bulk CSV schedule import: {total_saved} period slot(s) saved ({inserted_cnt} new, {updated_cnt} updated) across {len(touched_teachers)} teacher(s)",
+                target_name=f"{len(touched_teachers)} Teacher(s)",
+                actor_view=x_actor_view,
+            )
+        conn.commit()
+        return {
+            "total_rows": len(rows),
+            "teachers_updated": len(touched_teachers),
+            "slots_saved": total_saved,
+            "inserted": inserted_cnt,
+            "updated": updated_cnt,
+            "cleared": cleared_cnt,
+            "skipped": skipped_cnt,
+            "error_count": len(errors),
+            "errors": errors[:100],
+        }
     finally:
         cur.close()
         conn.close()
