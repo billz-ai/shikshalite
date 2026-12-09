@@ -268,6 +268,17 @@ realtime_broker = RealtimeSyncBroker()
 
 
 @app.middleware("http")
+async def static_assets_no_cache_middleware(request: Request, call_next):
+    """Prevent stale browser caching of core app JS/CSS after Render deploys."""
+    response = await call_next(request)
+    p = request.url.path.lower()
+    if p in ("/static/app.js", "/static/i18n.js", "/static/dashboard.css"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@app.middleware("http")
 async def realtime_mutation_broadcast_middleware(request: Request, call_next):
     """Automatically push real-time SSE sync events on every successful /api/v1 mutation across all roles."""
     response = await call_next(request)
@@ -1803,6 +1814,73 @@ def _drop_column_if_exists(cur, table_name: str, column_name: str):
         cur.execute(f"ALTER TABLE {table_name} DROP COLUMN IF EXISTS {column_name};")
 
 
+def _drop_constraint_if_exists(cur, table_name: str, constraint_name: str):
+    cur.execute(
+        """
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_schema = current_schema()
+          AND table_name = %s
+          AND constraint_name = %s
+        LIMIT 1;
+        """,
+        (table_name, constraint_name),
+    )
+    if cur.fetchone() is not None:
+        cur.execute(f"ALTER TABLE {table_name} DROP CONSTRAINT IF EXISTS {constraint_name};")
+
+
+def _drop_index_if_exists(cur, index_name: str):
+    cur.execute(
+        """
+        SELECT 1 FROM pg_indexes
+        WHERE schemaname = current_schema()
+          AND indexname = %s
+        LIMIT 1;
+        """,
+        (index_name,),
+    )
+    if cur.fetchone() is not None:
+        cur.execute(f"DROP INDEX IF EXISTS {index_name};")
+
+
+def _ensure_column_varchar_len(cur, table_name: str, column_name: str, min_len: int, default_val: str = ""):
+    cur.execute(
+        """
+        SELECT character_maximum_length, column_default
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = %s
+          AND column_name = %s
+        LIMIT 1;
+        """,
+        (table_name, column_name),
+    )
+    row = cur.fetchone()
+    if not row:
+        return
+    cur_len = row.get("character_maximum_length")
+    if cur_len is not None and int(cur_len) < min_len:
+        cur.execute(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} TYPE VARCHAR({min_len});")
+    if default_val and not (row.get("column_default") and default_val in str(row.get("column_default"))):
+        cur.execute(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} SET DEFAULT '{default_val}';")
+
+
+def _ensure_column_nullable(cur, table_name: str, column_name: str):
+    cur.execute(
+        """
+        SELECT is_nullable FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = %s
+          AND column_name = %s
+        LIMIT 1;
+        """,
+        (table_name, column_name),
+    )
+    row = cur.fetchone()
+    if row and str(row.get("is_nullable") or "").upper() == "NO":
+        cur.execute(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} DROP NOT NULL;")
+
+
 def _run_init_db_once(cur):
         cur.execute("""
             CREATE TABLE IF NOT EXISTS students (
@@ -1815,31 +1893,30 @@ def _run_init_db_once(cur):
             );
         """)
         # Remove caste/category column if present on older databases
-        cur.execute("ALTER TABLE students DROP COLUMN IF EXISTS category;")
+        _drop_column_if_exists(cur, "students", "category")
         # Safely add student detail columns without deleting current students
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_phone VARCHAR(15) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(20) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line1 VARCHAR(200) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line2 VARCHAR(200) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS city VARCHAR(80) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS state VARCHAR(80) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS pincode VARCHAR(10) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_phone VARCHAR(15) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(100) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(15) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(100) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(60) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(15) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_mode VARCHAR(60) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_details VARCHAR(240) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS grade VARCHAR(40) DEFAULT '5-A';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS status VARCHAR(15) DEFAULT 'PRESENT';")
-        cur.execute("ALTER TABLE students ALTER COLUMN grade TYPE VARCHAR(40);")
-        cur.execute("ALTER TABLE students ALTER COLUMN grade SET DEFAULT '5-A';")
+        _ensure_column(cur, "students", "parent_phone", "VARCHAR(15) DEFAULT ''")
+        _ensure_column(cur, "students", "admission_date", "VARCHAR(20) DEFAULT ''")
+        _ensure_column(cur, "students", "dob", "VARCHAR(10) DEFAULT ''")
+        _ensure_column(cur, "students", "address_line1", "VARCHAR(200) DEFAULT ''")
+        _ensure_column(cur, "students", "address_line2", "VARCHAR(200) DEFAULT ''")
+        _ensure_column(cur, "students", "city", "VARCHAR(80) DEFAULT ''")
+        _ensure_column(cur, "students", "state", "VARCHAR(80) DEFAULT ''")
+        _ensure_column(cur, "students", "pincode", "VARCHAR(10) DEFAULT ''")
+        _ensure_column(cur, "students", "father_name", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "students", "father_phone", "VARCHAR(15) DEFAULT ''")
+        _ensure_column(cur, "students", "father_occupation", "VARCHAR(100) DEFAULT ''")
+        _ensure_column(cur, "students", "mother_name", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "students", "mother_phone", "VARCHAR(15) DEFAULT ''")
+        _ensure_column(cur, "students", "mother_occupation", "VARCHAR(100) DEFAULT ''")
+        _ensure_column(cur, "students", "guardian_name", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "students", "guardian_relation", "VARCHAR(60) DEFAULT ''")
+        _ensure_column(cur, "students", "guardian_phone", "VARCHAR(15) DEFAULT ''")
+        _ensure_column(cur, "students", "commute_mode", "VARCHAR(60) DEFAULT ''")
+        _ensure_column(cur, "students", "commute_details", "VARCHAR(240) DEFAULT ''")
+        _ensure_column(cur, "students", "grade", "VARCHAR(40) DEFAULT '5-A'")
+        _ensure_column(cur, "students", "status", "VARCHAR(15) DEFAULT 'PRESENT'")
+        _ensure_column_varchar_len(cur, "students", "grade", 40, "5-A")
         cur.execute("UPDATE students SET grade = '5-A' WHERE grade IS NULL OR TRIM(grade) = '';")
         cur.execute("UPDATE students SET status = 'HALF-DAY' WHERE UPPER(TRIM(status)) IN ('LATE', 'HALF_DAY', 'HALF DAY');")
 
@@ -1853,18 +1930,18 @@ def _run_init_db_once(cur):
                 address VARCHAR(240) NOT NULL DEFAULT ''
             );
         """)
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS slug VARCHAR(100) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS branch VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS domain_email VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS primary_color VARCHAR(20) DEFAULT '#4f46e5';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS welcome_message VARCHAR(240) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS login_urls JSONB;")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'ACTIVE';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE;")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS feature_access JSONB;")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS ui_preferences JSONB;")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
+        _ensure_column(cur, "schools", "slug", "VARCHAR(100) DEFAULT ''")
+        _ensure_column(cur, "schools", "branch", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "schools", "domain_email", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "schools", "logo_url", "VARCHAR(500) DEFAULT ''")
+        _ensure_column(cur, "schools", "primary_color", "VARCHAR(20) DEFAULT '#4f46e5'")
+        _ensure_column(cur, "schools", "welcome_message", "VARCHAR(240) DEFAULT ''")
+        _ensure_column(cur, "schools", "login_urls", "JSONB")
+        _ensure_column(cur, "schools", "status", "VARCHAR(20) DEFAULT 'ACTIVE'")
+        _ensure_column(cur, "schools", "is_default", "BOOLEAN DEFAULT FALSE")
+        _ensure_column(cur, "schools", "feature_access", "JSONB")
+        _ensure_column(cur, "schools", "ui_preferences", "JSONB")
+        _ensure_column(cur, "schools", "created_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
 
         cur.execute("SELECT COUNT(*) AS cnt FROM schools;")
         if cur.fetchone()["cnt"] == 0:
@@ -1922,19 +1999,19 @@ def _run_init_db_once(cur):
         if cur.fetchone()["cnt"] == 0:
             cur.execute("UPDATE schools SET is_default = TRUE WHERE id = (SELECT id FROM schools ORDER BY id ASC LIMIT 1);")
 
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS school_id INTEGER REFERENCES schools(id);")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_name VARCHAR(120);")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS remarks TEXT;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS co_scholastic JSONB;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS fee JSONB;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parakh_voices JSONB;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dpdp_consent JSONB;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased BOOLEAN DEFAULT FALSE;")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased_at VARCHAR(40) DEFAULT '';")
+        _ensure_column(cur, "students", "school_id", "INTEGER REFERENCES schools(id)")
+        _ensure_column(cur, "students", "parent_name", "VARCHAR(120)")
+        _ensure_column(cur, "students", "remarks", "TEXT")
+        _ensure_column(cur, "students", "co_scholastic", "JSONB")
+        _ensure_column(cur, "students", "fee", "JSONB")
+        _ensure_column(cur, "students", "parakh_voices", "JSONB")
+        _ensure_column(cur, "students", "dpdp_consent", "JSONB")
+        _ensure_column(cur, "students", "erased", "BOOLEAN DEFAULT FALSE")
+        _ensure_column(cur, "students", "erased_at", "VARCHAR(40) DEFAULT ''")
 
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_id VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_payee_name VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS role_permissions JSONB;")
+        _ensure_column(cur, "schools", "upi_id", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "schools", "upi_payee_name", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "schools", "role_permissions", "JSONB")
         cur.execute(
             "UPDATE schools SET upi_id = 'ghps.indiranagar@sbi', upi_payee_name = short_name "
             "WHERE udise = '29200104502' AND (upi_id IS NULL OR TRIM(upi_id) = '');"
@@ -1948,8 +2025,8 @@ def _run_init_db_once(cur):
             cur.execute("UPDATE students SET school_id = %s WHERE school_id IS NULL;", (default_id,))
 
         # Roll numbers are unique per (school, class/section)
-        cur.execute("ALTER TABLE students DROP CONSTRAINT IF EXISTS students_roll_no_key;")
-        cur.execute("DROP INDEX IF EXISTS students_school_roll_uq;")
+        _drop_constraint_if_exists(cur, "students", "students_roll_no_key")
+        _drop_index_if_exists(cur, "students_school_roll_uq")
         cur.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS students_school_grade_roll_uq "
             "ON students (school_id, grade, roll_no);"
@@ -2089,7 +2166,7 @@ def _run_init_db_once(cur):
                 UNIQUE (student_id, att_date)
             );
         """)
-        cur.execute("ALTER TABLE attendance_history DROP COLUMN IF EXISTS grade;")
+        _drop_column_if_exists(cur, "attendance_history", "grade")
 
         # 3. 1-Click Official Certificates with QR Verification
         cur.execute("""
@@ -2182,8 +2259,8 @@ def _run_init_db_once(cur):
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
-        cur.execute("ALTER TABLE teacher_reviews ALTER COLUMN teacher_id DROP NOT NULL;")
-        cur.execute("DROP INDEX IF EXISTS teacher_reviews_unique_stu_exam_teacher;")
+        _ensure_column_nullable(cur, "teacher_reviews", "teacher_id")
+        # Keep existing unique index if already created
         cur.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS teacher_reviews_unique_stu_exam_teacher "
             "ON teacher_reviews (school_id, grade, COALESCE(test_id, 0), COALESCE(teacher_id, 0), COALESCE(student_id, 0));"
@@ -2246,25 +2323,25 @@ def _run_init_db_once(cur):
             );
         """)
 
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS login_pin VARCHAR(20) DEFAULT '1234';")
+        _ensure_column(cur, "teachers", "login_pin", "VARCHAR(20) DEFAULT '1234'")
         cur.execute("UPDATE teachers SET login_pin = '1234' WHERE login_pin IS NULL OR TRIM(login_pin) = '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS primary_class_section VARCHAR(40) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_primary_teacher BOOLEAN DEFAULT FALSE;")
+        _ensure_column(cur, "teachers", "primary_class_section", "VARCHAR(40) DEFAULT ''")
+        _ensure_column(cur, "teachers", "is_primary_teacher", "BOOLEAN DEFAULT FALSE")
         _ensure_column(cur, "teachers", "is_subject_teacher", "BOOLEAN DEFAULT TRUE")
         _ensure_column(cur, "teachers", "is_sub_coordinator", "BOOLEAN DEFAULT FALSE")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS experience_years VARCHAR(30) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS education VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS email VARCHAR(140) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(20) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS joining_date VARCHAR(20) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(120) DEFAULT '';")
-        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
+        _ensure_column(cur, "teachers", "experience_years", "VARCHAR(30) DEFAULT ''")
+        _ensure_column(cur, "teachers", "education", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "teachers", "email", "VARCHAR(140) DEFAULT ''")
+        _ensure_column(cur, "teachers", "alt_phone", "VARCHAR(20) DEFAULT ''")
+        _ensure_column(cur, "teachers", "dob", "VARCHAR(10) DEFAULT ''")
+        _ensure_column(cur, "teachers", "joining_date", "VARCHAR(20) DEFAULT ''")
+        _ensure_column(cur, "teachers", "address", "TEXT DEFAULT ''")
+        _ensure_column(cur, "teachers", "emergency_contact", "VARCHAR(120) DEFAULT ''")
+        _ensure_column(cur, "teachers", "photo_data", "TEXT DEFAULT ''")
 
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
+        _ensure_column(cur, "students", "photo_data", "TEXT DEFAULT ''")
+        _ensure_column(cur, "students", "email", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "students", "parent_email", "VARCHAR(160) DEFAULT ''")
 
         # Management Details table (Admin & Management only)
         cur.execute("""
@@ -2306,13 +2383,13 @@ def _run_init_db_once(cur):
             "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_role_school_ident_uq "
             "ON auth_users (role, COALESCE(school_id, 0), LOWER(identifier));"
         )
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS subject_id INTEGER;")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS username VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS mobile VARCHAR(20) DEFAULT '';")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
-        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP;")
+        _ensure_column(cur, "auth_users", "subject_id", "INTEGER")
+        _ensure_column(cur, "auth_users", "username", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "auth_users", "email", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "auth_users", "mobile", "VARCHAR(20) DEFAULT ''")
+        _ensure_column(cur, "auth_users", "parent_email", "VARCHAR(160) DEFAULT ''")
+        _ensure_column(cur, "auth_users", "updated_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+        _ensure_column(cur, "auth_users", "last_login_at", "TIMESTAMP")
 
         cur.execute("""
             CREATE TABLE IF NOT EXISTS password_reset_tokens (
@@ -2430,8 +2507,8 @@ def _run_init_db_once(cur):
                 UNIQUE (school_id, teacher_id, day_of_week, period_no)
             );
         """)
-        cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_role VARCHAR(20) NOT NULL DEFAULT 'system';")
-        cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(160) NOT NULL DEFAULT '';")
+        _ensure_column(cur, "teacher_schedules", "updated_by_role", "VARCHAR(20) NOT NULL DEFAULT 'system'")
+        _ensure_column(cur, "teacher_schedules", "updated_by_name", "VARCHAR(160) NOT NULL DEFAULT ''")
         cur.execute(
             "CREATE INDEX IF NOT EXISTS teacher_schedules_school_teacher_idx "
             "ON teacher_schedules (school_id, teacher_id, day_of_week, period_no);"
@@ -11010,6 +11087,7 @@ def list_leave_requests(
             """,
             tuple(params),
         )
+        raw_leave_rows = cur.fetchall()
 
         viewer_member_id = session.get("subject_id")
         viewer_designation = ""
@@ -11027,7 +11105,7 @@ def list_leave_requests(
             viewer_tier = "SUB_COORDINATOR" if is_teacher_sub_coord else "TEACHER"
 
         rows = []
-        for raw_r in cur.fetchall():
+        for raw_r in raw_leave_rows:
             item = _serialize_leave_row(raw_r)
             perms = _evaluate_leave_actor_permissions(
                 cur, item, session, acting_role, viewer_member_id, viewer_tier, teacher_row,
@@ -11134,7 +11212,18 @@ def create_leave_request(
                 grade = st["grade"]
                 sid = st["school_id"]
             elif not app_name:
-                raise HTTPException(status_code=400, detail="Select a student for this leave request.")
+                cur.execute(
+                    "SELECT id, full_name, grade, school_id FROM students WHERE school_id = %s AND COALESCE(erased, FALSE) = FALSE ORDER BY (grade = %s) DESC, id ASC LIMIT 1;",
+                    (sid, grade or "5-A"),
+                )
+                st = cur.fetchone()
+                if st:
+                    app_id = st["id"]
+                    app_name = st["full_name"]
+                    grade = st["grade"]
+                    sid = st["school_id"]
+                else:
+                    raise HTTPException(status_code=400, detail="No active student found in this school to file a student leave.")
             app_designation = "Student"
 
         elif app_role == "teacher":

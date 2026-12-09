@@ -24,6 +24,7 @@
     leaves: [],
     leaveSummary: {},
     leaveMeta: { viewer_tier: '', viewer_designation: '', viewer_is_sub_coordinator: false },
+    leaveError: '',
     activeScheduleTeacherId: null,
     schedule: { days: [], periods: [], slots: [], summary: {}, today_day: 'MONDAY' },
     sseConnected: false,
@@ -727,6 +728,9 @@
     const mgmtParams = new URLSearchParams({ view: state.roleView });
     if (sid != null) mgmtParams.set('school_id', String(sid));
 
+    const leaveParams = new URLSearchParams({ view: state.roleView, grade: 'ALL' });
+    if (sid != null) leaveParams.set('school_id', String(sid));
+
     const [
       students, reportsRes, feeHeads, allFeeHeads,
       certs, ptmSlots, calRes, waRes,
@@ -756,7 +760,7 @@
       canEditStaff() ? api(`/attendance/reports?${attCustomParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
-      api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
+      api(`/leaves?${leaveParams.toString()}`).catch((err) => ({ leaves: [], summary: {}, _error: err?.message || 'Could not load leave requests' })),
       (() => {
         const schQs = new URLSearchParams(base);
         if (state.activeScheduleTeacherId) schQs.set('teacher_id', String(state.activeScheduleTeacherId));
@@ -792,6 +796,7 @@
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.leaveMeta = { viewer_tier: leavesRes?.viewer_tier || '', viewer_designation: leavesRes?.viewer_designation || '', viewer_is_sub_coordinator: Boolean(leavesRes?.viewer_is_sub_coordinator) };
+    state.leaveError = leavesRes?._error || '';
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
     if (!state.activeScheduleTeacherId && state.schedule.active_teacher?.id) state.activeScheduleTeacherId = state.schedule.active_teacher.id;
     hydrateHeader();
@@ -986,6 +991,61 @@
     `;
   }
 
+  function renderOverviewLeaveCard() {
+    const items = (state.leaves || []).slice(0, 5);
+    const pendingCount = (state.leaveSummary?.pending || 0) + (state.leaveSummary?.recommended || 0);
+    const badgeColor = (st) => ({
+      APPROVED: 'text-bg-success', REJECTED: 'text-bg-danger',
+      RECOMMENDED: 'text-bg-info', CANCELLED: 'text-bg-secondary',
+    }[st] || 'text-bg-warning');
+
+    return `
+      <div class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+          <div class="d-flex align-items-center gap-2">
+            <span class="fw-bold"><i class="bi bi-calendar2-check-fill text-info me-2"></i>Leave Requests</span>
+            <span class="badge rounded-pill ${pendingCount > 0 ? 'text-bg-warning' : 'text-bg-light border text-secondary'}">${pendingCount} Pending</span>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#applyLeaveModal">
+              <i class="bi bi-plus-lg me-1"></i>Apply Leave
+            </button>
+            <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="leaves">View All</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${state.leaveError ? `<div class="alert alert-danger py-2 px-3 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${esc(state.leaveError)}</div>` : ''}
+          ${items.length === 0
+            ? '<div class="text-center py-3 text-muted small">No leave requests submitted yet.</div>'
+            : `<div class="d-grid gap-2">${items.map((lv) => {
+                const open = lv.status === 'PENDING' || lv.status === 'RECOMMENDED';
+                const desig = lv.applicant_designation || lv.applicant_role;
+                return `
+                  <div class="p-2 px-3 rounded-3 border bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                      <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-semibold small text-dark">${esc(lv.applicant_name)}</span>
+                        <span class="badge text-bg-white border text-secondary" style="font-size: 0.68rem;">${esc(desig)}</span>
+                        ${lv.grade ? `<span class="badge text-bg-white border text-muted" style="font-size: 0.68rem;">Class ${esc(lv.grade)}</span>` : ''}
+                        <span class="badge ${badgeColor(lv.status)}" style="font-size: 0.68rem;">${esc(lv.status)}</span>
+                      </div>
+                      <div class="text-muted mt-1" style="font-size: 0.75rem;">
+                        <strong>${esc(lv.leave_type)}</strong> (${lv.total_days}d: <span class="font-monospace">${esc(lv.start_date)} → ${esc(lv.end_date)}</span>) • ${esc(lv.reason)}
+                        ${open && lv.stage_label ? ` • <span class="text-primary fw-semibold">${esc(lv.stage_label)}</span>` : ''}
+                      </div>
+                    </div>
+                    <div class="d-inline-flex align-items-center gap-1">
+                      ${open && lv.can_approve ? `<button type="button" class="btn btn-success btn-sm fw-semibold btn-leave-act" data-id="${lv.id}" data-act="APPROVE">${esc(lv.approve_label || 'Approve')}</button>` : ''}
+                      ${open && lv.can_reject ? `<button type="button" class="btn btn-outline-danger btn-sm btn-leave-act" data-id="${lv.id}" data-act="REJECT">Reject</button>` : ''}
+                      ${open && lv.can_cancel ? `<button type="button" class="btn btn-outline-secondary btn-sm btn-leave-act" data-id="${lv.id}" data-act="CANCEL">Cancel</button>` : ''}
+                    </div>
+                  </div>`;
+              }).join('')}</div>`}
+        </div>
+      </div>
+    `;
+  }
+
   function viewOverview() {
     const total = state.students.length;
     const present = state.students.filter((s) => (s.status || '').toUpperCase() === 'PRESENT').length;
@@ -1080,6 +1140,8 @@
             </div></div>
           </div>
         </div>
+
+        ${renderOverviewLeaveCard()}
 
         <div class="row g-3 mb-2">
           <div class="col-lg-6">
@@ -1193,6 +1255,8 @@
           </div>
         </div>
 
+        ${renderOverviewLeaveCard()}
+
         <div class="card border-0 shadow-sm rounded-4 mb-2">
           <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
             <span class="fw-bold"><i class="bi bi-clock-fill text-primary me-2"></i>Today's Teaching Timetable (${esc(todayDay)})</span>
@@ -1278,7 +1342,7 @@
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100" style="cursor: pointer;" data-jump-tab="leaves"><div class="card-body">
             <div class="text-muted small fw-semibold">Leave Queue</div>
             <div class="fs-3 fw-bold ${pendingLeaves > 0 ? 'text-warning' : 'text-secondary'} mt-1">${pendingLeaves}</div>
             <div class="small text-muted">${state.leaves.length} total requests</div>
@@ -1292,6 +1356,8 @@
           </div></div>
         </div>
       </div>
+
+      ${renderOverviewLeaveCard()}
 
       <div class="row g-3 mb-2">
         <div class="col-lg-6">
@@ -4038,6 +4104,8 @@
           </div>
         </div>
       </div>
+
+      ${state.leaveError ? `<div class="alert alert-danger py-2 px-3 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${esc(state.leaveError)}</div>` : ''}
 
       <!-- Compact KPI Strip -->
       <div class="row g-3 mb-3">
@@ -7206,7 +7274,7 @@
     document.getElementById('form-apply-leave')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/leaves', {
+        const createdLeave = await api('/leaves', {
           method: 'POST',
           body: JSON.stringify({
             school_id: state.school?.id,
@@ -7221,6 +7289,15 @@
         document.getElementById('leave-start').value = todayIso();
         document.getElementById('leave-end').value = todayIso();
         hideModal('applyLeaveModal');
+        if (createdLeave && createdLeave.id) {
+          state.leaves = [createdLeave, ...(state.leaves || []).filter((x) => Number(x.id) !== Number(createdLeave.id))];
+          state.leaveSummary = {
+            ...(state.leaveSummary || {}),
+            total: state.leaves.length,
+            pending: (state.leaveSummary?.pending || 0) + 1,
+          };
+          renderView();
+        }
         showToast('Leave request submitted!');
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }

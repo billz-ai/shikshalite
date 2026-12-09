@@ -397,7 +397,9 @@
   "Awaiting Principal / Vice-Principal": "प्रधानाचार्य / उप-प्रधानाचार्य की प्रतीक्षा",
   "Awaiting Vice-Principal": "उप-प्रधानाचार्य की प्रतीक्षा",
   "Awaiting Principal": "प्रधानाचार्य की प्रतीक्षा",
-  "Sub-Coordinator": "उप-समन्वयक"
+  "Sub-Coordinator": "उप-समन्वयक",
+  "Leave Requests": "अवकाश अनुरोध",
+  "No leave requests submitted yet.": "अभी तक कोई अवकाश अनुरोध जमा नहीं किया गया है।"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -787,7 +789,9 @@
   "Awaiting Principal / Vice-Principal": "ಪ್ರಾಂಶುಪಾಲ / ಉಪ-ಪ್ರಾಂಶುಪಾಲರ ನಿರೀಕ್ಷೆಯಲ್ಲಿ",
   "Awaiting Vice-Principal": "ಉಪ-ಪ್ರಾಂಶುಪಾಲರ ನಿರೀಕ್ಷೆಯಲ್ಲಿ",
   "Awaiting Principal": "ಪ್ರಾಂಶುಪಾಲರ ನಿರೀಕ್ಷೆಯಲ್ಲಿ",
-  "Sub-Coordinator": "ಉಪ-ಸಂಯೋಜಕರು"
+  "Sub-Coordinator": "ಉಪ-ಸಂಯೋಜಕರು",
+  "Leave Requests": "ರಜೆ ಅರ್ಜಿಗಳು",
+  "No leave requests submitted yet.": "ಇನ್ನೂ ಯಾವುದೇ ರಜೆ ಅರ್ಜಿಗಳನ್ನು ಸಲ್ಲಿಸಲಾಗಿಲ್ಲ."
 },
   };
 
