@@ -24,7 +24,6 @@
     leaves: [],
     leaveSummary: {},
     leaveMeta: { viewer_tier: '', viewer_designation: '', viewer_is_sub_coordinator: false },
-    leaveError: '',
     activeScheduleTeacherId: null,
     schedule: { days: [], periods: [], slots: [], summary: {}, today_day: 'MONDAY' },
     sseConnected: false,
@@ -760,7 +759,7 @@
       canEditStaff() ? api(`/attendance/reports?${attCustomParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
-      api(`/leaves?${leaveParams.toString()}`).catch((err) => ({ leaves: [], summary: {}, _error: err?.message || 'Could not load leave requests' })),
+      api(`/leaves?${leaveParams.toString()}`).catch(() => ({ leaves: [], summary: {} })),
       (() => {
         const schQs = new URLSearchParams(base);
         if (state.activeScheduleTeacherId) schQs.set('teacher_id', String(state.activeScheduleTeacherId));
@@ -796,7 +795,6 @@
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.leaveMeta = { viewer_tier: leavesRes?.viewer_tier || '', viewer_designation: leavesRes?.viewer_designation || '', viewer_is_sub_coordinator: Boolean(leavesRes?.viewer_is_sub_coordinator) };
-    state.leaveError = leavesRes?._error || '';
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
     if (!state.activeScheduleTeacherId && state.schedule.active_teacher?.id) state.activeScheduleTeacherId = state.schedule.active_teacher.id;
     hydrateHeader();
@@ -991,8 +989,48 @@
     `;
   }
 
+  function getDismissedTasksStorageKey() {
+    const sid = state.school?.id || 'default';
+    const uid = state.session?.subject_id || state.session?.display_name || 'user';
+    const role = state.roleView || 'management';
+    return `sl_dismissed_completed_tasks_v1_${sid}_${role}_${uid}`;
+  }
+
+  function getDismissedTasksSet() {
+    try {
+      const raw = localStorage.getItem(getDismissedTasksStorageKey());
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.map(String) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveDismissedTasksSet(setObj) {
+    try {
+      const trimmed = Array.from(setObj).slice(-300);
+      localStorage.setItem(getDismissedTasksStorageKey(), JSON.stringify(trimmed));
+    } catch {}
+  }
+
+  function isCompletedLeave(lv) {
+    const st = String(lv?.status || '').toUpperCase();
+    return st === 'APPROVED' || st === 'REJECTED' || st === 'CANCELLED';
+  }
+
+  function dismissCompletedMainTasks(keys) {
+    if (!Array.isArray(keys) || !keys.length) return;
+    const setObj = getDismissedTasksSet();
+    keys.forEach((k) => setObj.add(String(k)));
+    saveDismissedTasksSet(setObj);
+    renderView();
+  }
+
   function renderOverviewLeaveCard() {
-    const items = (state.leaves || []).slice(0, 5);
+    const dismissed = getDismissedTasksSet();
+    const visibleLeaves = (state.leaves || []).filter((lv) => !(isCompletedLeave(lv) && dismissed.has(`leave:${lv.id}`)));
+    const items = visibleLeaves.slice(0, 5);
+    const clearableCompleted = visibleLeaves.filter(isCompletedLeave);
     const pendingCount = (state.leaveSummary?.pending || 0) + (state.leaveSummary?.recommended || 0);
     const badgeColor = (st) => ({
       APPROVED: 'text-bg-success', REJECTED: 'text-bg-danger',
@@ -1000,13 +1038,17 @@
     }[st] || 'text-bg-warning');
 
     return `
-      <div class="card border-0 shadow-sm rounded-4 mb-4">
+      <div class="card border-0 shadow-sm rounded-4 mt-3 mb-2">
         <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
           <div class="d-flex align-items-center gap-2">
             <span class="fw-bold"><i class="bi bi-calendar2-check-fill text-info me-2"></i>Leave Requests</span>
             <span class="badge rounded-pill ${pendingCount > 0 ? 'text-bg-warning' : 'text-bg-light border text-secondary'}">${pendingCount} Pending</span>
           </div>
-          <div class="d-flex align-items-center gap-2">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            ${clearableCompleted.length > 0 ? `
+              <button type="button" id="btn-clear-completed-leaves" class="btn btn-outline-secondary btn-sm fw-semibold" title="Dismiss completed leave notifications from the main page">
+                <i class="bi bi-check2-all me-1"></i>Clear Completed
+              </button>` : ''}
             <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#applyLeaveModal">
               <i class="bi bi-plus-lg me-1"></i>Apply Leave
             </button>
@@ -1014,11 +1056,10 @@
           </div>
         </div>
         <div class="card-body">
-          ${state.leaveError ? `<div class="alert alert-danger py-2 px-3 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${esc(state.leaveError)}</div>` : ''}
           ${items.length === 0
-            ? '<div class="text-center py-3 text-muted small">No leave requests submitted yet.</div>'
+            ? `<div class="text-center py-3 text-muted small">${(state.leaves || []).length > 0 ? 'All caught up — no active leave tasks on the main page.' : 'No leave requests submitted yet.'}</div>`
             : `<div class="d-grid gap-2">${items.map((lv) => {
-                const open = lv.status === 'PENDING' || lv.status === 'RECOMMENDED';
+                const open = !isCompletedLeave(lv);
                 const desig = lv.applicant_designation || lv.applicant_role;
                 return `
                   <div class="p-2 px-3 rounded-3 border bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -1038,6 +1079,7 @@
                       ${open && lv.can_approve ? `<button type="button" class="btn btn-success btn-sm fw-semibold btn-leave-act" data-id="${lv.id}" data-act="APPROVE">${esc(lv.approve_label || 'Approve')}</button>` : ''}
                       ${open && lv.can_reject ? `<button type="button" class="btn btn-outline-danger btn-sm btn-leave-act" data-id="${lv.id}" data-act="REJECT">Reject</button>` : ''}
                       ${open && lv.can_cancel ? `<button type="button" class="btn btn-outline-secondary btn-sm btn-leave-act" data-id="${lv.id}" data-act="CANCEL">Cancel</button>` : ''}
+                      ${!open ? `<button type="button" class="btn btn-outline-secondary btn-sm fw-semibold btn-clear-task" data-task-key="leave:${lv.id}" title="Clear completed leave from main page"><i class="bi bi-x-lg me-1"></i>Clear</button>` : ''}
                     </div>
                   </div>`;
               }).join('')}</div>`}
@@ -1065,7 +1107,10 @@
     const reportsEntered = (state.reportsData.reports || []).filter((r) => r.entered_subjects > 0).length;
     const pendingLeaves = (state.leaveSummary.pending || 0) + (state.leaveSummary.recommended || 0);
     const alerts = state.dropoffAlerts?.alerts || [];
-    const upcomingEvents = (state.calendarData?.events || []).slice(0, 3);
+    const dismissedOverview = getDismissedTasksSet();
+    const todayStr = todayIso();
+    const visibleCalEvents = (state.calendarData?.events || []).filter((ev) => !(ev.event_date && ev.event_date < todayStr && dismissedOverview.has(`event:${ev.id}`)));
+    const upcomingEvents = visibleCalEvents.slice(0, 3);
     const activeRole = state.roleView;
 
     // 1. STUDENT & PARENT PERSONALIZED CAMPUS HUB
@@ -1141,8 +1186,6 @@
           </div>
         </div>
 
-        ${renderOverviewLeaveCard()}
-
         <div class="row g-3 mb-2">
           <div class="col-lg-6">
             <div class="card border-0 shadow-sm rounded-4 h-100">
@@ -1171,10 +1214,19 @@
                 <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="notices">Notice Board</button>
               </div>
               <div class="card-body">
-                ${myPtm ? `
-                  <div class="alert alert-warning rounded-3 small py-2 mb-2">
-                    <i class="bi bi-clock-history me-1"></i><strong>PTM Slot:</strong> ${esc(myPtm.ptm_date)} (${esc(myPtm.start_time)}–${esc(myPtm.end_time)}) • ${esc(myPtm.room)}
-                  </div>` : ''}
+                ${(() => {
+                  const dismissed = getDismissedTasksSet();
+                  const ptmDone = myPtm && (String(myPtm.status || '').toUpperCase() === 'COMPLETED' || (myPtm.ptm_date && myPtm.ptm_date < todayIso()));
+                  if (!myPtm || (ptmDone && dismissed.has(`ptm:${myPtm.id}`))) return '';
+                  return `
+                    <div class="alert ${ptmDone ? 'alert-light border' : 'alert-warning'} rounded-3 small py-2 mb-2 d-flex justify-content-between align-items-center gap-2">
+                      <div>
+                        <i class="bi bi-clock-history me-1"></i><strong>PTM Slot:</strong> ${esc(myPtm.ptm_date)} (${esc(myPtm.start_time)}–${esc(myPtm.end_time)}) • ${esc(myPtm.room)}
+                        ${ptmDone ? ' <span class="badge text-bg-success ms-1">COMPLETED</span>' : ''}
+                      </div>
+                      ${ptmDone ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-semibold btn-clear-task" data-task-key="ptm:${myPtm.id}"><i class="bi bi-x-lg me-1"></i>Clear</button>` : ''}
+                    </div>`;
+                })()}
                 ${pinnedNotices.length === 0
                   ? '<div class="text-center py-4 text-muted small">No recent announcements posted for your class.</div>'
                   : `<div class="d-grid gap-2">${pinnedNotices.map((n) => `
@@ -1186,6 +1238,7 @@
             </div>
           </div>
         </div>
+        ${renderOverviewLeaveCard()}
         ${renderModuleLauncherGrid()}
       `;
     }
@@ -1255,8 +1308,6 @@
           </div>
         </div>
 
-        ${renderOverviewLeaveCard()}
-
         <div class="card border-0 shadow-sm rounded-4 mb-2">
           <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
             <span class="fw-bold"><i class="bi bi-clock-fill text-primary me-2"></i>Today's Teaching Timetable (${esc(todayDay)})</span>
@@ -1278,6 +1329,7 @@
                 </div>`}
           </div>
         </div>
+        ${renderOverviewLeaveCard()}
         ${renderModuleLauncherGrid()}
       `;
     }
@@ -1357,8 +1409,6 @@
         </div>
       </div>
 
-      ${renderOverviewLeaveCard()}
-
       <div class="row g-3 mb-2">
         <div class="col-lg-6">
           <div class="card border-0 shadow-sm rounded-4 h-100">
@@ -1369,14 +1419,20 @@
             <div class="card-body">
               ${upcomingEvents.length === 0
                 ? '<div class="text-center py-4 text-muted small">No upcoming events scheduled.</div>'
-                : `<div class="d-grid gap-2">${upcomingEvents.map((ev) => `
-                    <div class="p-2 rounded-3 border bg-light d-flex justify-content-between align-items-center gap-2">
-                      <div>
-                        <div class="fw-semibold small text-dark">${esc(ev.title)}</div>
-                        <div class="text-muted" style="font-size: 0.75rem;">${esc(ev.event_date)} ${ev.venue ? `• ${esc(ev.venue)}` : ''}</div>
-                      </div>
-                      <span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">${esc(ev.event_type)}</span>
-                    </div>`).join('')}</div>`}
+                : `<div class="d-grid gap-2">${upcomingEvents.map((ev) => {
+                    const isPastEv = Boolean(ev.event_date && ev.event_date < todayStr);
+                    return `
+                      <div class="p-2 rounded-3 border bg-light d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                          <div class="fw-semibold small text-dark">${esc(ev.title)}</div>
+                          <div class="text-muted" style="font-size: 0.75rem;">${esc(ev.event_date)} ${ev.venue ? `• ${esc(ev.venue)}` : ''}</div>
+                        </div>
+                        <div class="d-inline-flex align-items-center gap-1">
+                          <span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">${esc(ev.event_type)}</span>
+                          ${isPastEv ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-semibold btn-clear-task" data-task-key="event:${ev.id}" title="Clear completed event"><i class="bi bi-x-lg me-1"></i>Clear</button>` : ''}
+                        </div>
+                      </div>`;
+                  }).join('')}</div>`}
             </div>
           </div>
         </div>
@@ -1401,7 +1457,8 @@
           </div>
         </div>
       </div>
-      ${renderModuleLauncherGrid()}
+      ${renderOverviewLeaveCard()}
+        ${renderModuleLauncherGrid()}
     `;
   }
 
@@ -4105,8 +4162,6 @@
         </div>
       </div>
 
-      ${state.leaveError ? `<div class="alert alert-danger py-2 px-3 small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>${esc(state.leaveError)}</div>` : ''}
-
       <!-- Compact KPI Strip -->
       <div class="row g-3 mb-3">
         <div class="col-6 col-md-3">
@@ -6200,6 +6255,22 @@
       });
     });
 
+    document.querySelectorAll('.btn-clear-task').forEach((b) => {
+      b.addEventListener('click', () => {
+        const key = b.dataset.taskKey;
+        if (!key) return;
+        dismissCompletedMainTasks([key]);
+        showToast('Completed task cleared from main page', 'info');
+      });
+    });
+
+    document.getElementById('btn-clear-completed-leaves')?.addEventListener('click', () => {
+      const keys = (state.leaves || []).filter(isCompletedLeave).map((lv) => `leave:${lv.id}`);
+      if (!keys.length) return;
+      dismissCompletedMainTasks(keys);
+      showToast('Completed leave notifications cleared from main page', 'info');
+    });
+
     document.querySelectorAll('.btn-leave-act').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
@@ -7274,7 +7345,7 @@
     document.getElementById('form-apply-leave')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        const createdLeave = await api('/leaves', {
+        await api('/leaves', {
           method: 'POST',
           body: JSON.stringify({
             school_id: state.school?.id,
@@ -7289,15 +7360,6 @@
         document.getElementById('leave-start').value = todayIso();
         document.getElementById('leave-end').value = todayIso();
         hideModal('applyLeaveModal');
-        if (createdLeave && createdLeave.id) {
-          state.leaves = [createdLeave, ...(state.leaves || []).filter((x) => Number(x.id) !== Number(createdLeave.id))];
-          state.leaveSummary = {
-            ...(state.leaveSummary || {}),
-            total: state.leaves.length,
-            pending: (state.leaveSummary?.pending || 0) + 1,
-          };
-          renderView();
-        }
         showToast('Leave request submitted!');
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }

@@ -399,7 +399,11 @@
   "Awaiting Principal": "प्रधानाचार्य की प्रतीक्षा",
   "Sub-Coordinator": "उप-समन्वयक",
   "Leave Requests": "अवकाश अनुरोध",
-  "No leave requests submitted yet.": "अभी तक कोई अवकाश अनुरोध जमा नहीं किया गया है।"
+  "No leave requests submitted yet.": "अभी तक कोई अवकाश अनुरोध जमा नहीं किया गया है।",
+  "Clear Completed": "पूर्ण कार्य साफ़ करें",
+  "All caught up — no active leave tasks on the main page.": "सभी कार्य पूर्ण — मुख्य पृष्ठ पर कोई सक्रिय अवकाश कार्य नहीं है।",
+  "Completed task cleared from main page": "पूर्ण कार्य मुख्य पृष्ठ से साफ़ किया गया",
+  "Completed leave notifications cleared from main page": "पूर्ण अवकाश सूचनाएँ मुख्य पृष्ठ से साफ़ की गईं"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -791,7 +795,11 @@
   "Awaiting Principal": "ಪ್ರಾಂಶುಪಾಲರ ನಿರೀಕ್ಷೆಯಲ್ಲಿ",
   "Sub-Coordinator": "ಉಪ-ಸಂಯೋಜಕರು",
   "Leave Requests": "ರಜೆ ಅರ್ಜಿಗಳು",
-  "No leave requests submitted yet.": "ಇನ್ನೂ ಯಾವುದೇ ರಜೆ ಅರ್ಜಿಗಳನ್ನು ಸಲ್ಲಿಸಲಾಗಿಲ್ಲ."
+  "No leave requests submitted yet.": "ಇನ್ನೂ ಯಾವುದೇ ರಜೆ ಅರ್ಜಿಗಳನ್ನು ಸಲ್ಲಿಸಲಾಗಿಲ್ಲ.",
+  "Clear Completed": "ಪೂರ್ಣಗೊಂಡವುಗಳನ್ನು ತೆರವುಗೊಳಿಸಿ",
+  "All caught up — no active leave tasks on the main page.": "ಎಲ್ಲವೂ ಪೂರ್ಣಗೊಂಡಿದೆ — ಮುಖ್ಯ ಪುಟದಲ್ಲಿ ಯಾವುದೇ ಬಾಕಿ ರಜೆ ಕಾರ್ಯಗಳಿಲ್ಲ.",
+  "Completed task cleared from main page": "ಪೂರ್ಣಗೊಂಡ ಕಾರ್ಯವನ್ನು ಮುಖ್ಯ ಪುಟದಿಂದ ತೆರವುಗೊಳಿಸಲಾಗಿದೆ",
+  "Completed leave notifications cleared from main page": "ಪೂರ್ಣಗೊಂಡ ರಜೆ ಸೂಚನೆಗಳನ್ನು ಮುಖ್ಯ ಪುಟದಿಂದ ತೆರವುಗೊಳಿಸಲಾಗಿದೆ"
 },
   };
 
