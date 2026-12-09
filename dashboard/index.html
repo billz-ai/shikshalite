@@ -114,49 +114,450 @@
 
   <!-- ================= NATIVE BOOTSTRAP MODALS ================= -->
 
-  <!-- Add Student Modal -->
-  <div class="modal fade" id="addStudentModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <form class="modal-content" id="form-add-student">
+  <!-- 1. Full Student Details (Add / Edit / View + Photo Upload) Modal -->
+  <div class="modal fade" id="studentDetailsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-student-details">
         <div class="modal-header">
-          <h5 class="modal-title fw-bold"><i class="bi bi-person-plus text-primary me-2"></i>Add Student</h5>
+          <div>
+            <h5 class="modal-title fw-bold" id="stu-modal-title"><i class="bi bi-person-vcard text-primary me-2"></i>Student Details</h5>
+            <div class="small text-muted" id="stu-modal-subtitle">Complete admission, parent, guardian, and commute profile</div>
+          </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <div class="modal-body row g-3">
-          <div class="col-4">
-            <label class="form-label small fw-semibold">Roll No *</label>
-            <input type="text" class="form-control" id="stu-roll" required maxlength="10" placeholder="01" />
+        <div class="modal-body">
+          <input type="hidden" id="sd-student-id" value="" />
+
+          <!-- Section 1: Basic & Admission -->
+          <div class="small text-uppercase fw-bold text-primary mb-2">1. Basic &amp; Admission Info</div>
+          <div class="row g-2 mb-3">
+            <div class="col-4 col-md-3">
+              <label class="form-label small fw-semibold mb-1">Roll No *</label>
+              <input type="text" class="form-control form-control-sm" id="sd-roll" required maxlength="10" placeholder="01" />
+            </div>
+            <div class="col-8 col-md-5">
+              <label class="form-label small fw-semibold mb-1">Full Name *</label>
+              <input type="text" class="form-control form-control-sm" id="sd-name" required maxlength="120" placeholder="e.g. Aarav Sharma" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Class / Section *</label>
+              <select class="form-select form-select-sm" id="sd-grade"></select>
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Admission Date</label>
+              <input type="date" class="form-control form-control-sm" id="sd-admission-date" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">DOB (DDMMYYYY)</label>
+              <input type="text" class="form-control form-control-sm font-monospace" id="sd-dob" maxlength="8" placeholder="15082016" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Student Login Email</label>
+              <input type="email" class="form-control form-control-sm" id="sd-email" maxlength="160" placeholder="Auto-generated if blank" />
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-semibold mb-1">Parent / Guardian Email</label>
+              <input type="email" class="form-control form-control-sm" id="sd-parent-email" maxlength="160" placeholder="parent@example.com" />
+            </div>
           </div>
-          <div class="col-8">
-            <label class="form-label small fw-semibold">Full Name *</label>
-            <input type="text" class="form-control" id="stu-name" required maxlength="120" placeholder="e.g. Aarav Sharma" />
+
+          <!-- Section 2: Parents & Guardian -->
+          <div class="small text-uppercase fw-bold text-primary mb-2 pt-2 border-top">2. Parents &amp; Guardian Contacts</div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Father Name</label>
+              <input type="text" class="form-control form-control-sm" id="sd-father-name" maxlength="120" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Father Phone</label>
+              <input type="tel" class="form-control form-control-sm" id="sd-father-phone" maxlength="15" placeholder="9845011201" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Father Occupation</label>
+              <input type="text" class="form-control form-control-sm" id="sd-father-occ" maxlength="100" />
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Mother Name</label>
+              <input type="text" class="form-control form-control-sm" id="sd-mother-name" maxlength="120" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Mother Phone</label>
+              <input type="tel" class="form-control form-control-sm" id="sd-mother-phone" maxlength="15" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Mother Occupation</label>
+              <input type="text" class="form-control form-control-sm" id="sd-mother-occ" maxlength="100" />
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Guardian Name</label>
+              <input type="text" class="form-control form-control-sm" id="sd-guardian-name" maxlength="120" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Guardian Relation</label>
+              <input type="text" class="form-control form-control-sm" id="sd-guardian-rel" maxlength="60" placeholder="Uncle / Grandparent" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Guardian Phone</label>
+              <input type="tel" class="form-control form-control-sm" id="sd-guardian-phone" maxlength="15" />
+            </div>
           </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">Father Name</label>
-            <input type="text" class="form-control" id="stu-father-name" maxlength="120" />
+
+          <!-- Section 3: Address & Commute -->
+          <div class="small text-uppercase fw-bold text-primary mb-2 pt-2 border-top">3. Residential Address &amp; Commute</div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Address Line 1</label>
+              <input type="text" class="form-control form-control-sm" id="sd-addr1" maxlength="200" />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Address Line 2</label>
+              <input type="text" class="form-control form-control-sm" id="sd-addr2" maxlength="200" />
+            </div>
+            <div class="col-5 col-md-4">
+              <label class="form-label small fw-semibold mb-1">City</label>
+              <input type="text" class="form-control form-control-sm" id="sd-city" maxlength="80" placeholder="Bengaluru" />
+            </div>
+            <div class="col-4 col-md-4">
+              <label class="form-label small fw-semibold mb-1">State</label>
+              <input type="text" class="form-control form-control-sm" id="sd-state" maxlength="80" placeholder="Karnataka" />
+            </div>
+            <div class="col-3 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Pincode</label>
+              <input type="text" class="form-control form-control-sm font-monospace" id="sd-pincode" maxlength="6" placeholder="560038" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Commute Mode</label>
+              <input type="text" class="form-control form-control-sm" id="sd-commute-mode" maxlength="60" placeholder="School Bus / Auto / Walk" />
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold mb-1">Commute / Pickup Details</label>
+              <input type="text" class="form-control form-control-sm" id="sd-commute-details" maxlength="240" placeholder="Route #2, Stop near Benson Town" />
+            </div>
           </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">Parent Phone</label>
-            <input type="tel" class="form-control" id="stu-father-phone" maxlength="15" placeholder="9845011201" />
-          </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">DOB (DDMMYYYY)</label>
-            <input type="text" class="form-control font-monospace" id="stu-dob" maxlength="8" placeholder="15082016" />
-          </div>
-          <div class="col-6">
-            <label class="form-label small fw-semibold">Commute Mode</label>
-            <input type="text" class="form-control" id="stu-commute" maxlength="60" placeholder="School Bus / Walk" />
+
+          <!-- Section 4: Passport Photo Upload (Edit mode for Admin/Mgmt/Teacher) -->
+          <div id="sd-photo-section" class="pt-2 border-top d-none">
+            <div class="small text-uppercase fw-bold text-primary mb-2">4. Student Passport Photo</div>
+            <div class="d-flex flex-wrap align-items-center gap-3 p-2 rounded-3 bg-light border">
+              <div id="sd-photo-preview-wrap" class="small text-muted fw-semibold">No photo uploaded</div>
+              <div class="d-flex flex-wrap gap-2 ms-auto">
+                <input type="file" id="sd-photo-file" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm" style="max-width: 230px;" />
+                <button type="button" id="btn-upload-stu-photo" class="btn btn-outline-primary btn-sm fw-semibold">Upload Photo</button>
+                <button type="button" id="btn-remove-stu-photo" class="btn btn-outline-danger btn-sm">Remove</button>
+              </div>
+            </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary fw-semibold">Save Student</button>
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+          <button type="submit" id="btn-save-student-details" class="btn btn-primary fw-semibold">Save Student Profile</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Add Diary / Assignment Modal -->
+  <!-- 2. Add Test / Exam Modal -->
+  <div class="modal fade" id="addTestModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-add-test">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-clipboard2-plus text-primary me-2"></i>Add Exam / Test</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Exam / Test Name *</label>
+            <input type="text" class="form-control" id="test-name" required maxlength="120" placeholder="e.g. Unit Test 2 / Final Exam" />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Exam Date (auto-adds to Calendar if set)</label>
+            <input type="date" class="form-control" id="test-date" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Create Test</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Add Subject Modal -->
+  <div class="modal fade" id="addSubjectModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-add-subject">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-book-half text-indigo me-2"></i>Add Subject</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-8">
+            <label class="form-label small fw-semibold">Subject Name *</label>
+            <input type="text" class="form-control" id="subject-name" required maxlength="100" placeholder="e.g. Computer Science" />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-semibold">Max Marks *</label>
+            <input type="number" class="form-control" id="subject-max-marks" required min="1" max="1000" step="1" value="100" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Add Subject</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Enter / Edit Student Marks & Remarks Modal -->
+  <div class="modal fade" id="editMarksModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-edit-marks">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="marks-modal-title"><i class="bi bi-pencil-square text-primary me-2"></i>Enter Subject Marks</h5>
+            <div class="small text-muted" id="marks-modal-subtitle">Auto-calculates percentage and A+ to F grades</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="marks-student-id" value="" />
+          <input type="hidden" id="marks-test-id" value="" />
+
+          <div class="table-responsive border rounded-3 mb-3">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Subject</th>
+                  <th style="width: 130px;">Obtained</th>
+                  <th style="width: 120px;">Max Marks</th>
+                  <th class="text-end" style="width: 90px;">Grade</th>
+                </tr>
+              </thead>
+              <tbody id="marks-subjects-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center p-3 rounded-3 bg-primary-subtle text-primary-emphasis mb-3">
+            <div>
+              <div class="small fw-semibold">Live Computed Total</div>
+              <div class="fw-bold fs-5" id="marks-live-total">0 / 0 (0.0%)</div>
+            </div>
+            <span class="badge text-bg-primary fs-5 px-3 py-2" id="marks-live-grade">N/A</span>
+          </div>
+
+          <div>
+            <label class="form-label small fw-semibold">Teacher Remark for Report Card</label>
+            <textarea class="form-control form-control-sm" id="marks-remark" rows="2" maxlength="2000" placeholder="Encouraging feedback for student & parents…"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer d-flex justify-content-between">
+          <button type="button" id="btn-clear-marks" class="btn btn-outline-danger btn-sm">Clear Marks</button>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary fw-semibold">Save Marks &amp; Remark</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. School UPI Settings Modal -->
+  <div class="modal fade" id="schoolUpiModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-school-upi">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-qr-code-scan text-success me-2"></i>Configure School UPI (0% MDR)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-12">
+            <label class="form-label small fw-semibold">School UPI ID (VPA) *</label>
+            <input type="text" class="form-control font-monospace" id="upi-id-input" required maxlength="120" placeholder="e.g. vidyajyoti.lfp@sbi" />
+            <div class="form-text">Fees go directly to your school bank account with 0% gateway commission.</div>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Payee Display Name</label>
+            <input type="text" class="form-control" id="upi-payee-input" maxlength="120" placeholder="School Account Name" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-semibold">Save UPI Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 6. Manage School Fee Structure Modal -->
+  <div class="modal fade" id="feeStructureModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-receipt-cutoff text-success me-2"></i>School Fee Structure</h5>
+            <div class="small text-muted">Define mandatory or optional fee heads for all classes or a specific section</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <form id="form-add-fee-head" class="row g-2 p-3 rounded-3 bg-light border mb-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold mb-1">Fee Head Name *</label>
+              <input type="text" class="form-control form-control-sm" id="fh-name" required maxlength="120" placeholder="e.g. Tuition Fee" />
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold mb-1">Amount (₹) *</label>
+              <input type="number" class="form-control form-control-sm" id="fh-amount" required min="0" step="1" value="500" />
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold mb-1">Scope</label>
+              <select class="form-select form-select-sm" id="fh-grade"></select>
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label small fw-semibold mb-1">Frequency</label>
+              <select class="form-select form-select-sm" id="fh-freq">
+                <option value="MONTHLY">Monthly</option>
+                <option value="QUARTERLY">Quarterly</option>
+                <option value="TERM">Term</option>
+                <option value="ANNUAL">Annual</option>
+                <option value="ONE_TIME">One-Time</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-2 d-flex flex-column justify-content-end">
+              <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" id="fh-mandatory" checked />
+                <label class="form-check-label small fw-semibold" for="fh-mandatory">Mandatory</label>
+              </div>
+              <button type="submit" class="btn btn-success btn-sm fw-semibold w-100">Add Head</button>
+            </div>
+          </form>
+
+          <div class="table-responsive border rounded-3">
+            <table class="table table-sm table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Fee Head</th>
+                  <th>Scope</th>
+                  <th>Frequency</th>
+                  <th class="text-end">Amount</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody id="fee-structure-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Student Fee Ledger & Offline Dynamic UPI QR Modal -->
+  <div class="modal fade" id="studentFeeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-student-fee">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="sf-modal-title"><i class="bi bi-upi text-success me-2"></i>Fee Slip &amp; Offline UPI QR</h5>
+            <div class="small text-muted" id="sf-modal-subtitle">Select fee heads, record partial/full payments, or scan 0% MDR UPI QR</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="sf-student-id" value="" />
+          <div class="row g-4">
+            <!-- Left: Fee Heads, RTE Waiver & Payment Recording -->
+            <div class="col-lg-7">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="small text-uppercase fw-bold text-primary">Applicable Fee Heads</span>
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input" type="checkbox" id="sf-rte-waiver" />
+                  <label class="form-check-label small fw-bold text-success" for="sf-rte-waiver">RTE Waiver (₹0)</label>
+                </div>
+              </div>
+
+              <div id="sf-heads-list" class="list-group mb-3"></div>
+
+              <div class="row g-2 p-3 rounded-3 bg-light border mb-3">
+                <div class="col-4">
+                  <div class="small text-muted">Total Fee</div>
+                  <div class="fw-bold fs-6 text-dark" id="sf-total-display">₹0</div>
+                </div>
+                <div class="col-4">
+                  <div class="small text-muted">Paid So Far</div>
+                  <div class="fw-bold fs-6 text-success" id="sf-paid-display">₹0</div>
+                </div>
+                <div class="col-4">
+                  <div class="small text-muted">Balance Due</div>
+                  <div class="fw-bold fs-6 text-danger" id="sf-balance-display">₹0</div>
+                </div>
+              </div>
+
+              <div id="sf-payment-entry-box" class="row g-2 mb-3">
+                <div class="col-5">
+                  <label class="form-label small fw-semibold mb-1">Add Payment Now (₹)</label>
+                  <input type="number" class="form-control form-control-sm" id="sf-new-payment" min="0" step="1" value="0" />
+                </div>
+                <div class="col-4">
+                  <label class="form-label small fw-semibold mb-1">Mode</label>
+                  <select class="form-select form-select-sm" id="sf-pay-mode">
+                    <option value="UPI">UPI QR</option>
+                    <option value="CASH">Cash</option>
+                    <option value="BANK">Bank Transfer</option>
+                  </select>
+                </div>
+                <div class="col-3">
+                  <label class="form-label small fw-semibold mb-1">Ref / UTR</label>
+                  <input type="text" class="form-control form-control-sm font-monospace" id="sf-pay-ref" maxlength="40" placeholder="Opt." />
+                </div>
+              </div>
+
+              <div id="sf-payments-history" class="small"></div>
+            </div>
+
+            <!-- Right: Offline Scannable UPI QR Code -->
+            <div class="col-lg-5">
+              <div class="p-3 rounded-4 border bg-light text-center h-100 d-flex flex-column justify-content-between">
+                <div>
+                  <span class="badge text-bg-success mb-2">0% MDR • Direct to School Bank</span>
+                  <div class="fw-bold text-dark" id="sf-qr-school-name">School UPI</div>
+                  <div class="small font-monospace text-muted mb-3" id="sf-qr-upi-id">Not configured</div>
+                  <div id="sf-qr-box" class="sl-qr-box mx-auto mb-2">
+                    <span class="small text-muted">No Balance Due</span>
+                  </div>
+                  <div class="fw-bold fs-5 text-dark mt-1" id="sf-qr-amount-label">₹0.00</div>
+                  <div class="small text-muted mb-3">Scan with GPay, PhonePe, Paytm or BHIM</div>
+                </div>
+                <div class="d-grid gap-2">
+                  <a id="sf-upi-deep-link" href="#" class="btn btn-success btn-sm fw-semibold disabled">
+                    <i class="bi bi-phone me-1"></i>Open in UPI App
+                  </a>
+                  <div class="d-flex gap-2">
+                    <button type="button" id="btn-copy-upi-link" class="btn btn-outline-secondary btn-sm flex-fill">
+                      <i class="bi bi-clipboard me-1"></i>Copy Link
+                    </button>
+                    <button type="button" id="btn-print-fee-slip" class="btn btn-outline-primary btn-sm flex-fill">
+                      <i class="bi bi-printer me-1"></i>Print Slip
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+          <button type="submit" id="btn-save-student-fee" class="btn btn-success fw-semibold">Save Fee &amp; Record Payment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. Add Diary / Assignment Modal -->
   <div class="modal fade" id="addDiaryModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="form-add-diary">
@@ -197,7 +598,7 @@
     </div>
   </div>
 
-  <!-- Publish Notice Modal -->
+  <!-- 9. Publish Notice Modal -->
   <div class="modal fade" id="addNoticeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="form-add-notice">
@@ -237,7 +638,7 @@
     </div>
   </div>
 
-  <!-- Apply Leave Modal -->
+  <!-- 10. Apply Leave Modal -->
   <div class="modal fade" id="applyLeaveModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="form-apply-leave">
@@ -282,7 +683,7 @@
 
   <!-- Local-first Bootstrap 5.3.9 JS Bundle (falls back to jsDelivr CDN if vendor file not downloaded yet) -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
-          onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';s.onload=function(){window.__bsReady&&window.__bsReady();};document.head.appendChild(s);"></script>
+          onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

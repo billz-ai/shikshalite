@@ -12,13 +12,20 @@
     classes: [],
     activeGrade: '5-A',
     activeTab: 'overview',
+    studentSearch: '',
     students: [],
+    reportsData: { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true },
+    activeTestId: null,
+    feeStructure: [],
+    allFeeStructure: [],
     diary: [],
     notices: [],
     leaves: [],
     leaveSummary: {},
     schedule: { days: [], periods: [], slots: [], summary: {}, today_day: 'MONDAY' },
     sseConnected: false,
+    feeDraft: null,
+    lastUpiLink: '',
   };
 
   let sseSource = null;
@@ -26,12 +33,130 @@
 
   const NAV_ITEMS = [
     { id: 'overview', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
+    { id: 'students', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
     { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
+    { id: 'reports', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
+    { id: 'fees', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
     { id: 'diary', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
     { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
     { id: 'leaves', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
-    { id: 'schedule', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-primary' },
+    { id: 'schedule', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-secondary' },
   ];
+
+  // ---------- Pure-JS Offline ISO/IEC 18004 QR Code Generator (Versions 1..10, ECC L) ----------
+  const QR_L_PARAMS = {
+    1: [26, 7, 1, 19, 0, 0], 2: [44, 10, 1, 34, 0, 0], 3: [70, 15, 1, 55, 0, 0],
+    4: [100, 20, 1, 80, 0, 0], 5: [134, 26, 1, 108, 0, 0], 6: [172, 18, 2, 68, 0, 0],
+    7: [196, 20, 2, 78, 0, 0], 8: [242, 24, 2, 97, 0, 0], 9: [292, 30, 2, 116, 0, 0],
+    10: [346, 18, 2, 68, 2, 69],
+  };
+  const QR_ALIGN = {
+    1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30],
+    6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
+  };
+  const QR_EXP = new Uint8Array(512);
+  const QR_LOG = new Uint8Array(256);
+  (function () {
+    let x = 1;
+    for (let i = 0; i < 255; i++) { QR_EXP[i] = x; QR_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+    for (let i = 255; i < 512; i++) QR_EXP[i] = QR_EXP[i - 255];
+  })();
+  function qrMul(a, b) { return a === 0 || b === 0 ? 0 : QR_EXP[QR_LOG[a] + QR_LOG[b]]; }
+  function qrRsEncode(data, ecLen) {
+    let poly = [1];
+    for (let i = 0; i < ecLen; i++) {
+      const nxt = new Array(poly.length + 1).fill(0);
+      for (let j = 0; j < poly.length; j++) { nxt[j] ^= poly[j]; nxt[j + 1] ^= qrMul(poly[j], QR_EXP[i]); }
+      poly = nxt;
+    }
+    const buf = data.concat(new Array(ecLen).fill(0));
+    for (let i = 0; i < data.length; i++) {
+      const coef = buf[i];
+      if (coef !== 0) for (let j = 1; j < poly.length; j++) buf[i + j] ^= qrMul(poly[j], coef);
+    }
+    return buf.slice(data.length);
+  }
+  function buildQrMatrix(text) {
+    const bytes = Array.from(new TextEncoder().encode(String(text || '')));
+    let ver = 10;
+    for (let v = 1; v <= 10; v++) {
+      const [, , b1, d1, b2, d2] = QR_L_PARAMS[v];
+      if (4 + (v < 10 ? 8 : 16) + bytes.length * 8 <= (b1 * d1 + b2 * d2) * 8) { ver = v; break; }
+    }
+    const raw = bytes.slice(0, 270);
+    const [, ecCw, b1, d1, b2, d2] = QR_L_PARAMS[ver];
+    const dataCap = b1 * d1 + b2 * d2;
+    const bits = [];
+    const push = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+    push(0b0100, 4); push(raw.length, ver < 10 ? 8 : 16);
+    raw.forEach((b) => push(b, 8));
+    push(0, Math.min(4, dataCap * 8 - bits.length));
+    while (bits.length % 8 !== 0) bits.push(0);
+    const cw = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let v = 0; for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; cw.push(v);
+    }
+    const pad = [0xec, 0x11]; let pi = 0;
+    while (cw.length < dataCap) cw.push(pad[pi++ & 1]);
+    const dBlocks = []; const eBlocks = []; let idx = 0;
+    for (let i = 0; i < b1; i++) { const blk = cw.slice(idx, idx + d1); idx += d1; dBlocks.push(blk); eBlocks.push(qrRsEncode(blk, ecCw)); }
+    for (let i = 0; i < b2; i++) { const blk = cw.slice(idx, idx + d2); idx += d2; dBlocks.push(blk); eBlocks.push(qrRsEncode(blk, ecCw)); }
+    const finalCw = [];
+    const maxD = Math.max(...dBlocks.map((b) => b.length));
+    for (let i = 0; i < maxD; i++) dBlocks.forEach((b) => { if (i < b.length) finalCw.push(b[i]); });
+    for (let i = 0; i < ecCw; i++) eBlocks.forEach((b) => finalCw.push(b[i]));
+    const size = ver * 4 + 17;
+    const mat = Array.from({ length: size }, () => new Array(size).fill(0));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setFn = (r, c, v) => { if (r >= 0 && r < size && c >= 0 && c < size) { mat[r][c] = v ? 1 : 0; fn[r][c] = true; } };
+    const finder = (r0, c0) => {
+      for (let dr = -1; dr <= 7; dr++) for (let dc = -1; dc <= 7; dc++) {
+        const inO = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        setFn(r0 + dr, c0 + dc, inO && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4)));
+      }
+    };
+    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+    for (const r0 of QR_ALIGN[ver]) for (const c0 of QR_ALIGN[ver]) {
+      if (fn[r0][c0]) continue;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) setFn(r0 + dr, c0 + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+    }
+    for (let i = 8; i < size - 8; i++) { if (!fn[6][i]) setFn(6, i, i % 2 === 0); if (!fn[i][6]) setFn(i, 6, i % 2 === 0); }
+    setFn(size - 8, 8, 1);
+    for (let i = 0; i < 9; i++) { if (!fn[8][i]) setFn(8, i, 0); if (!fn[i][8]) setFn(i, 8, 0); }
+    for (let i = 0; i < 8; i++) { setFn(8, size - 1 - i, 0); setFn(size - 1 - i, 8, 0); }
+    if (ver >= 7) {
+      let remV = ver; for (let i = 0; i < 12; i++) remV = (remV << 1) ^ ((remV >> 11) * 0x1f25);
+      const vbits = (ver << 12) | remV;
+      for (let i = 0; i < 18; i++) { const bit = (vbits >> i) & 1; setFn(size - 11 + (i % 3), Math.floor(i / 3), bit); setFn(Math.floor(i / 3), size - 11 + (i % 3), bit); }
+    }
+    const dBits = []; finalCw.forEach((c) => { for (let i = 7; i >= 0; i--) dBits.push((c >> i) & 1); });
+    let bi = 0; let up = true;
+    for (let col = size - 1; col > 0; col -= 2) {
+      if (col === 6) col--;
+      for (let step = 0; step < size; step++) {
+        const r = up ? size - 1 - step : step;
+        for (const dc of [0, -1]) { const c = col + dc; if (!fn[r][c]) mat[r][c] = bi < dBits.length ? dBits[bi++] : 0; }
+      }
+      up = !up;
+    }
+    for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (!fn[r][c] && (r + c) % 2 === 0) mat[r][c] ^= 1;
+    let remF = 0b01000; for (let i = 0; i < 10; i++) remF = (remF << 1) ^ ((remF >> 9) * 0x537);
+    const fBits = ((0b01000 << 10) | remF) ^ 0x5412;
+    for (let i = 0; i < 6; i++) setFn(8, i, (fBits >> (14 - i)) & 1);
+    setFn(8, 7, (fBits >> 8) & 1); setFn(8, 8, (fBits >> 7) & 1); setFn(7, 8, (fBits >> 6) & 1);
+    for (let i = 0; i < 6; i++) setFn(5 - i, 8, (fBits >> (5 - i)) & 1);
+    for (let i = 0; i < 8; i++) setFn(8, size - 1 - i, (fBits >> i) & 1);
+    for (let i = 0; i < 7; i++) setFn(size - 7 + i, 8, (fBits >> (14 - i)) & 1);
+    return mat;
+  }
+  function qrToSvgDataUrl(text) {
+    const mat = buildQrMatrix(text);
+    const n = mat.length; const q = 4; const total = n + q * 2;
+    let paths = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (mat[r][c]) paths += `M${c + q},${r + q}h1v1h-1z`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#fff"/><path d="${paths}" fill="#0f172a"/></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
 
   // ---------- Helpers ----------
   function esc(val) {
@@ -45,6 +170,30 @@
 
   function todayIso() {
     return new Date().toISOString().slice(0, 10);
+  }
+
+  function formatINR(num) {
+    const val = Number(num || 0);
+    return '₹' + Math.round(val).toLocaleString('en-IN');
+  }
+
+  function computeGrade(pct) {
+    if (pct === null || pct === undefined || Number.isNaN(pct)) return 'N/A';
+    if (pct >= 90) return 'A+';
+    if (pct >= 80) return 'A';
+    if (pct >= 70) return 'B+';
+    if (pct >= 60) return 'B';
+    if (pct >= 50) return 'C+';
+    if (pct >= 40) return 'C';
+    return 'F';
+  }
+
+  function gradeBadgeClass(g) {
+    if (g === 'A+' || g === 'A') return 'text-bg-success';
+    if (g === 'B+' || g === 'B') return 'text-bg-primary';
+    if (g === 'C+' || g === 'C') return 'text-bg-warning';
+    if (g === 'F') return 'text-bg-danger';
+    return 'text-bg-secondary';
   }
 
   function extractOrgSlug() {
@@ -75,6 +224,10 @@
     return state.roleView === 'management' || state.roleView === 'teacher';
   }
 
+  function canManageFees() {
+    return (state.session?.role === 'admin' || state.session?.role === 'management') && state.roleView === 'management';
+  }
+
   function showToast(message, variant = 'success') {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
@@ -89,20 +242,58 @@
       </div>`;
     stack.appendChild(el);
     if (window.bootstrap && window.bootstrap.Toast) {
-      const t = new window.bootstrap.Toast(el, { delay: 3000 });
+      const t = new window.bootstrap.Toast(el, { delay: 3200 });
       t.show();
       el.addEventListener('hidden.bs.toast', () => el.remove());
     } else {
       el.classList.add('show');
-      setTimeout(() => el.remove(), 3000);
+      setTimeout(() => el.remove(), 3200);
     }
+  }
+
+  function showModal(id) {
+    const el = document.getElementById(id);
+    if (!el || !window.bootstrap?.Modal) return;
+    window.bootstrap.Modal.getOrCreateInstance(el).show();
   }
 
   function hideModal(id) {
     const el = document.getElementById(id);
     if (!el || !window.bootstrap?.Modal) return;
-    const inst = window.bootstrap.Modal.getInstance(el) || new window.bootstrap.Modal(el);
-    inst.hide();
+    window.bootstrap.Modal.getOrCreateInstance(el).hide();
+  }
+
+  function normalizeStudentFee(stu) {
+    const raw = (stu && typeof stu.fee === 'object' && stu.fee) ? stu.fee : null;
+    if (raw) {
+      const isWaiver = Boolean(raw.rteWaiver || String(raw.status || '').toUpperCase() === 'RTE_WAIVER');
+      const total = isWaiver ? 0 : Math.max(0, Number(raw.totalFee ?? raw.monthlyFee ?? 0));
+      const paid = isWaiver ? 0 : Math.max(0, Number(raw.paidAmount ?? (raw.status === 'PAID' ? total : 0)));
+      const balance = isWaiver ? 0 : Math.max(0, Math.round((total - paid) * 100) / 100);
+      const status = isWaiver ? 'RTE_WAIVER' : (paid > 0 && balance > 0 ? 'PARTIAL' : (paid > 0 && balance === 0 ? 'PAID' : 'PENDING'));
+      return {
+        rteWaiver: isWaiver,
+        items: Array.isArray(raw.items) ? raw.items : [],
+        selectedItemIds: Array.isArray(raw.selectedItemIds) ? raw.selectedItemIds : (Array.isArray(raw.items) ? raw.items.map((x) => x.id) : []),
+        totalFee: total,
+        paidAmount: paid,
+        balanceDue: balance,
+        status,
+        payments: Array.isArray(raw.payments) ? raw.payments : [],
+      };
+    }
+    const mandatoryHeads = state.feeStructure.filter((h) => h.mandatory);
+    const total = mandatoryHeads.reduce((s, h) => s + Number(h.amount || 0), 0);
+    return {
+      rteWaiver: false,
+      items: mandatoryHeads.map((h) => ({ id: h.id, name: h.name, amount: Number(h.amount || 0), frequency: h.frequency })),
+      selectedItemIds: mandatoryHeads.map((h) => h.id),
+      totalFee: total,
+      paidAmount: 0,
+      balanceDue: total,
+      status: total === 0 ? 'PAID' : 'PENDING',
+      payments: [],
+    };
   }
 
   async function api(path, options = {}) {
@@ -168,14 +359,9 @@
         state.activeGrade = session.grade || session.meta.grade;
       }
 
-      // Resolve school via slug if present, else load school directory
       const slug = extractOrgSlug();
       if (slug) {
-        try {
-          state.school = await api(`/schools/by-slug/${encodeURIComponent(slug)}`);
-        } catch (_) {
-          // Fall back to /schools below
-        }
+        try { state.school = await api(`/schools/by-slug/${encodeURIComponent(slug)}`); } catch (_) {}
       }
       const schools = await api('/schools');
       state.schools = Array.isArray(schools) ? schools : [];
@@ -270,6 +456,14 @@
     if (sel) {
       sel.innerHTML = state.classes.map((c) => `<option value="${esc(c.label)}" ${c.label === state.activeGrade ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
     }
+    const sdGrade = document.getElementById('sd-grade');
+    if (sdGrade) {
+      sdGrade.innerHTML = state.classes.map((c) => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join('');
+    }
+    const fhGrade = document.getElementById('fh-grade');
+    if (fhGrade) {
+      fhGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
+    }
   }
 
   async function loadAllData() {
@@ -277,8 +471,20 @@
     const base = new URLSearchParams({ grade: state.activeGrade, view: state.roleView });
     if (sid != null) base.set('school_id', String(sid));
 
-    const [students, diary, notices, leavesRes, schedRes] = await Promise.all([
+    const repParams = new URLSearchParams(base.toString());
+    if (state.activeTestId) repParams.set('test_id', String(state.activeTestId));
+
+    const feeParams = new URLSearchParams({ grade: state.activeGrade });
+    if (sid != null) feeParams.set('school_id', String(sid));
+
+    const allFeeParams = new URLSearchParams({ include_all: 'true' });
+    if (sid != null) allFeeParams.set('school_id', String(sid));
+
+    const [students, reportsRes, feeHeads, allFeeHeads, diary, notices, leavesRes, schedRes] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
+      api(`/reports?${repParams.toString()}`).catch(() => ({ tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true })),
+      api(`/fee-structure?${feeParams.toString()}`).catch(() => []),
+      api(`/fee-structure?${allFeeParams.toString()}`).catch(() => []),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -286,6 +492,10 @@
     ]);
 
     state.students = Array.isArray(students) ? students : [];
+    state.reportsData = reportsRes || { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true };
+    if (state.reportsData.active_test) state.activeTestId = state.reportsData.active_test.id;
+    state.feeStructure = Array.isArray(feeHeads) ? feeHeads : [];
+    state.allFeeStructure = Array.isArray(allFeeHeads) ? allFeeHeads : [];
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
@@ -295,9 +505,7 @@
   }
 
   function connectRealtime() {
-    if (sseSource) {
-      try { sseSource.close(); } catch {}
-    }
+    if (sseSource) { try { sseSource.close(); } catch {} }
     const tok = getToken();
     if (!tok || typeof EventSource === 'undefined') return;
     const badge = document.getElementById('rt-badge');
@@ -314,7 +522,7 @@
       clearTimeout(sseRefreshTimer);
       sseRefreshTimer = setTimeout(() => {
         if (!document.hidden) loadAllData();
-      }, 300);
+      }, 350);
     });
     sseSource.onerror = () => {
       state.sseConnected = false;
@@ -329,7 +537,10 @@
   function renderView() {
     const root = document.getElementById('main-viewport');
     if (!root) return;
-    if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
+    if (state.activeTab === 'students') root.innerHTML = viewStudentDetails();
+    else if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
+    else if (state.activeTab === 'reports') root.innerHTML = viewReports();
+    else if (state.activeTab === 'fees') root.innerHTML = viewFees();
     else if (state.activeTab === 'diary') root.innerHTML = viewDiary();
     else if (state.activeTab === 'notices') root.innerHTML = viewNotices();
     else if (state.activeTab === 'leaves') root.innerHTML = viewLeaves();
@@ -341,10 +552,16 @@
   function viewOverview() {
     const total = state.students.length;
     const present = state.students.filter((s) => (s.status || '').toUpperCase() !== 'ABSENT').length;
-    const activeTasks = state.diary.filter((d) => !d.done).length;
+    const feeStats = state.students.reduce((acc, s) => {
+      const f = normalizeStudentFee(s);
+      acc.billed += f.totalFee;
+      acc.paid += f.paidAmount;
+      if (f.status === 'PAID' || f.status === 'RTE_WAIVER') acc.settled += 1;
+      return acc;
+    }, { billed: 0, paid: 0, settled: 0 });
+    const reportsEntered = (state.reportsData.reports || []).filter((r) => r.entered_subjects > 0).length;
     const pendingLeaves = (state.leaveSummary.pending || 0) + (state.leaveSummary.recommended || 0);
     const todayPeriods = state.schedule?.summary?.today_periods || 0;
-    const weeklyPeriods = state.schedule?.summary?.teaching_periods || 0;
 
     return `
       <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
@@ -359,64 +576,52 @@
 
       <div class="row g-3 mb-4">
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Students</div>
-              <div class="fs-3 fw-bold text-primary mt-1">${total}</div>
-              <div class="small text-muted">Class ${esc(state.activeGrade)}</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Students</div>
+            <div class="fs-3 fw-bold text-primary mt-1">${total}</div>
+            <div class="small text-muted">Class ${esc(state.activeGrade)}</div>
+          </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Present Today</div>
-              <div class="fs-3 fw-bold text-success mt-1">${present}/${total}</div>
-              <div class="small text-muted">${total ? Math.round((present / total) * 100) : 0}% attendance</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Present Today</div>
+            <div class="fs-3 fw-bold text-success mt-1">${present}/${total}</div>
+            <div class="small text-muted">${total ? Math.round((present / total) * 100) : 0}% attendance</div>
+          </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Open Tasks</div>
-              <div class="fs-3 fw-bold text-warning mt-1">${activeTasks}</div>
-              <div class="small text-muted">${state.diary.length} total entries</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Marks Entered</div>
+            <div class="fs-3 fw-bold text-info mt-1">${reportsEntered}/${total}</div>
+            <div class="small text-muted text-truncate">${esc(state.reportsData.active_test?.name || 'No test')}</div>
+          </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Notices</div>
-              <div class="fs-3 fw-bold text-danger mt-1">${state.notices.length}</div>
-              <div class="small text-muted">Active circulars</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Fees Settled</div>
+            <div class="fs-3 fw-bold text-success mt-1">${feeStats.settled}/${total}</div>
+            <div class="small text-muted">${formatINR(feeStats.paid)} collected</div>
+          </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Pending Leaves</div>
-              <div class="fs-3 fw-bold text-info mt-1">${pendingLeaves}</div>
-              <div class="small text-muted">${state.leaves.length} total</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Pending Leaves</div>
+            <div class="fs-3 fw-bold text-warning mt-1">${pendingLeaves}</div>
+            <div class="small text-muted">${state.leaves.length} requests</div>
+          </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100">
-            <div class="card-body">
-              <div class="text-muted small fw-semibold">Timetable</div>
-              <div class="fs-3 fw-bold text-dark mt-1">${todayPeriods}</div>
-              <div class="small text-muted">${weeklyPeriods} periods/wk</div>
-            </div>
-          </div>
+          <div class="card sl-kpi-card h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Timetable</div>
+            <div class="fs-3 fw-bold text-dark mt-1">${todayPeriods}</div>
+            <div class="small text-muted">periods today</div>
+          </div></div>
         </div>
       </div>
 
       <div class="row g-3">
         ${NAV_ITEMS.filter((n) => n.id !== 'overview').map((n) => `
-          <div class="col-12 col-sm-6 col-lg-4">
+          <div class="col-12 col-sm-6 col-lg-3">
             <div class="card sl-kpi-card h-100">
               <div class="card-body d-flex flex-column justify-content-between">
                 <div class="d-flex align-items-center gap-3 mb-3">
@@ -424,12 +629,102 @@
                   <h6 class="fw-bold mb-0">${esc(n.label)}</h6>
                 </div>
                 <button type="button" class="btn btn-outline-primary btn-sm fw-semibold align-self-start" data-jump-tab="${n.id}">
-                  Open Module <i class="bi bi-arrow-right ms-1"></i>
+                  Open <i class="bi bi-arrow-right ms-1"></i>
                 </button>
               </div>
             </div>
           </div>
         `).join('')}
+      </div>
+    `;
+  }
+
+  function viewStudentDetails() {
+    const editable = canEditStaff();
+    const q = (state.studentSearch || '').trim().toLowerCase();
+    const filtered = state.students.filter((s) => {
+      if (!q) return true;
+      const hay = [s.roll_no, s.full_name, s.father_name, s.mother_name, s.guardian_name, s.father_phone, s.mother_phone, s.parent_phone, s.city, s.email].join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Student Details</h4>
+          <div class="small text-muted">Complete admission, parents, guardian, address, and commute directory</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <div class="input-group input-group-sm" style="width: 230px;">
+            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+            <input type="search" id="student-search-input" class="form-control" placeholder="Search roll, name, parent…" value="${esc(state.studentSearch)}" />
+          </div>
+          ${editable ? `
+            <button type="button" id="btn-open-add-student" class="btn btn-primary btn-sm fw-semibold">
+              <i class="bi bi-person-plus me-1"></i>Add Student
+            </button>` : ''}
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Roll</th>
+                <th>Student</th>
+                <th>Parents / Guardian</th>
+                <th>DOB &amp; Address</th>
+                <th>Commute</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0 ? `
+                <tr><td colspan="6" class="text-center py-5 text-muted">No matching students found in Class ${esc(state.activeGrade)}.</td></tr>
+              ` : filtered.map((s) => {
+                const parentLine = [s.father_name && `F: ${s.father_name}`, s.mother_name && `M: ${s.mother_name}`, !s.father_name && !s.mother_name && s.guardian_name && `G: ${s.guardian_name}`].filter(Boolean).join(' • ') || '—';
+                const phoneLine = s.father_phone || s.mother_phone || s.guardian_phone || s.parent_phone || '';
+                const addrLine = [s.city, s.pincode].filter(Boolean).join(' - ') || s.address_line1 || '—';
+                return `
+                  <tr>
+                    <td class="fw-bold font-monospace">${esc(s.roll_no)}</td>
+                    <td>
+                      <div class="d-flex align-items-center gap-2">
+                        ${s.photo_data ? `<img src="${esc(s.photo_data)}" alt="" class="sl-avatar" />` : `<div class="sl-brand-mark" style="width:36px;height:36px;font-size:0.8rem;">${esc((s.full_name || 'S').slice(0, 2).toUpperCase())}</div>`}
+                        <div>
+                          <div class="fw-semibold">${esc(s.full_name)}</div>
+                          <div class="small text-muted">${esc(s.email || `Class ${s.grade}`)}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="small">
+                      <div class="fw-semibold text-dark">${esc(parentLine)}</div>
+                      <div class="text-muted font-monospace">${esc(phoneLine || 'No phone')}</div>
+                    </td>
+                    <td class="small">
+                      <div class="font-monospace">${s.dob ? `DOB: ${esc(s.dob)}` : 'DOB: —'}</div>
+                      <div class="text-muted text-truncate" style="max-width: 180px;">${esc(addrLine)}</div>
+                    </td>
+                    <td class="small">
+                      ${s.commute_mode ? `<span class="badge text-bg-light border text-dark">${esc(s.commute_mode)}</span>` : '<span class="text-muted">—</span>'}
+                    </td>
+                    <td class="text-end">
+                      <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-primary btn-edit-student" data-stu-id="${s.id}">
+                          <i class="bi ${editable ? 'bi-pencil-square' : 'bi-eye'} me-1"></i>${editable ? 'Edit' : 'View'}
+                        </button>
+                        ${editable ? `
+                          <button type="button" class="btn btn-outline-danger btn-del-stu" data-stu-id="${s.id}" data-stu-name="${esc(s.full_name)}" title="Delete">
+                            <i class="bi bi-trash"></i>
+                          </button>` : ''}
+                      </div>
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
       </div>
     `;
   }
@@ -447,7 +742,7 @@
             <button type="button" id="btn-mark-all-present" class="btn btn-success btn-sm fw-semibold">
               <i class="bi bi-check2-all me-1"></i>Mark All Present
             </button>
-            <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addStudentModal">
+            <button type="button" id="btn-att-add-student" class="btn btn-primary btn-sm fw-semibold">
               <i class="bi bi-person-plus me-1"></i>Add Student
             </button>
           </div>` : ''}
@@ -481,7 +776,7 @@
                         ${['PRESENT', 'HALF-DAY', 'ABSENT'].map((opt) => {
                           const active = st === opt;
                           const color = opt === 'PRESENT' ? 'success' : opt === 'HALF-DAY' ? 'warning' : 'danger';
-                          return `<button type="button" class="btn ${active ? `btn-${color}` : `btn-outline-secondary`} btn-att-toggle"
+                          return `<button type="button" class="btn ${active ? `btn-${color}` : 'btn-outline-secondary'} btn-att-toggle"
                                     data-stu-id="${s.id}" data-status="${opt}" ${editable ? '' : 'disabled'}>${opt}</button>`;
                         }).join('')}
                       </div>
@@ -492,6 +787,221 @@
                           <i class="bi bi-trash"></i>
                         </button>
                       </td>` : ''}
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewReports() {
+    const editable = canEditStaff();
+    const rd = state.reportsData || { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true };
+    const tests = rd.tests || [];
+    const subjects = rd.subjects || [];
+    const reports = rd.reports || [];
+    const showRaw = rd.show_raw_marks !== false;
+    const activeTest = rd.active_test;
+    const exportQs = new URLSearchParams({ grade: state.activeGrade });
+    if (state.school?.id) exportQs.set('school_id', String(state.school.id));
+    if (activeTest?.id) exportQs.set('test_id', String(activeTest.id));
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Reports &amp; Marks</h4>
+          <div class="small text-muted">
+            ${showRaw ? 'Enter obtained & max marks per subject — grades compute live' : 'Grade-Only Privacy Mode enabled (raw marks hidden for stress-free viewing)'}
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <select id="report-test-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 170px;">
+            ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}${t.test_date ? ` (${esc(t.test_date)})` : ''}</option>`).join('') : '<option value="">No Tests Yet</option>'}
+          </select>
+          ${editable ? `
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addTestModal">
+              <i class="bi bi-plus-lg me-1"></i>Test
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addSubjectModal">
+              <i class="bi bi-book me-1"></i>Subject
+            </button>
+            <a href="${API_BASE}/export/udise?${exportQs.toString()}" class="btn btn-light border btn-sm fw-semibold">
+              <i class="bi bi-download me-1"></i>CSV
+            </a>` : ''}
+        </div>
+      </div>
+
+      ${subjects.length ? `
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <span class="small fw-bold text-muted">Subjects:</span>
+          ${subjects.map((sub) => `
+            <span class="badge rounded-pill text-bg-light border text-dark px-3 py-2 d-inline-flex align-items-center gap-2">
+              <span>${esc(sub.name)} <span class="text-muted">(${sub.default_total_marks})</span></span>
+              ${editable ? `<button type="button" class="btn-close btn-del-subject" style="font-size: 0.6rem;" data-sub-id="${sub.id}" data-sub-name="${esc(sub.name)}" aria-label="Delete subject"></button>` : ''}
+            </span>`).join('')}
+        </div>` : ''}
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Roll</th>
+                <th>Student</th>
+                <th>Subject Grades ${showRaw ? '&amp; Marks' : ''}</th>
+                ${showRaw ? '<th>Total / %</th>' : ''}
+                <th>Overall</th>
+                ${editable ? '<th class="text-end">Action</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${reports.length === 0 ? `
+                <tr><td colspan="${editable ? (showRaw ? 6 : 5) : (showRaw ? 5 : 4)}" class="text-center py-5 text-muted">No students in Class ${esc(state.activeGrade)}.</td></tr>
+              ` : reports.map((r) => `
+                <tr>
+                  <td class="fw-bold font-monospace">${esc(r.roll_no)}</td>
+                  <td>
+                    <div class="fw-semibold">${esc(r.full_name)}</div>
+                    ${r.remark ? `<div class="small text-muted text-truncate" style="max-width: 200px;">${esc(r.remark)}</div>` : ''}
+                  </td>
+                  <td>
+                    <div class="d-flex flex-wrap gap-1">
+                      ${(r.subjects || []).map((sub) => `
+                        <span class="badge text-bg-light border text-dark">
+                          ${esc(sub.subject_name.slice(0, 6))}:
+                          ${showRaw && sub.entered ? `<span class="font-monospace">${sub.obtained_marks}/${sub.total_marks}</span> ` : ''}
+                          <strong class="${sub.grade === 'F' ? 'text-danger' : 'text-primary'}">${esc(sub.grade)}</strong>
+                        </span>`).join('')}
+                    </div>
+                  </td>
+                  ${showRaw ? `
+                    <td class="small font-monospace">
+                      ${r.entered_subjects > 0 ? `<div class="fw-bold">${r.overall_obtained}/${r.overall_total}</div><div class="text-muted">${r.overall_percentage}%</div>` : '<span class="text-muted">Pending</span>'}
+                    </td>` : ''}
+                  <td><span class="badge ${gradeBadgeClass(r.overall_grade)} px-2 py-1">${esc(r.overall_grade)}</span></td>
+                  ${editable ? `
+                    <td class="text-end">
+                      <button type="button" class="btn btn-primary btn-sm fw-semibold btn-open-marks" data-stu-id="${r.student_id}" ${activeTest ? '' : 'disabled'}>
+                        <i class="bi bi-pencil me-1"></i>Marks
+                      </button>
+                    </td>` : ''}
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewFees() {
+    const mgmt = canManageFees();
+    const sc = state.school || {};
+    const totals = state.students.reduce((acc, s) => {
+      const f = normalizeStudentFee(s);
+      acc.billed += f.totalFee;
+      acc.collected += f.paidAmount;
+      acc.balance += f.balanceDue;
+      if (f.status === 'PAID' || f.status === 'RTE_WAIVER') acc.paidCnt += 1;
+      else if (f.status === 'PARTIAL') acc.partialCnt += 1;
+      else acc.pendingCnt += 1;
+      return acc;
+    }, { billed: 0, collected: 0, balance: 0, paidCnt: 0, partialCnt: 0, pendingCnt: 0 });
+
+    const feeBadge = (st) => ({
+      PAID: 'text-bg-success',
+      RTE_WAIVER: 'text-bg-info',
+      PARTIAL: 'text-bg-warning',
+      PENDING: 'text-bg-danger',
+    }[st] || 'text-bg-secondary');
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Fees &amp; Offline UPI QR</h4>
+          <div class="small text-muted">0% MDR direct-to-school UPI payments with partial balance tracking</div>
+        </div>
+        ${mgmt ? `
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="btn-open-school-upi" class="btn btn-outline-success btn-sm fw-semibold">
+              <i class="bi bi-qr-code me-1"></i>School UPI: <span class="font-monospace">${esc(sc.upi_id || 'Set UPI ID')}</span>
+            </button>
+            <button type="button" id="btn-open-fee-structure" class="btn btn-success btn-sm fw-semibold">
+              <i class="bi bi-list-check me-1"></i>Fee Structure (${state.allFeeStructure.length})
+            </button>
+          </div>` : `
+          <span class="badge text-bg-light border text-dark px-3 py-2 font-monospace">
+            UPI: ${esc(sc.upi_id || 'Not configured')}
+          </span>`}
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Total Billed</div>
+            <div class="fs-4 fw-bold text-dark">${formatINR(totals.billed)}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Collected</div>
+            <div class="fs-4 fw-bold text-success">${formatINR(totals.collected)}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Pending Balance</div>
+            <div class="fs-4 fw-bold text-danger">${formatINR(totals.balance)}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Status Split</div>
+            <div class="small fw-bold mt-1">
+              <span class="text-success">${totals.paidCnt} Paid</span> •
+              <span class="text-warning">${totals.partialCnt} Partial</span> •
+              <span class="text-danger">${totals.pendingCnt} Due</span>
+            </div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Roll</th>
+                <th>Student</th>
+                <th class="text-end">Total Fee</th>
+                <th class="text-end">Paid</th>
+                <th class="text-end">Balance</th>
+                <th>Status</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.students.length === 0 ? `
+                <tr><td colspan="7" class="text-center py-5 text-muted">No students in Class ${esc(state.activeGrade)}.</td></tr>
+              ` : state.students.map((s) => {
+                const f = normalizeStudentFee(s);
+                return `
+                  <tr>
+                    <td class="fw-bold font-monospace">${esc(s.roll_no)}</td>
+                    <td>
+                      <div class="fw-semibold">${esc(s.full_name)}</div>
+                      <div class="small text-muted">${f.items.length} fee head(s)</div>
+                    </td>
+                    <td class="text-end fw-semibold">${formatINR(f.totalFee)}</td>
+                    <td class="text-end text-success fw-semibold">${formatINR(f.paidAmount)}</td>
+                    <td class="text-end ${f.balanceDue > 0 ? 'text-danger fw-bold' : 'text-muted'}">${formatINR(f.balanceDue)}</td>
+                    <td><span class="badge ${feeBadge(f.status)}">${esc(f.status.replace('_', ' '))}</span></td>
+                    <td class="text-end">
+                      <button type="button" class="btn btn-sm ${mgmt ? 'btn-success' : 'btn-outline-success'} fw-semibold btn-open-stu-fee" data-stu-id="${s.id}">
+                        <i class="bi bi-qr-code-scan me-1"></i>${mgmt ? 'Collect / QR' : 'View QR Slip'}
+                      </button>
+                    </td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -590,10 +1100,8 @@
   function viewLeaves() {
     const canApprove = state.roleView === 'management' || state.roleView === 'teacher';
     const badgeColor = (st) => ({
-      APPROVED: 'text-bg-success',
-      REJECTED: 'text-bg-danger',
-      RECOMMENDED: 'text-bg-info',
-      CANCELLED: 'text-bg-secondary',
+      APPROVED: 'text-bg-success', REJECTED: 'text-bg-danger',
+      RECOMMENDED: 'text-bg-info', CANCELLED: 'text-bg-secondary',
     }[st] || 'text-bg-warning');
 
     return `
@@ -704,37 +1212,313 @@
     `;
   }
 
-  // ---------- Event Binding ----------
+  // ---------- Modal Openers & Live Updaters ----------
+  function openStudentDetailsModal(stu = null) {
+    const editable = canEditStaff();
+    const isEdit = Boolean(stu);
+    document.getElementById('sd-student-id').value = isEdit ? String(stu.id) : '';
+    document.getElementById('stu-modal-title').innerHTML = `<i class="bi bi-person-vcard text-primary me-2"></i>${isEdit ? (editable ? 'Edit Student Profile' : 'Student Profile') : 'Add New Student'}`;
+    document.getElementById('stu-modal-subtitle').textContent = isEdit ? `Roll #${stu.roll_no} • Class ${stu.grade}` : `Adding to Class ${state.activeGrade}`;
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+    setVal('sd-roll', isEdit ? stu.roll_no : String(state.students.length + 1).padStart(2, '0'));
+    setVal('sd-name', isEdit ? stu.full_name : '');
+    setVal('sd-grade', isEdit ? stu.grade : state.activeGrade);
+    setVal('sd-admission-date', isEdit ? stu.admission_date : todayIso());
+    setVal('sd-dob', isEdit ? stu.dob : '');
+    setVal('sd-email', isEdit ? stu.email : '');
+    setVal('sd-parent-email', isEdit ? stu.parent_email : '');
+    setVal('sd-father-name', isEdit ? stu.father_name : '');
+    setVal('sd-father-phone', isEdit ? stu.father_phone : '');
+    setVal('sd-father-occ', isEdit ? stu.father_occupation : '');
+    setVal('sd-mother-name', isEdit ? stu.mother_name : '');
+    setVal('sd-mother-phone', isEdit ? stu.mother_phone : '');
+    setVal('sd-mother-occ', isEdit ? stu.mother_occupation : '');
+    setVal('sd-guardian-name', isEdit ? stu.guardian_name : '');
+    setVal('sd-guardian-rel', isEdit ? stu.guardian_relation : '');
+    setVal('sd-guardian-phone', isEdit ? stu.guardian_phone : '');
+    setVal('sd-addr1', isEdit ? stu.address_line1 : '');
+    setVal('sd-addr2', isEdit ? stu.address_line2 : '');
+    setVal('sd-city', isEdit ? stu.city : '');
+    setVal('sd-state', isEdit ? stu.state : '');
+    setVal('sd-pincode', isEdit ? stu.pincode : '');
+    setVal('sd-commute-mode', isEdit ? stu.commute_mode : '');
+    setVal('sd-commute-details', isEdit ? stu.commute_details : '');
+
+    // Toggle read-only inputs for student view
+    const form = document.getElementById('form-student-details');
+    form.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select').forEach((inp) => {
+      inp.disabled = !editable;
+    });
+    document.getElementById('btn-save-student-details').classList.toggle('d-none', !editable);
+
+    const photoSec = document.getElementById('sd-photo-section');
+    const photoWrap = document.getElementById('sd-photo-preview-wrap');
+    if (isEdit && editable) {
+      photoSec.classList.remove('d-none');
+      document.getElementById('sd-photo-file').value = '';
+      photoWrap.innerHTML = stu.has_photo
+        ? '<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Passport photo on file (visible in Student View)</span>'
+        : '<span class="text-muted">No passport photo uploaded yet</span>';
+    } else {
+      photoSec.classList.add('d-none');
+    }
+
+    showModal('studentDetailsModal');
+  }
+
+  function updateMarksLiveSummary() {
+    const rows = document.querySelectorAll('#marks-subjects-tbody tr');
+    let sumObt = 0; let sumTot = 0; let entered = 0;
+    rows.forEach((tr) => {
+      const obtStr = tr.querySelector('.inp-mark-obt')?.value?.trim();
+      const totVal = Number(tr.querySelector('.inp-mark-tot')?.value || 100);
+      const grdEl = tr.querySelector('.mark-row-grade');
+      if (obtStr !== '' && !Number.isNaN(Number(obtStr)) && totVal > 0) {
+        const obtVal = Number(obtStr);
+        const pct = (obtVal / totVal) * 100;
+        const g = computeGrade(pct);
+        sumObt += obtVal;
+        sumTot += totVal;
+        entered += 1;
+        if (grdEl) {
+          grdEl.className = `badge mark-row-grade ${gradeBadgeClass(g)}`;
+          grdEl.textContent = g;
+        }
+      } else if (grdEl) {
+        grdEl.className = 'badge mark-row-grade text-bg-secondary';
+        grdEl.textContent = 'N/A';
+      }
+    });
+    const ovPct = sumTot > 0 ? Math.round((sumObt / sumTot) * 1000) / 10 : null;
+    const ovG = computeGrade(ovPct);
+    document.getElementById('marks-live-total').textContent = entered > 0 ? `${sumObt} / ${sumTot} (${ovPct}%)` : 'No marks entered yet';
+    const liveBadge = document.getElementById('marks-live-grade');
+    liveBadge.className = `badge fs-5 px-3 py-2 ${gradeBadgeClass(ovG)}`;
+    liveBadge.textContent = ovG;
+  }
+
+  function openEditMarksModal(studentId) {
+    const rd = state.reportsData || {};
+    const activeTest = rd.active_test;
+    const rep = (rd.reports || []).find((r) => Number(r.student_id) === Number(studentId));
+    if (!activeTest || !rep) return;
+
+    document.getElementById('marks-student-id').value = String(rep.student_id);
+    document.getElementById('marks-test-id').value = String(activeTest.id);
+    document.getElementById('marks-modal-title').innerHTML = `<i class="bi bi-pencil-square text-primary me-2"></i>${esc(rep.full_name)} (Roll #${esc(rep.roll_no)})`;
+    document.getElementById('marks-modal-subtitle').textContent = `${activeTest.name} • Class ${rep.grade}`;
+    document.getElementById('marks-remark').value = rep.remark || '';
+
+    const tbody = document.getElementById('marks-subjects-tbody');
+    tbody.innerHTML = (rep.subjects || []).map((sub) => `
+      <tr data-subject-id="${sub.subject_id}">
+        <td class="fw-semibold">${esc(sub.subject_name)}</td>
+        <td>
+          <input type="number" class="form-control form-control-sm inp-mark-obt" min="0" max="${sub.total_marks || 100}" step="0.5"
+                 value="${sub.entered && sub.obtained_marks !== null && sub.obtained_marks !== undefined ? sub.obtained_marks : ''}" placeholder="Blank = N/A" />
+        </td>
+        <td>
+          <input type="number" class="form-control form-control-sm inp-mark-tot" min="1" max="1000" step="1" value="${sub.total_marks || 100}" />
+        </td>
+        <td class="text-end"><span class="badge mark-row-grade ${gradeBadgeClass(sub.grade)}">${esc(sub.grade)}</span></td>
+      </tr>`).join('');
+
+    tbody.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', updateMarksLiveSummary));
+    updateMarksLiveSummary();
+    showModal('editMarksModal');
+  }
+
+  function renderFeeStructureModalBody() {
+    const tbody = document.getElementById('fee-structure-tbody');
+    if (!tbody) return;
+    if (!state.allFeeStructure.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">No fee heads configured yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = state.allFeeStructure.map((h) => `
+      <tr>
+        <td>
+          <div class="fw-semibold">${esc(h.name)}</div>
+          ${h.mandatory ? '<span class="badge text-bg-primary-subtle text-primary-emphasis">Mandatory</span>' : '<span class="badge text-bg-light border text-secondary">Optional</span>'}
+        </td>
+        <td><span class="badge text-bg-light border text-dark">${h.grade === 'ALL' ? 'All Classes' : `Class ${esc(h.grade)}`}</span></td>
+        <td class="small">${esc(h.frequency)}</td>
+        <td class="text-end fw-bold">${formatINR(h.amount)}</td>
+        <td class="text-end">
+          <button type="button" class="btn btn-outline-danger btn-sm btn-del-fee-head" data-id="${h.id}"><i class="bi bi-trash"></i></button>
+        </td>
+      </tr>`).join('');
+
+    tbody.querySelectorAll('.btn-del-fee-head').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/fee-structure/${b.dataset.id}`, { method: 'DELETE' });
+          showToast('Fee head removed', 'warning');
+          await loadAllData();
+          renderFeeStructureModalBody();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+  }
+
+  function refreshStudentFeeModalUI() {
+    const draft = state.feeDraft;
+    if (!draft) return;
+    const sc = state.school || {};
+    const stu = draft.student;
+    const isWaiver = document.getElementById('sf-rte-waiver').checked;
+    const selectedIds = Array.from(document.querySelectorAll('.sf-head-chk:checked')).map((c) => Number(c.value));
+    const selectedHeads = state.feeStructure.filter((h) => selectedIds.includes(Number(h.id)));
+    const totalFee = isWaiver ? 0 : selectedHeads.reduce((sum, h) => sum + Number(h.amount || 0), 0);
+    const addPay = isWaiver ? 0 : Math.max(0, Number(document.getElementById('sf-new-payment').value || 0));
+    const totalPaid = isWaiver ? 0 : Math.round((draft.basePaid + addPay) * 100) / 100;
+    const balanceDue = isWaiver ? 0 : Math.max(0, Math.round((totalFee - totalPaid) * 100) / 100);
+
+    document.getElementById('sf-total-display').textContent = formatINR(totalFee);
+    document.getElementById('sf-paid-display').textContent = formatINR(totalPaid);
+    document.getElementById('sf-balance-display').textContent = formatINR(balanceDue);
+    document.getElementById('sf-qr-school-name').textContent = sc.upi_payee_name || sc.short_name || 'School Account';
+    document.getElementById('sf-qr-upi-id').textContent = sc.upi_id || 'Configure School UPI ID first';
+    document.getElementById('sf-qr-amount-label').textContent = `₹${balanceDue.toFixed(2)}`;
+
+    const qrBox = document.getElementById('sf-qr-box');
+    const deepLink = document.getElementById('sf-upi-deep-link');
+
+    if (sc.upi_id && balanceDue > 0) {
+      const note = `Fee ${stu.full_name} Roll ${stu.roll_no} Cls ${stu.grade}`.slice(0, 60);
+      const upiUrl = `upi://pay?pa=${encodeURIComponent(sc.upi_id)}&pn=${encodeURIComponent(sc.upi_payee_name || sc.short_name || 'School')}&am=${balanceDue.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
+      state.lastUpiLink = upiUrl;
+      qrBox.innerHTML = `<img src="${qrToSvgDataUrl(upiUrl)}" alt="UPI Payment QR Code" />`;
+      deepLink.href = upiUrl;
+      deepLink.classList.remove('disabled');
+    } else {
+      state.lastUpiLink = '';
+      qrBox.innerHTML = `<span class="small fw-semibold ${balanceDue === 0 ? 'text-success' : 'text-muted'}">${balanceDue === 0 ? '✓ Fully Settled (₹0 Due)' : 'Set School UPI ID to generate QR'}</span>`;
+      deepLink.href = '#';
+      deepLink.classList.add('disabled');
+    }
+  }
+
+  function openStudentFeeModal(studentId) {
+    const stu = state.students.find((s) => Number(s.id) === Number(studentId));
+    if (!stu) return;
+    const mgmt = canManageFees();
+    const f = normalizeStudentFee(stu);
+    state.feeDraft = { student: stu, basePaid: f.paidAmount, payments: [...f.payments] };
+
+    document.getElementById('sf-student-id').value = String(stu.id);
+    document.getElementById('sf-modal-title').innerHTML = `<i class="bi bi-qr-code-scan text-success me-2"></i>${esc(stu.full_name)} — Fee &amp; UPI QR`;
+    document.getElementById('sf-modal-subtitle').textContent = `Roll #${stu.roll_no} • Class ${stu.grade} • Current Status: ${f.status.replace('_', ' ')}`;
+
+    const rteChk = document.getElementById('sf-rte-waiver');
+    rteChk.checked = Boolean(f.rteWaiver);
+    rteChk.disabled = !mgmt;
+
+    const listEl = document.getElementById('sf-heads-list');
+    if (!state.feeStructure.length) {
+      listEl.innerHTML = '<div class="list-group-item small text-muted">No fee heads configured for this class.</div>';
+    } else {
+      listEl.innerHTML = state.feeStructure.map((h) => {
+        const checked = f.selectedItemIds.includes(h.id);
+        return `
+          <label class="list-group-item d-flex justify-content-between align-items-center py-2">
+            <span class="d-flex align-items-center gap-2">
+              <input class="form-check-input m-0 sf-head-chk" type="checkbox" value="${h.id}" ${checked ? 'checked' : ''} ${mgmt ? '' : 'disabled'} />
+              <span class="small fw-semibold">${esc(h.name)} <span class="text-muted">(${esc(h.frequency)})</span></span>
+            </span>
+            <span class="badge text-bg-light border text-dark fw-bold">${formatINR(h.amount)}</span>
+          </label>`;
+      }).join('');
+    }
+
+    document.getElementById('sf-new-payment').value = '0';
+    document.getElementById('sf-pay-ref').value = '';
+    document.getElementById('sf-payment-entry-box').classList.toggle('d-none', !mgmt);
+    document.getElementById('btn-save-student-fee').classList.toggle('d-none', !mgmt);
+
+    const histEl = document.getElementById('sf-payments-history');
+    if (f.payments.length) {
+      histEl.innerHTML = `<div class="fw-bold text-muted mb-1">Recent Payments</div>` +
+        f.payments.slice(-4).reverse().map((p) => `
+          <div class="d-flex justify-content-between border-bottom py-1">
+            <span>${esc(p.date || '')} • <strong>${esc(p.mode || 'UPI')}</strong> ${p.ref ? `<span class="font-monospace text-muted">(${esc(p.ref)})</span>` : ''}</span>
+            <span class="text-success fw-bold">${formatINR(p.amount)}</span>
+          </div>`).join('');
+    } else {
+      histEl.innerHTML = '<div class="text-muted">No payments recorded yet.</div>';
+    }
+
+    listEl.querySelectorAll('.sf-head-chk').forEach((c) => c.addEventListener('change', refreshStudentFeeModalUI));
+    refreshStudentFeeModalUI();
+    showModal('studentFeeModal');
+  }
+
+  function printCurrentFeeSlip() {
+    const draft = state.feeDraft;
+    if (!draft) return;
+    const stu = draft.student;
+    const sc = state.school || {};
+    const total = document.getElementById('sf-total-display').textContent;
+    const paid = document.getElementById('sf-paid-display').textContent;
+    const bal = document.getElementById('sf-balance-display').textContent;
+    const qrImg = state.lastUpiLink ? `<img src="${qrToSvgDataUrl(state.lastUpiLink)}" width="160" height="160" />` : '';
+    const w = window.open('', '_blank', 'width=520,height=680');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>Fee Slip - ${esc(stu.full_name)}</title>
+      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a} .card{border:1px solid #cbd5e1;border-radius:12px;padding:20px} .row{display:flex;justify-content:space-between;margin:8px 0}</style></head>
+      <body><div class="card">
+        <h3 style="margin:0">${esc(sc.name || 'ShikshaLite School')}</h3>
+        <div style="font-size:12px;color:#475569;margin-bottom:14px">UDISE: ${esc(sc.udise || '')} • Date: ${todayIso()}</div>
+        <div class="row"><span>Student:</span><strong>${esc(stu.full_name)} (Roll #${esc(stu.roll_no)})</strong></div>
+        <div class="row"><span>Class:</span><strong>${esc(stu.grade)}</strong></div><hr/>
+        <div class="row"><span>Total Fee:</span><strong>${esc(total)}</strong></div>
+        <div class="row"><span>Paid Amount:</span><strong>${esc(paid)}</strong></div>
+        <div class="row" style="font-size:18px"><span>Balance Due:</span><strong>${esc(bal)}</strong></div>
+        ${qrImg ? `<div style="text-align:center;margin-top:16px">${qrImg}<div style="font-size:12px;margin-top:6px">UPI: ${esc(sc.upi_id || '')} (0% MDR)</div></div>` : ''}
+      </div><script>window.onload=function(){window.print();};<\/script></body></html>`);
+    w.document.close();
+  }
+
+  // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.activeTab = b.dataset.jumpTab;
-        renderNav();
+      b.addEventListener('click', () => { state.activeTab = b.dataset.jumpTab; renderNav(); renderView(); });
+    });
+
+    const searchInp = document.getElementById('student-search-input');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => {
+        state.studentSearch = e.target.value;
         renderView();
+        const fresh = document.getElementById('student-search-input');
+        if (fresh) { fresh.focus(); fresh.setSelectionRange(fresh.value.length, fresh.value.length); }
+      });
+    }
+
+    document.getElementById('btn-open-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
+    document.getElementById('btn-att-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
+
+    document.querySelectorAll('.btn-edit-student').forEach((b) => {
+      b.addEventListener('click', () => {
+        const stu = state.students.find((s) => Number(s.id) === Number(b.dataset.stuId));
+        if (stu) openStudentDetailsModal(stu);
       });
     });
 
     document.querySelectorAll('.btn-att-toggle').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
-          await api(`/students/${b.dataset.stuId}/attendance`, {
-            method: 'PATCH',
-            body: JSON.stringify({ status: b.dataset.status }),
-          });
+          await api(`/students/${b.dataset.stuId}/attendance`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.status }) });
           showToast(`Marked ${b.dataset.status}`);
           await loadAllData();
-        } catch (err) {
-          showToast(err.message, 'danger');
-        }
+        } catch (err) { showToast(err.message, 'danger'); }
       });
     });
 
     document.getElementById('btn-mark-all-present')?.addEventListener('click', async () => {
       const pending = state.students.filter((s) => (s.status || '').toUpperCase() !== 'PRESENT');
-      await Promise.all(pending.map((s) => api(`/students/${s.id}/attendance`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: 'PRESENT' }),
-      })));
+      await Promise.all(pending.map((s) => api(`/students/${s.id}/attendance`, { method: 'PATCH', body: JSON.stringify({ status: 'PRESENT' }) })));
       showToast('All students marked PRESENT');
       await loadAllData();
     });
@@ -746,19 +1530,49 @@
           await api(`/students/${b.dataset.stuId}`, { method: 'DELETE' });
           showToast('Student deleted', 'warning');
           await loadAllData();
-        } catch (err) {
-          showToast(err.message, 'danger');
-        }
+        } catch (err) { showToast(err.message, 'danger'); }
       });
+    });
+
+    document.getElementById('report-test-select')?.addEventListener('change', (e) => {
+      state.activeTestId = Number(e.target.value) || null;
+      loadAllData();
+    });
+
+    document.querySelectorAll('.btn-open-marks').forEach((b) => {
+      b.addEventListener('click', () => openEditMarksModal(b.dataset.stuId));
+    });
+
+    document.querySelectorAll('.btn-del-subject').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Delete subject "${b.dataset.subName}" from Class ${state.activeGrade}?`)) return;
+        try {
+          await api(`/subjects/${b.dataset.subId}`, { method: 'DELETE' });
+          showToast('Subject deleted', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+
+    document.getElementById('btn-open-school-upi')?.addEventListener('click', () => {
+      document.getElementById('upi-id-input').value = state.school?.upi_id || '';
+      document.getElementById('upi-payee-input').value = state.school?.upi_payee_name || state.school?.short_name || '';
+      showModal('schoolUpiModal');
+    });
+
+    document.getElementById('btn-open-fee-structure')?.addEventListener('click', () => {
+      renderFeeStructureModalBody();
+      showModal('feeStructureModal');
+    });
+
+    document.querySelectorAll('.btn-open-stu-fee').forEach((b) => {
+      b.addEventListener('click', () => openStudentFeeModal(b.dataset.stuId));
     });
 
     document.querySelectorAll('.btn-toggle-diary').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
-          await api(`/diary/${b.dataset.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ done: b.dataset.done !== '1' }),
-          });
+          await api(`/diary/${b.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ done: b.dataset.done !== '1' }) });
           await loadAllData();
         } catch (err) { showToast(err.message, 'danger'); }
       });
@@ -777,10 +1591,7 @@
     document.querySelectorAll('.btn-pin-notice').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
-          await api(`/notices/${b.dataset.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ pinned: b.dataset.pinned !== '1' }),
-          });
+          await api(`/notices/${b.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ pinned: b.dataset.pinned !== '1' }) });
           await loadAllData();
         } catch (err) { showToast(err.message, 'danger'); }
       });
@@ -799,14 +1610,34 @@
     document.querySelectorAll('.btn-leave-act').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
-          await api(`/leaves/${b.dataset.id}/action`, {
-            method: 'PATCH',
-            body: JSON.stringify({ action: b.dataset.act, remarks: '' }),
-          });
+          await api(`/leaves/${b.dataset.id}/action`, { method: 'PATCH', body: JSON.stringify({ action: b.dataset.act, remarks: '' }) });
           showToast(`Leave ${b.dataset.act.toLowerCase()}d`);
           await loadAllData();
         } catch (err) { showToast(err.message, 'danger'); }
       });
+    });
+  }
+
+  // ---------- Image Compressor for Passport Photo Upload ----------
+  function compressImageToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read selected file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file.'));
+        img.onload = () => {
+          const maxDim = 360;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
     });
   }
 
@@ -825,6 +1656,7 @@
 
     document.getElementById('active-class-select')?.addEventListener('change', (e) => {
       state.activeGrade = e.target.value;
+      state.activeTestId = null;
       loadAllData();
     });
 
@@ -843,29 +1675,250 @@
       window.location.replace(loginUrlFor(role));
     });
 
-    document.getElementById('form-add-student')?.addEventListener('submit', async (e) => {
+    // Save Student Details (Add or Edit)
+    document.getElementById('form-student-details')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const stuId = document.getElementById('sd-student-id').value.trim();
+      const payload = {
+        school_id: state.school?.id,
+        roll_no: document.getElementById('sd-roll').value.trim(),
+        full_name: document.getElementById('sd-name').value.trim(),
+        grade: document.getElementById('sd-grade').value || state.activeGrade,
+        admission_date: document.getElementById('sd-admission-date').value.trim(),
+        dob: document.getElementById('sd-dob').value.trim(),
+        email: document.getElementById('sd-email').value.trim(),
+        parent_email: document.getElementById('sd-parent-email').value.trim(),
+        father_name: document.getElementById('sd-father-name').value.trim(),
+        father_phone: document.getElementById('sd-father-phone').value.trim(),
+        father_occupation: document.getElementById('sd-father-occ').value.trim(),
+        mother_name: document.getElementById('sd-mother-name').value.trim(),
+        mother_phone: document.getElementById('sd-mother-phone').value.trim(),
+        mother_occupation: document.getElementById('sd-mother-occ').value.trim(),
+        guardian_name: document.getElementById('sd-guardian-name').value.trim(),
+        guardian_relation: document.getElementById('sd-guardian-rel').value.trim(),
+        guardian_phone: document.getElementById('sd-guardian-phone').value.trim(),
+        address_line1: document.getElementById('sd-addr1').value.trim(),
+        address_line2: document.getElementById('sd-addr2').value.trim(),
+        city: document.getElementById('sd-city').value.trim(),
+        state: document.getElementById('sd-state').value.trim(),
+        pincode: document.getElementById('sd-pincode').value.trim(),
+        commute_mode: document.getElementById('sd-commute-mode').value.trim(),
+        commute_details: document.getElementById('sd-commute-details').value.trim(),
+      };
       try {
-        await api('/students', {
-          method: 'POST',
-          body: JSON.stringify({
-            school_id: state.school?.id,
-            grade: state.activeGrade,
-            roll_no: document.getElementById('stu-roll').value.trim(),
-            full_name: document.getElementById('stu-name').value.trim(),
-            father_name: document.getElementById('stu-father-name').value.trim(),
-            father_phone: document.getElementById('stu-father-phone').value.trim(),
-            dob: document.getElementById('stu-dob').value.trim(),
-            commute_mode: document.getElementById('stu-commute').value.trim(),
-          }),
-        });
-        e.target.reset();
-        hideModal('addStudentModal');
-        showToast('Student added!');
+        if (stuId) {
+          delete payload.school_id;
+          await api(`/students/${stuId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          showToast('Student profile updated!');
+        } else {
+          await api('/students', { method: 'POST', body: JSON.stringify(payload) });
+          showToast('Student added!');
+        }
+        hideModal('studentDetailsModal');
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }
     });
 
+    // Student Passport Photo Upload / Remove
+    document.getElementById('btn-upload-stu-photo')?.addEventListener('click', async () => {
+      const stuId = document.getElementById('sd-student-id').value.trim();
+      const file = document.getElementById('sd-photo-file').files?.[0];
+      if (!stuId || !file) { showToast('Choose a JPEG, PNG, or WebP photo first.', 'warning'); return; }
+      try {
+        const dataUrl = await compressImageToDataUrl(file);
+        await api(`/students/${stuId}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: dataUrl }) });
+        document.getElementById('sd-photo-preview-wrap').innerHTML = '<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Passport photo uploaded</span>';
+        showToast('Passport photo saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-remove-stu-photo')?.addEventListener('click', async () => {
+      const stuId = document.getElementById('sd-student-id').value.trim();
+      if (!stuId) return;
+      try {
+        await api(`/students/${stuId}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
+        document.getElementById('sd-photo-preview-wrap').innerHTML = '<span class="text-muted">Photo removed</span>';
+        showToast('Passport photo removed', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Add Test
+    document.getElementById('form-add-test')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const created = await api('/tests', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            name: document.getElementById('test-name').value.trim(),
+            test_date: document.getElementById('test-date').value,
+          }),
+        });
+        if (created?.id) state.activeTestId = created.id;
+        e.target.reset();
+        hideModal('addTestModal');
+        showToast('Exam / Test created!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Add Subject
+    document.getElementById('form-add-subject')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/subjects', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            name: document.getElementById('subject-name').value.trim(),
+            default_total_marks: Number(document.getElementById('subject-max-marks').value || 100),
+          }),
+        });
+        e.target.reset();
+        document.getElementById('subject-max-marks').value = '100';
+        hideModal('addSubjectModal');
+        showToast('Subject added!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save Student Marks & Remarks
+    document.getElementById('form-edit-marks')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const stuId = document.getElementById('marks-student-id').value;
+      const testId = Number(document.getElementById('marks-test-id').value);
+      const marks = Array.from(document.querySelectorAll('#marks-subjects-tbody tr')).map((tr) => {
+        const rawObt = tr.querySelector('.inp-mark-obt').value.trim();
+        return {
+          subject_id: Number(tr.dataset.subjectId),
+          obtained_marks: rawObt === '' ? null : Number(rawObt),
+          total_marks: Number(tr.querySelector('.inp-mark-tot').value || 100),
+        };
+      });
+      try {
+        await api(`/students/${stuId}/report`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            test_id: testId,
+            marks,
+            remark: document.getElementById('marks-remark').value.trim(),
+          }),
+        });
+        hideModal('editMarksModal');
+        showToast('Marks & remarks saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-clear-marks')?.addEventListener('click', async () => {
+      const stuId = document.getElementById('marks-student-id').value;
+      const testId = document.getElementById('marks-test-id').value;
+      if (!stuId || !testId || !window.confirm('Clear all marks and remarks for this student in this test?')) return;
+      try {
+        await api(`/students/${stuId}/report?test_id=${encodeURIComponent(testId)}`, { method: 'DELETE' });
+        hideModal('editMarksModal');
+        showToast('Marks cleared', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save School UPI ID
+    document.getElementById('form-school-upi')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!state.school?.id) return;
+      try {
+        const updated = await api(`/schools/${state.school.id}/upi`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            upi_id: document.getElementById('upi-id-input').value.trim(),
+            upi_payee_name: document.getElementById('upi-payee-input').value.trim(),
+          }),
+        });
+        state.school = updated;
+        hideModal('schoolUpiModal');
+        showToast('School UPI settings updated!');
+        renderView();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Add Fee Head
+    document.getElementById('form-add-fee-head')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('/fee-structure', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: document.getElementById('fh-grade').value || 'ALL',
+            name: document.getElementById('fh-name').value.trim(),
+            amount: Number(document.getElementById('fh-amount').value || 0),
+            frequency: document.getElementById('fh-freq').value,
+            mandatory: document.getElementById('fh-mandatory').checked,
+          }),
+        });
+        e.target.reset();
+        document.getElementById('fh-amount').value = '500';
+        document.getElementById('fh-mandatory').checked = true;
+        showToast('Fee head added!');
+        await loadAllData();
+        renderFeeStructureModalBody();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Student Fee Modal live triggers & save
+    document.getElementById('sf-rte-waiver')?.addEventListener('change', refreshStudentFeeModalUI);
+    document.getElementById('sf-new-payment')?.addEventListener('input', refreshStudentFeeModalUI);
+    document.getElementById('btn-print-fee-slip')?.addEventListener('click', printCurrentFeeSlip);
+    document.getElementById('btn-copy-upi-link')?.addEventListener('click', () => {
+      if (!state.lastUpiLink) { showToast('No active UPI link to copy.', 'warning'); return; }
+      navigator.clipboard?.writeText(state.lastUpiLink).then(
+        () => showToast('UPI payment link copied!'),
+        () => showToast('Could not copy link automatically.', 'warning')
+      );
+    });
+
+    document.getElementById('form-student-fee')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const draft = state.feeDraft;
+      if (!draft) return;
+      const isWaiver = document.getElementById('sf-rte-waiver').checked;
+      const selectedIds = Array.from(document.querySelectorAll('.sf-head-chk:checked')).map((c) => Number(c.value));
+      const items = state.feeStructure
+        .filter((h) => selectedIds.includes(Number(h.id)))
+        .map((h) => ({ id: h.id, name: h.name, amount: Number(h.amount || 0), frequency: h.frequency }));
+      const totalFee = isWaiver ? 0 : items.reduce((sum, x) => sum + x.amount, 0);
+      const addPay = isWaiver ? 0 : Math.max(0, Number(document.getElementById('sf-new-payment').value || 0));
+      const payments = [...draft.payments];
+      if (addPay > 0) {
+        payments.push({
+          date: todayIso(),
+          amount: addPay,
+          mode: document.getElementById('sf-pay-mode').value,
+          ref: document.getElementById('sf-pay-ref').value.trim(),
+        });
+      }
+      const paidAmount = isWaiver ? 0 : Math.round((draft.basePaid + addPay) * 100) / 100;
+      const balanceDue = isWaiver ? 0 : Math.max(0, Math.round((totalFee - paidAmount) * 100) / 100);
+      const status = isWaiver ? 'RTE_WAIVER' : (paidAmount > 0 && balanceDue > 0 ? 'PARTIAL' : (paidAmount > 0 && balanceDue === 0 ? 'PAID' : 'PENDING'));
+
+      try {
+        await api(`/students/${draft.student.id}/fee`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            fee: { rteWaiver: isWaiver, items, selectedItemIds: selectedIds, totalFee, paidAmount, balanceDue, status, payments },
+          }),
+        });
+        hideModal('studentFeeModal');
+        showToast(addPay > 0 ? `Recorded ${formatINR(addPay)} payment!` : 'Fee record saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Diary, Notice, Leave submits
     document.getElementById('form-add-diary')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
