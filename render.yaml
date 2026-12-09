@@ -5,18 +5,18 @@ services:
     region: singapore
     plan: free
     healthCheckPath: /health
-    buildCommand: |
-      pip install -r backend/requirements.txt
-      if [ -f frontend/package.json ]; then
-        cd frontend && npm install && npm run build
-      fi
+    buildCommand: pip install -r backend/requirements.txt
     startCommand: uvicorn main:app --app-dir backend --host 0.0.0.0 --port $PORT
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
       - key: COMPANY_NAME
         value: Rabsen
       - key: PRODUCT_NAME
         value: ShikshaLite
       - key: NEON_PROJECT_NAME
         value: shikshalite
+      - key: USE_BOOTSTRAP_DASHBOARD
+        value: "true"
       - key: DATABASE_URL
         sync: false

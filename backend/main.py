@@ -2977,6 +2977,10 @@ NO_CACHE_HEADERS = {
     "Expires": "0",
 }
 
+static_dir = os.path.join(BACKEND_DIR, "static")
+os.makedirs(static_dir, exist_ok=True)
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
 dist_assets = os.path.join(PROJECT_ROOT, "frontend", "dist", "assets")
 if os.path.isdir(dist_assets):
     app.mount("/assets", StaticFiles(directory=dist_assets), name="assets")
@@ -2995,6 +2999,7 @@ def _resolve_marketing_website_path() -> Optional[str]:
     website_dir = os.path.join(PROJECT_ROOT, "website")
     candidates = [
         os.path.join(website_dir, "index.html"),
+        os.path.join(website_dir, "index-v6.html"),
         os.path.join(website_dir, "index-v5.html"),
         os.path.join(website_dir, "index-v4.html"),
         os.path.join(website_dir, "index-v3.html"),
@@ -3067,6 +3072,17 @@ def _resolve_prototype_path() -> Optional[str]:
     return None
 
 
+def _resolve_bootstrap_dashboard_path() -> Optional[str]:
+    candidates = [
+        os.path.join(PROJECT_ROOT, "dashboard", "index.html"),
+        os.path.join(BACKEND_DIR, "templates", "dashboard.html"),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 def _html_file_response(path: str) -> FileResponse:
     headers = dict(NO_CACHE_HEADERS)
     headers["X-Served-File"] = os.path.relpath(path, PROJECT_ROOT)
@@ -3107,15 +3123,30 @@ def serve_admin_website():
     )
 
 
+@app.get("/dashboard")
+@app.get("/dashboard/")
+def serve_bootstrap_dashboard():
+    bs_path = _resolve_bootstrap_dashboard_path()
+    if bs_path:
+        return _html_file_response(bs_path)
+    raise HTTPException(
+        status_code=404,
+        detail=f"Bootstrap dashboard not found. Expected dashboard/index.html inside {PROJECT_ROOT}",
+    )
+
+
 @app.get("/app")
 @app.get("/app/")
 def serve_built_react_app():
+    bs_path = _resolve_bootstrap_dashboard_path()
+    if bs_path:
+        return _html_file_response(bs_path)
     dist_index = os.path.join(PROJECT_ROOT, "frontend", "dist", "index.html")
     if os.path.isfile(dist_index):
         return _html_file_response(dist_index)
     raise HTTPException(
         status_code=404,
-        detail="Built React App not found. Run 'npm run build' inside frontend/ or run Vite dev server on port 5173.",
+        detail="Dashboard not found. Place dashboard/index.html in project root or build frontend/dist.",
     )
 
 
@@ -3171,6 +3202,8 @@ def check_frontend_routes():
         "resolved_root": _resolve_marketing_website_path(),
         "resolved_admin": _resolve_admin_portal_path(),
         "resolved_prototype": _resolve_prototype_path(),
+        "resolved_bootstrap_dashboard": _resolve_bootstrap_dashboard_path(),
+        "static_dir": os.path.join(BACKEND_DIR, "static"),
         "resolved_logins": {
             "admin": _resolve_login_page_path("admin"),
             "management": _resolve_login_page_path("management"),
@@ -10401,23 +10434,34 @@ def serve_org_dashboard(org_slug: str):
     finally:
         cur.close()
         conn.close()
+    use_bs = (os.environ.get("USE_BOOTSTRAP_DASHBOARD") or "").strip().lower() in ("1", "true", "yes")
+    if use_bs:
+        bs_path = _resolve_bootstrap_dashboard_path()
+        if bs_path:
+            return _html_file_response(bs_path)
     proto_path = _resolve_prototype_path()
     if proto_path:
         return _html_file_response(proto_path)
+    bs_fallback = _resolve_bootstrap_dashboard_path()
+    if bs_fallback:
+        return _html_file_response(bs_fallback)
     raise HTTPException(status_code=404, detail="Dashboard HTML not found.")
 
 
 @app.get("/{org_slug}/app")
 @app.get("/{org_slug}/app/")
 def serve_org_react_app(org_slug: str):
-    """Serve the built React App at /{org_slug}/app when built into frontend/dist."""
+    """Serve the zero-build Bootstrap 5.3 School Dashboard at /{org_slug}/app (falls back to React dist if present)."""
     clean_slug = re.sub(r"[^a-z0-9-]+", "", (org_slug or "").strip().lower())
     if not clean_slug or clean_slug in RESERVED_SLUGS:
         raise HTTPException(status_code=404, detail="Organization app not found.")
+    bs_path = _resolve_bootstrap_dashboard_path()
+    if bs_path:
+        return _html_file_response(bs_path)
     dist_index = os.path.join(PROJECT_ROOT, "frontend", "dist", "index.html")
     if os.path.isfile(dist_index):
         return _html_file_response(dist_index)
-    raise HTTPException(status_code=404, detail="Built React App not found. Run Vite dev server on port 5173 or 'npm run build'.")
+    raise HTTPException(status_code=404, detail="Dashboard not found. Add dashboard/index.html or build frontend/dist.")
 
 
 @app.get("/{org_slug}/login")
