@@ -51,6 +51,9 @@
     udiseData: { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] },
     activityData: { logs: [], summary: {}, modules: [] },
     activityFilters: { actor_role: '', action_type: '', module: 'ALL', search: '', start_date: '', end_date: '' },
+    analyticsMonth: new Date().toISOString().slice(0, 7),
+    dropoffAlerts: { grade: '5-A', alert_count: 0, alerts: [] },
+    attReportData: { start_date: '', end_date: '', total_students: 0, records: [] },
   };
 
   let sseSource = null;
@@ -61,6 +64,7 @@
     { id: 'students', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
     { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
     { id: 'reports', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
+    { id: 'analytics', label: 'Graphical Analysis', icon: 'bi-pie-chart-fill', color: 'text-primary' },
     { id: 'fees', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
     { id: 'certs', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
     { id: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
@@ -262,6 +266,12 @@
     return (state.session?.role === 'admin' || state.session?.role === 'management') && state.roleView === 'management';
   }
 
+  function canManageClasses() {
+    if (canManageFees()) return true;
+    if (state.roleView === 'teacher' && state.rolePermissions?.teacher?.features?.manage_classes) return true;
+    return false;
+  }
+
   function showToast(message, variant = 'success') {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
@@ -450,6 +460,8 @@
     }
     const clsWrap = document.getElementById('class-selector-wrap');
     if (clsWrap) clsWrap.classList.toggle('d-none', state.roleView === 'student');
+    const clsMgrBtn = document.getElementById('btn-open-class-manager');
+    if (clsMgrBtn) clsMgrBtn.classList.toggle('d-none', !canManageClasses());
   }
 
   function isNavItemVisible(item) {
@@ -459,7 +471,7 @@
     if (item.staffOnly && !isStaff) return false;
     if (!isMgmt && state.rolePermissions && (state.roleView === 'teacher' || state.roleView === 'student')) {
       const secMap = state.rolePermissions[state.roleView]?.sections || {};
-      const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule' };
+      const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', analytics: 'analytics', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule' };
       const pKey = permKeyMap[item.id];
       if (pKey && secMap[pKey] === 'none') return false;
       if (item.id === 'udise' && state.roleView === 'teacher') {
@@ -574,11 +586,15 @@
     if (af.start_date) actParams.set('start_date', af.start_date);
     if (af.end_date) actParams.set('end_date', af.end_date);
 
+    const attRepParams = new URLSearchParams({ grade: state.activeGrade, month: state.analyticsMonth || todayIso().slice(0, 7) });
+    if (sid != null) attRepParams.set('school_id', String(sid));
+
     const [
       students, reportsRes, feeHeads, allFeeHeads,
       certs, ptmSlots, calRes, waRes,
       dpdpAudit, teachers, reviewsRes, submittedRevs,
       permsRes, udiseRes, activityRes,
+      dropoffRes, attRepRes,
       diary, notices, leavesRes, schedRes,
     ] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
@@ -596,6 +612,8 @@
       sid != null ? api(`/schools/${sid}/permissions`).catch(() => null) : Promise.resolve(null),
       canEditStaff() ? api(`/export/udise/validate?${udiseParams.toString()}`).catch(() => ({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] })) : Promise.resolve({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] }),
       isMgmt ? api(`/activity-logs?${actParams.toString()}`).catch(() => ({ logs: [], summary: {}, modules: [] })) : Promise.resolve({ logs: [], summary: {}, modules: [] }),
+      api(`/attendance/dropoff-alerts?${base.toString()}`).catch(() => ({ grade: state.activeGrade, alert_count: 0, alerts: [] })),
+      canEditStaff() ? api(`/attendance/reports?${attRepParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -621,11 +639,14 @@
     }
     state.udiseData = udiseRes || { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] };
     state.activityData = activityRes || { logs: [], summary: {}, modules: [] };
+    state.dropoffAlerts = dropoffRes || { grade: state.activeGrade, alert_count: 0, alerts: [] };
+    state.attReportData = attRepRes || { start_date: '', end_date: '', total_students: 0, records: [] };
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
+    hydrateHeader();
     renderNav();
 
     // Keep PARAKH active student synced
@@ -675,6 +696,7 @@
     if (state.activeTab === 'students') root.innerHTML = viewStudentDetails();
     else if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
     else if (state.activeTab === 'reports') root.innerHTML = viewReports();
+    else if (state.activeTab === 'analytics') root.innerHTML = viewAnalytics();
     else if (state.activeTab === 'fees') root.innerHTML = viewFees();
     else if (state.activeTab === 'certs') root.innerHTML = viewCertificates();
     else if (state.activeTab === 'ptm') root.innerHTML = viewPtm();
@@ -1036,6 +1058,324 @@
           </table>
         </div>
       </div>
+    `;
+  }
+
+
+  function buildDonutSvg(segments, totalVal) {
+    const r = 64;
+    const cx = 85;
+    const cy = 85;
+    const circ = 2 * Math.PI * r;
+    if (!totalVal) {
+      return `<svg viewBox="0 0 170 170" width="170" height="170"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="20"/></svg>`;
+    }
+    let offset = 0;
+    const circles = segments.filter((s) => s.value > 0).map((s) => {
+      const len = (s.value / totalVal) * circ;
+      const out = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="20" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
+      offset += len;
+      return out;
+    }).join('');
+    return `<svg viewBox="0 0 170 170" width="170" height="170"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="20"/>${circles}</svg>`;
+  }
+
+  function viewAnalytics() {
+    const isStaff = canEditStaff();
+    const students = state.students || [];
+    const totalStu = students.length;
+    const presentCnt = students.filter((s) => String(s.status || 'PRESENT').toUpperCase() === 'PRESENT').length;
+    const halfCnt = students.filter((s) => String(s.status || '').toUpperCase() === 'HALF-DAY').length;
+    const absentCnt = students.filter((s) => String(s.status || '').toUpperCase() === 'ABSENT').length;
+    const attPct = totalStu ? Math.round(((presentCnt + 0.5 * halfCnt) / totalStu) * 1000) / 10 : 0;
+
+    const rd = state.reportsData || { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true };
+    const tests = rd.tests || [];
+    const activeTest = rd.active_test;
+    const reports = rd.reports || [];
+    const showRaw = rd.show_raw_marks !== false;
+
+    // Grade Distribution (A+ to F + Pending)
+    const gradeOrder = [
+      { g: 'A+', color: '#10b981' },
+      { g: 'A', color: '#22c55e' },
+      { g: 'B+', color: '#3b82f6' },
+      { g: 'B', color: '#6366f1' },
+      { g: 'C+', color: '#f59e0b' },
+      { g: 'C', color: '#f97316' },
+      { g: 'F', color: '#ef4444' },
+    ];
+    const gradeCounts = {};
+    gradeOrder.forEach((x) => { gradeCounts[x.g] = 0; });
+    let gradedStudents = 0;
+    let passedStudents = 0;
+    let pctSum = 0;
+    let pctCount = 0;
+
+    reports.forEach((r) => {
+      const og = r.overall_grade || 'N/A';
+      if (og in gradeCounts) {
+        gradeCounts[og] += 1;
+        gradedStudents += 1;
+        if (og !== 'F') passedStudents += 1;
+      }
+      if (showRaw && r.overall_percentage !== null && r.overall_percentage !== undefined) {
+        pctSum += Number(r.overall_percentage);
+        pctCount += 1;
+      }
+    });
+    const maxGradeCount = Math.max(1, ...Object.values(gradeCounts));
+    const classAvgPct = pctCount ? Math.round((pctSum / pctCount) * 10) / 10 : null;
+    const passRate = gradedStudents ? Math.round((passedStudents / gradedStudents) * 1000) / 10 : 0;
+
+    // Subject-wise averages (or grade-only pass rate if raw marks hidden)
+    const subjectStats = (rd.subjects || []).map((sub) => {
+      let sum = 0; let cnt = 0; let pass = 0;
+      reports.forEach((r) => {
+        const entry = (r.subjects || []).find((x) => Number(x.subject_id) === Number(sub.id));
+        if (entry && entry.entered) {
+          cnt += 1;
+          if (entry.grade && entry.grade !== 'F') pass += 1;
+          if (showRaw && entry.percentage !== null && entry.percentage !== undefined) {
+            sum += Number(entry.percentage);
+          }
+        }
+      });
+      const avg = (showRaw && cnt) ? Math.round((sum / cnt) * 10) / 10 : null;
+      const pRate = cnt ? Math.round((pass / cnt) * 1000) / 10 : 0;
+      return { name: sub.name, count: cnt, avg, passRate: pRate, avgGrade: avg !== null ? computeGrade(avg) : (cnt ? `${pRate}% Pass` : 'N/A') };
+    });
+
+    const donutSvg = buildDonutSvg([
+      { value: presentCnt, color: '#10b981' },
+      { value: halfCnt, color: '#f59e0b' },
+      { value: absentCnt, color: '#ef4444' },
+    ], totalStu);
+
+    const dropAlerts = state.dropoffAlerts?.alerts || [];
+    const attRecs = state.attReportData?.records || [];
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Graphical Analysis — Class ${esc(state.activeGrade)}</h4>
+          <div class="small text-muted">Offline SVG attendance &amp; exam grade analytics${showRaw ? '' : ' (Grade-Only Privacy active)'}</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 no-print">
+          <select id="analytics-test-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 170px;">
+            ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('') : '<option value="">No Tests</option>'}
+          </select>
+          ${canManageClasses() ? `
+            <button type="button" id="btn-analytics-class-mgr" class="btn btn-outline-secondary btn-sm fw-semibold">
+              <i class="bi bi-collection me-1"></i>Classes (${state.classes.length})
+            </button>` : ''}
+          <button type="button" id="btn-print-analytics" class="btn btn-outline-primary btn-sm fw-semibold">
+            <i class="bi bi-printer me-1"></i>Print Charts
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Today’s Attendance</div>
+            <div class="fs-4 fw-bold text-success">${attPct}%</div>
+            <div class="small text-muted">${presentCnt} Present • ${halfCnt} Half • ${absentCnt} Absent</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Exam Pass Rate</div>
+            <div class="fs-4 fw-bold text-primary">${passRate}%</div>
+            <div class="small text-muted">${passedStudents}/${gradedStudents} graded passed</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">${showRaw ? 'Class Average' : 'Top Standing'}</div>
+            <div class="fs-4 fw-bold text-info">${showRaw ? (classAvgPct !== null ? `${classAvgPct}%` : '—') : `${(gradeCounts['A+'] || 0) + (gradeCounts['A'] || 0)} A+/A`}</div>
+            <div class="small text-muted">${showRaw && classAvgPct !== null ? `Average Grade: ${computeGrade(classAvgPct)}` : esc(activeTest?.name || 'Active Exam')}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Support Check-Ins</div>
+            <div class="fs-4 fw-bold ${dropAlerts.length ? 'text-warning' : 'text-success'}">${dropAlerts.length}</div>
+            <div class="small text-muted">Attendance drop-off alerts</div>
+          </div></div>
+        </div>
+      </div>
+
+      <!-- Charts Row 1: Attendance Donut + Grade Distribution Bars -->
+      <div class="row g-4 mb-4">
+        <div class="col-lg-5">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white py-3 fw-bold small text-uppercase text-muted">
+              <i class="bi bi-pie-chart-fill text-success me-1"></i>Today’s Attendance Distribution
+            </div>
+            <div class="card-body d-flex flex-column justify-content-center align-items-center">
+              <div class="sl-donut-wrap mb-3">
+                ${donutSvg}
+                <div class="sl-donut-center">
+                  <div class="fs-3 fw-bold text-dark lh-1">${attPct}%</div>
+                  <div class="small text-muted mt-1">${totalStu} Students</div>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap justify-content-center gap-3 small fw-semibold">
+                <span><span class="sl-dot me-1" style="background:#10b981;"></span>Present (${presentCnt})</span>
+                <span><span class="sl-dot me-1" style="background:#f59e0b;"></span>Half-Day (${halfCnt})</span>
+                <span><span class="sl-dot me-1" style="background:#ef4444;"></span>Absent (${absentCnt})</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-7">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+              <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-bar-chart-fill text-primary me-1"></i>Grade Distribution (${esc(activeTest?.name || 'Exam')})</span>
+              <span class="badge text-bg-light border text-secondary">${gradedStudents}/${totalStu} Graded</span>
+            </div>
+            <div class="card-body d-flex flex-column justify-content-end">
+              <div class="d-flex align-items-end justify-content-between gap-2 pt-2">
+                ${gradeOrder.map((item) => {
+                  const cnt = gradeCounts[item.g] || 0;
+                  const hPct = gradedStudents ? Math.round((cnt / maxGradeCount) * 100) : 0;
+                  return `
+                    <div class="sl-bar-col">
+                      <div class="small fw-bold text-dark mb-1">${cnt}</div>
+                      <div class="sl-bar-track">
+                        <div class="sl-bar-fill" style="height: ${hPct}%; background: ${item.color};"></div>
+                      </div>
+                      <div class="small fw-bold mt-2">${item.g}</div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Row 2: Subject Performance + Supportive Drop-Off Check-Ins -->
+      <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white py-3 fw-bold small text-uppercase text-muted">
+              <i class="bi bi-graph-up-arrow text-info me-1"></i>Subject-Wise ${showRaw ? 'Average Percentage' : 'Pass Standing'}
+            </div>
+            <div class="card-body">
+              ${subjectStats.length === 0 ? `
+                <div class="text-center py-4 text-muted small">No subjects configured for Class ${esc(state.activeGrade)}.</div>
+              ` : `<div class="d-flex flex-column gap-3">
+                ${subjectStats.map((s) => {
+                  const val = showRaw ? (s.avg ?? 0) : s.passRate;
+                  const barCls = val >= 80 ? 'bg-success' : val >= 60 ? 'bg-primary' : val >= 40 ? 'bg-warning' : 'bg-danger';
+                  return `
+                    <div>
+                      <div class="d-flex justify-content-between small mb-1">
+                        <span class="fw-semibold text-dark">${esc(s.name)} <span class="text-muted">(${s.count} entered)</span></span>
+                        <span class="fw-bold">
+                          ${showRaw ? (s.avg !== null ? `${s.avg}% (${s.avgGrade})` : 'Pending') : `${s.passRate}% Pass`}
+                        </span>
+                      </div>
+                      <div class="progress" style="height: 10px;">
+                        <div class="progress-bar ${barCls}" style="width: ${s.count ? val : 0}%;"></div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>`}
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-5">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+              <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-heart-pulse text-warning me-1"></i>Supportive Attendance Alerts</span>
+              <span class="badge ${dropAlerts.length ? 'text-bg-warning' : 'text-bg-success'}">${dropAlerts.length} Flagged</span>
+            </div>
+            <div class="card-body">
+              ${dropAlerts.length === 0 ? `
+                <div class="text-center py-4 text-muted small">
+                  <i class="bi bi-check-circle-fill text-success fs-3 d-block mb-1"></i>
+                  All students in Class ${esc(state.activeGrade)} have steady attendance (no 3+ consecutive absences or &lt;75% flags).
+                </div>
+              ` : `<div class="d-flex flex-column gap-2" style="max-height: 290px; overflow-y: auto;">
+                ${dropAlerts.map((al) => {
+                  const rec = al.alert_contacts?.recipients?.[0] || null;
+                  const msg = `Namaste! Checking in warmly from ${state.school?.short_name || 'School'} regarding ${al.full_name} (Class ${al.grade}). We noticed ${al.reasons.join(', ')} and hope everything is well at home.`;
+                  const waHref = (isStaff && al.whatsapp_consent && rec?.wa_phone)
+                    ? `https://wa.me/${rec.wa_phone}?text=${encodeURIComponent(msg)}`
+                    : '';
+                  return `
+                    <div class="p-2 rounded-3 border bg-warning-subtle">
+                      <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                          <div class="fw-bold small text-dark">#${esc(al.roll_no)} ${esc(al.full_name)}</div>
+                          <div class="small text-muted">${esc(al.reasons.join(' • '))}</div>
+                        </div>
+                        ${waHref ? `<a href="${waHref}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm py-0 px-2"><i class="bi bi-whatsapp"></i></a>` : ''}
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>`}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${isStaff ? `
+        <!-- Monthly Student Attendance Report Table -->
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-calendar-check text-primary me-1"></i>Monthly Student Attendance Register</span>
+              <span class="small text-muted ms-2">${esc(state.attReportData?.start_date || '')} to ${esc(state.attReportData?.end_date || '')}</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 no-print">
+              <input type="month" id="analytics-att-month" class="form-control form-control-sm" style="width: 165px;" value="${esc(state.analyticsMonth || todayIso().slice(0, 7))}" />
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Roll</th>
+                  <th>Student</th>
+                  <th class="text-center">Present</th>
+                  <th class="text-center">Half-Day</th>
+                  <th class="text-center">Absent</th>
+                  <th style="width: 180px;">Monthly Rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${attRecs.length === 0 ? `
+                  <tr><td colspan="6" class="text-center py-4 text-muted">No attendance records logged for this month yet.</td></tr>
+                ` : attRecs.map((r) => {
+                  const pct = Number(r.attendance_pct || 0);
+                  const barCls = pct >= 85 ? 'bg-success' : pct >= 75 ? 'bg-primary' : 'bg-danger';
+                  return `
+                    <tr>
+                      <td class="font-monospace fw-bold">${esc(r.roll_no)}</td>
+                      <td class="fw-semibold">${esc(r.full_name)}</td>
+                      <td class="text-center text-success fw-bold">${r.present_days}</td>
+                      <td class="text-center text-warning fw-bold">${r.half_days}</td>
+                      <td class="text-center text-danger fw-bold">${r.absent_days}</td>
+                      <td>
+                        <div class="d-flex align-items-center gap-2">
+                          <div class="progress flex-grow-1" style="height: 8px;">
+                            <div class="progress-bar ${barCls}" style="width: ${pct}%;"></div>
+                          </div>
+                          <span class="fw-bold font-monospace" style="width: 46px;">${pct}%</span>
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
     `;
   }
 
@@ -3270,6 +3610,70 @@
     }
   }
 
+
+  function renderClassManagerModalBody() {
+    const tbody = document.getElementById('cm-classes-tbody');
+    const cntEl = document.getElementById('cm-total-count');
+    if (cntEl) cntEl.textContent = `${state.classes.length} Class${state.classes.length === 1 ? '' : 'es'}`;
+    if (!tbody) return;
+    if (!state.classes.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">No classes configured yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = state.classes.map((c) => {
+      const isCur = c.label === state.activeGrade;
+      return `
+        <tr class="${isCur ? 'table-primary' : ''}">
+          <td class="fw-bold">
+            Class ${esc(c.label)}
+            ${isCur ? '<span class="badge text-bg-primary ms-1">Active</span>' : ''}
+          </td>
+          <td>Grade ${esc(c.grade_num ?? '')}</td>
+          <td><span class="badge text-bg-light border text-dark">${esc(c.section ?? '')}</span></td>
+          <td class="text-end">
+            <div class="btn-group btn-group-sm">
+              <button type="button" class="btn btn-outline-primary btn-cm-select" data-label="${esc(c.label)}" ${isCur ? 'disabled' : ''}>Open</button>
+              <button type="button" class="btn btn-outline-danger btn-cm-delete" data-class-id="${c.id}" data-label="${esc(c.label)}" ${state.classes.length <= 1 ? 'disabled' : ''}>
+                <i class="bi bi-trash"></i>
+              </button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.btn-cm-select').forEach((b) => {
+      b.addEventListener('click', async () => {
+        state.activeGrade = b.dataset.label;
+        state.activeTestId = null;
+        const sel = document.getElementById('active-class-select');
+        if (sel) sel.value = state.activeGrade;
+        hideModal('classManagerModal');
+        await loadAllData();
+      });
+    });
+
+    tbody.querySelectorAll('.btn-cm-delete').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Delete Class ${b.dataset.label}? (Only empty classes can be deleted.)`)) return;
+        try {
+          await api(`/classes/${b.dataset.classId}`, { method: 'DELETE' });
+          showToast(`Deleted Class ${b.dataset.label}`, 'warning');
+          await loadClasses();
+          await loadAllData();
+          renderClassManagerModalBody();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        }
+      });
+    });
+  }
+
+  function openClassManagerModal() {
+    document.getElementById('cm-section').value = '';
+    renderClassManagerModalBody();
+    showModal('classManagerModal');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -3360,6 +3764,19 @@
     });
 
 
+
+
+    // Graphical Analysis bindings
+    document.getElementById('analytics-test-select')?.addEventListener('change', (e) => {
+      state.activeTestId = Number(e.target.value) || null;
+      loadAllData();
+    });
+    document.getElementById('analytics-att-month')?.addEventListener('change', (e) => {
+      state.analyticsMonth = e.target.value || todayIso().slice(0, 7);
+      loadAllData();
+    });
+    document.getElementById('btn-print-analytics')?.addEventListener('click', () => window.print());
+    document.getElementById('btn-analytics-class-mgr')?.addEventListener('click', openClassManagerModal);
 
     // Role Permissions Manager bindings
     document.querySelectorAll('.btn-perm-roletab').forEach((b) => {
@@ -4066,6 +4483,39 @@
     });
 
 
+
+
+    // Open & Submit Class & Section Manager Modal
+    document.getElementById('btn-open-class-manager')?.addEventListener('click', openClassManagerModal);
+    document.getElementById('form-add-class')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const gradeNum = Number(document.getElementById('cm-grade-num').value || 5);
+      const section = document.getElementById('cm-section').value.trim();
+      if (!section) { showToast('Enter a section name.', 'warning'); return; }
+      try {
+        const created = await api('/classes', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade_num: gradeNum,
+            section,
+          }),
+        });
+        document.getElementById('cm-section').value = '';
+        await loadClasses();
+        if (created?.label) {
+          state.activeGrade = created.label;
+          state.activeTestId = null;
+          const sel = document.getElementById('active-class-select');
+          if (sel) sel.value = created.label;
+        }
+        showToast(`Created Class ${created?.label || `${gradeNum}-${section}`}!`);
+        await loadAllData();
+        renderClassManagerModalBody();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      }
+    });
 
     // Confirm Reset Role Permissions to Defaults
     document.getElementById('btn-confirm-reset-perms')?.addEventListener('click', async () => {

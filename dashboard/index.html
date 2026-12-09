@@ -44,10 +44,13 @@
       </div>
 
       <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
-        <!-- Active Class Selector -->
+        <!-- Active Class Selector + Class & Section Manager Trigger -->
         <div id="class-selector-wrap" class="input-group input-group-sm" style="width: auto;">
           <span class="input-group-text bg-light fw-semibold">Class</span>
           <select id="active-class-select" class="form-select fw-bold" aria-label="Active Class"></select>
+          <button type="button" id="btn-open-class-manager" class="btn btn-outline-secondary d-none" title="Manage Classes & Sections" aria-label="Manage Classes and Sections">
+            <i class="bi bi-sliders2"></i>
+          </button>
         </div>
 
         <!-- Role View Switcher (Admin/Management only) -->
@@ -1361,6 +1364,75 @@
         <div class="modal-body small" id="activity-detail-body"></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- 27. Class & Section Manager Modal -->
+  <div class="modal fade" id="classManagerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-collection text-primary me-2"></i>Class &amp; Section Manager</h5>
+            <div class="small text-muted">Create custom sections (Classes 1–10) — automatically seeds starter tests &amp; subjects</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <form id="form-add-class" class="row g-2 p-3 rounded-3 bg-light border mb-3 align-items-end">
+            <div class="col-5 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Class (1–10) *</label>
+              <select id="cm-grade-num" class="form-select form-select-sm" required>
+                <option value="1">Class 1</option>
+                <option value="2">Class 2</option>
+                <option value="3">Class 3</option>
+                <option value="4">Class 4</option>
+                <option value="5" selected>Class 5</option>
+                <option value="6">Class 6</option>
+                <option value="7">Class 7</option>
+                <option value="8">Class 8</option>
+                <option value="9">Class 9</option>
+                <option value="10">Class 10</option>
+              </select>
+            </div>
+            <div class="col-7 col-md-5">
+              <label class="form-label small fw-semibold mb-1">Section Name *</label>
+              <input type="text" class="form-control form-control-sm" id="cm-section" required maxlength="30" placeholder="e.g. B, Lotus, Science" />
+            </div>
+            <div class="col-12 col-md-3">
+              <button type="submit" class="btn btn-primary btn-sm fw-semibold w-100">
+                <i class="bi bi-plus-lg me-1"></i>Add Section
+              </button>
+            </div>
+          </form>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="small text-uppercase fw-bold text-muted">Configured Classes &amp; Sections</span>
+            <span class="badge text-bg-light border text-dark" id="cm-total-count">0 Classes</span>
+          </div>
+
+          <div class="table-responsive border rounded-3" style="max-height: 360px;">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+              <thead class="table-light sticky-top">
+                <tr>
+                  <th>Class Label</th>
+                  <th>Grade</th>
+                  <th>Section</th>
+                  <th class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="cm-classes-tbody"></tbody>
+            </table>
+          </div>
+          <div class="form-text mt-2">
+            <i class="bi bi-info-circle me-1"></i>Sections with enrolled students cannot be deleted until students are moved or removed.
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Done</button>
         </div>
       </div>
     </div>
