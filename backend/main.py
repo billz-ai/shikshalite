@@ -3390,12 +3390,15 @@ def serve_built_react_app():
 @app.get("/prototype")
 @app.get("/prototype/")
 def serve_prototype():
+    bs_path = _resolve_bootstrap_dashboard_path()
+    if bs_path:
+        return _html_file_response(bs_path)
     proto_path = _resolve_prototype_path()
     if proto_path:
         return _html_file_response(proto_path)
     raise HTTPException(
         status_code=404,
-        detail=f"Prototype HTML not found inside {os.path.join(PROJECT_ROOT, 'prototype')}",
+        detail=f"Dashboard / Prototype HTML not found inside {PROJECT_ROOT}",
     )
 
 

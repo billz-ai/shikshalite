@@ -66,6 +66,13 @@
           <button type="button" class="btn btn-outline-primary role-switch-btn fw-semibold" data-role="student"><i class="bi bi-mortarboard me-1"></i>Student</button>
         </div>
 
+        <!-- Language Switcher (EN / हिन्दी / ಕನ್ನಡ) -->
+        <div id="lang-switcher-group" class="btn-group btn-group-sm" role="group" aria-label="Language">
+          <button type="button" data-lang="en" data-active-class="btn-dark text-white" data-inactive-class="btn-outline-secondary" class="btn btn-sm fw-bold sl-lang-btn">EN</button>
+          <button type="button" data-lang="hi" data-active-class="btn-dark text-white" data-inactive-class="btn-outline-secondary" class="btn btn-sm fw-bold sl-lang-btn">हिन्दी</button>
+          <button type="button" data-lang="kn" data-active-class="btn-dark text-white" data-inactive-class="btn-outline-secondary" class="btn btn-sm fw-bold sl-lang-btn">ಕನ್ನಡ</button>
+        </div>
+
         <!-- Real-Time SSE Status Pill -->
         <span id="rt-badge" class="badge rounded-pill text-bg-light border text-secondary px-2 py-2 d-inline-flex align-items-center gap-1">
           <span class="sl-dot bg-warning"></span>
@@ -1983,6 +1990,7 @@
   <!-- Local-first Bootstrap 5.3.9 JS Bundle (falls back to jsDelivr CDN if vendor file not downloaded yet) -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
+  <script src="/static/i18n.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

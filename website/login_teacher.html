@@ -95,9 +95,9 @@
 
       <div class="d-flex align-items-center gap-2">
         <div class="btn-group btn-group-sm bg-white p-1 rounded-3 border shadow-sm" role="group" aria-label="Language">
-          <button type="button" data-lang="en" class="btn btn-sm fw-bold t-lang-btn">EN</button>
-          <button type="button" data-lang="hi" class="btn btn-sm fw-bold t-lang-btn">हिन्दी</button>
-          <button type="button" data-lang="kn" class="btn btn-sm fw-bold t-lang-btn">ಕನ್ನಡ</button>
+          <button type="button" data-lang="en" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">EN</button>
+          <button type="button" data-lang="hi" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">हिन्दी</button>
+          <button type="button" data-lang="kn" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">ಕನ್ನಡ</button>
         </div>
       </div>
     </div>
@@ -166,21 +166,7 @@
           <span data-t="cta">Open Classroom Dashboard →</span>
         </button>
 
-        <div class="pt-3 mt-1 border-top">
-          <div class="text-center text-uppercase fw-bold text-muted mb-2" style="font-size: 0.68rem;">Other Role Portals</div>
-          <div class="row g-2">
-            <div class="col-6">
-              <a href="/login/management" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
-                <i class="bi bi-building me-1"></i>Management
-              </a>
-            </div>
-            <div class="col-6">
-              <a href="/login/student" class="btn btn-outline-success btn-sm w-100 fw-semibold">
-                <i class="bi bi-mortarboard me-1"></i>Student
-              </a>
-            </div>
-          </div>
-        </div>
+
       </form>
     </div>
   </main>
@@ -258,6 +244,7 @@
   <!-- Local-first Bootstrap 5.3.9 JS Bundle (auto-falls back to jsDelivr CDN) -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
+  <script src="/static/i18n.js"></script>
   <script>
     (function () {
       'use strict';
@@ -396,54 +383,7 @@
 
       const DEFAULT_LAUNCH_TARGET = 'prototype';
 
-      const COPY = {
-        en: {
-          brandSub: 'Teacher Classroom Portal',
-          badge: 'Fast 2-Tap Teacher Sign In',
-          heading: 'Welcome Back, Teacher!',
-          sub: 'Sign in with your school-domain Username & Password — your school is detected automatically.',
-          identLbl: 'Teacher Username (Mapped to School Domain)',
-          pinLbl: 'Password / Classroom PIN',
-          cta: 'Open Classroom Dashboard →',
-        },
-        hi: {
-          brandSub: 'शिक्षक कक्षा पोर्टल',
-          badge: 'तेज़ २-टैप शिक्षक लॉगिन',
-          heading: 'स्वागत है, शिक्षक जी!',
-          sub: 'अपने शिक्षक कोड (T-01) या फ़ोन नंबर और ४-अंकीय पिन से प्रवेश करें।',
-          identLbl: 'शिक्षक कोड (जैसे T-01) या मोबाइल नंबर',
-          pinLbl: '४-अंकीय कक्षा पिन',
-          cta: 'कक्षा डैशबोर्ड खोलें →',
-        },
-        kn: {
-          brandSub: 'ಶಿಕ್ಷಕರ ತರಗತಿ ಪೋರ್ಟಲ್',
-          badge: 'ವೇಗದ ೨-ಟ್ಯಾಪ್ ಶಿಕ್ಷಕರ ಲಾಗಿನ್',
-          heading: 'ಸ್ವಾಗತ, ಶಿಕ್ಷಕರೇ!',
-          sub: 'ನಿಮ್ಮ ಶಿಕ್ಷಕರ ಕೋಡ್ (T-01) ಅಥವಾ ಫೋನ್ ಸಂಖ್ಯೆ ಮತ್ತು ೪-ಅಂಕಿಯ ಪಿನ್ ನಮೂದಿಸಿ.',
-          identLbl: 'ಶಿಕ್ಷಕರ ಕೋಡ್ (ಉದಾ: T-01) ಅಥವಾ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ',
-          pinLbl: '೪-ಅಂಕಿಯ ತರಗತಿ ಪಿನ್',
-          cta: 'ತರಗತಿ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ತೆರೆಯಿರಿ →',
-        },
-      };
-
-      function setLang(l) {
-        const d = COPY[l] || COPY.en;
-        document.querySelectorAll('[data-t]').forEach((el) => {
-          const k = el.getAttribute('data-t');
-          if (d[k]) el.textContent = d[k];
-        });
-        document.querySelectorAll('.t-lang-btn').forEach((b) => {
-          const on = b.getAttribute('data-lang') === l;
-          b.classList.toggle('btn-info', on);
-          b.classList.toggle('text-white', on);
-          b.classList.toggle('btn-light', !on);
-        });
-      }
-
-      document.querySelectorAll('.t-lang-btn').forEach((b) => {
-        b.addEventListener('click', () => setLang(b.getAttribute('data-lang')));
-      });
-      setLang('en');
+      // Full-page EN/HI/KN translation & localized digits managed by /static/i18n.js
 
       document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
         const inp = document.getElementById('teacher-pin');

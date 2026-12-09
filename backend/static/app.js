@@ -294,6 +294,7 @@
   function showToast(message, variant = 'success') {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
+    message = window.SL_I18N ? window.SL_I18N.t(String(message || '')) : message;
     const bgMap = { success: 'text-bg-success', danger: 'text-bg-danger', warning: 'text-bg-warning', info: 'text-bg-primary' };
     const el = document.createElement('div');
     el.className = `toast align-items-center border-0 ${bgMap[variant] || 'text-bg-dark'}`;
@@ -533,6 +534,7 @@
     if (clsWrap) clsWrap.classList.toggle('d-none', state.roleView === 'student');
     const clsMgrBtn = document.getElementById('btn-open-class-manager');
     if (clsMgrBtn) clsMgrBtn.classList.toggle('d-none', !canManageClasses());
+    window.SL_I18N?.apply(document.body);
   }
 
   function isNavItemVisible(item) {
@@ -586,6 +588,7 @@
         renderView();
       });
     });
+    window.SL_I18N?.apply(document.body);
   }
 
   // ---------- Data Loading ----------
@@ -819,6 +822,7 @@
     void root.offsetWidth;
     root.classList.add('sl-view-enter');
     bindViewEvents();
+    window.SL_I18N?.apply(document.body);
   }
 
   function renderModuleLauncherGrid() {
