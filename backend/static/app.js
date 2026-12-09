@@ -14,6 +14,7 @@
     activeTab: 'overview',
     studentSearch: '',
     moduleSearch: '',
+    moduleCategory: 'ALL',
     students: [],
     reportsData: { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true },
     activeTestId: null,
@@ -75,27 +76,27 @@
   let sseRefreshTimer = null;
 
   const NAV_ITEMS = [
-    { id: 'overview', group: 'Command Center', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
-    { id: 'management_details', group: 'People & Directory', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', mgmtOnly: true },
-    { id: 'teacher_details', group: 'People & Directory', label: 'Teacher Details', icon: 'bi-person-badge-fill', color: 'text-info', staffOnly: true },
-    { id: 'students', group: 'People & Directory', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
-    { id: 'attendance', group: 'Academics & Daily', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
-    { id: 'reports', group: 'Academics & Daily', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
-    { id: 'hpc', group: 'Academics & Daily', label: '4-Voice PARAKH HPC', icon: 'bi-stars', color: 'text-primary' },
-    { id: 'diary', group: 'Academics & Daily', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
-    { id: 'schedule', group: 'Academics & Daily', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-secondary' },
-    { id: 'analytics', group: 'Operations & Finance', label: 'Graphical Analysis', icon: 'bi-pie-chart-fill', color: 'text-primary' },
-    { id: 'fees', group: 'Operations & Finance', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
-    { id: 'certs', group: 'Operations & Finance', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
-    { id: 'ptm', group: 'Operations & Finance', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
-    { id: 'calendar', group: 'Engagement & Staff', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
-    { id: 'notices', group: 'Engagement & Staff', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
-    { id: 'teachers', group: 'Engagement & Staff', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
-    { id: 'leaves', group: 'Engagement & Staff', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
-    { id: 'udise', group: 'Governance & Compliance', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', mgmtOnly: true },
-    { id: 'dpdp', group: 'Governance & Compliance', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success', mgmtOnly: true },
-    { id: 'permissions', group: 'Governance & Compliance', label: 'Role Permissions', icon: 'bi-sliders', color: 'text-primary', mgmtOnly: true },
-    { id: 'activity', group: 'Governance & Compliance', label: 'Activity Logs', icon: 'bi-activity', color: 'text-danger', mgmtOnly: true },
+    { id: 'overview', group: 'Command Center', label: 'Dashboard Hub', desc: 'School overview & quick actions', icon: 'bi-grid-1x2-fill', color: 'text-primary', tone: 'primary' },
+    { id: 'management_details', group: 'People & Directory', label: 'Management Details', desc: 'Principal, VP & leadership profiles', icon: 'bi-building-fill-gear', color: 'text-primary', tone: 'primary', mgmtOnly: true },
+    { id: 'teacher_details', group: 'People & Directory', label: 'Teacher Details', desc: 'Faculty directory & profiles', icon: 'bi-person-badge-fill', color: 'text-info', tone: 'info', staffOnly: true },
+    { id: 'students', group: 'People & Directory', label: 'Student Details', desc: 'Student records & guardian contacts', icon: 'bi-person-vcard-fill', color: 'text-primary', tone: 'primary' },
+    { id: 'attendance', group: 'Academics & Daily', label: 'Daily Attendance', desc: 'Roll call & attendance reports', icon: 'bi-person-check-fill', color: 'text-success', tone: 'success' },
+    { id: 'reports', group: 'Academics & Daily', label: 'Reports & Marks', desc: 'Exam marks, grades & report cards', icon: 'bi-bar-chart-line-fill', color: 'text-info', tone: 'info' },
+    { id: 'hpc', group: 'Academics & Daily', label: '4-Voice PARAKH HPC', desc: 'NEP 2020 holistic progress & logs', icon: 'bi-stars', color: 'text-primary', tone: 'primary' },
+    { id: 'diary', group: 'Academics & Daily', label: 'Assignments & Diary', desc: 'Homework & daily class updates', icon: 'bi-journal-text', color: 'text-warning', tone: 'warning' },
+    { id: 'schedule', group: 'Academics & Daily', label: 'Weekly Schedule', desc: 'Mon–Sat teaching timetable', icon: 'bi-table', color: 'text-secondary', tone: 'slate' },
+    { id: 'analytics', group: 'Operations & Finance', label: 'Graphical Analysis', desc: 'Performance & attendance charts', icon: 'bi-pie-chart-fill', color: 'text-primary', tone: 'primary' },
+    { id: 'fees', group: 'Operations & Finance', label: 'Fees & UPI QR', desc: 'Fee structure, balances & receipts', icon: 'bi-qr-code-scan', color: 'text-success', tone: 'success' },
+    { id: 'certs', group: 'Operations & Finance', label: 'Official Certificates (QR)', desc: 'Bonafide, TC & QR verification', icon: 'bi-patch-check-fill', color: 'text-primary', tone: 'primary' },
+    { id: 'ptm', group: 'Operations & Finance', label: 'PTM Slot Scheduler', desc: 'Parent-teacher meeting time slots', icon: 'bi-clock-history', color: 'text-primary', tone: 'primary' },
+    { id: 'calendar', group: 'Engagement & Staff', label: 'Calendar & WhatsApp', desc: 'School events & group reminders', icon: 'bi-calendar-event-fill', color: 'text-success', tone: 'success' },
+    { id: 'notices', group: 'Engagement & Staff', label: 'Notice Board', desc: 'Class circulars & announcements', icon: 'bi-megaphone-fill', color: 'text-danger', tone: 'danger' },
+    { id: 'teachers', group: 'Engagement & Staff', label: 'Staff Attendance & Reviews', desc: 'Faculty roll call & exam feedback', icon: 'bi-person-workspace', color: 'text-primary', tone: 'primary' },
+    { id: 'leaves', group: 'Engagement & Staff', label: 'Leave Management', desc: 'Leave requests & approval workflow', icon: 'bi-calendar2-check-fill', color: 'text-info', tone: 'info' },
+    { id: 'udise', group: 'Governance & Compliance', label: 'UDISE+ Validator', desc: 'UDISE+ readiness & CSV export', icon: 'bi-patch-check', color: 'text-success', tone: 'success', mgmtOnly: true },
+    { id: 'dpdp', group: 'Governance & Compliance', label: 'DPDP Consent Vault', desc: 'Parental consent & erasure audit', icon: 'bi-shield-lock-fill', color: 'text-success', tone: 'success', mgmtOnly: true },
+    { id: 'permissions', group: 'Governance & Compliance', label: 'Role Permissions', desc: 'Teacher & Student access rules', icon: 'bi-sliders', color: 'text-primary', tone: 'primary', mgmtOnly: true },
+    { id: 'activity', group: 'Governance & Compliance', label: 'Activity Logs', desc: 'Teacher & Student change history', icon: 'bi-activity', color: 'text-danger', tone: 'danger', mgmtOnly: true },
   ];
 
   // ---------- Pure-JS Offline ISO/IEC 18004 QR Code Generator (Versions 1..10, ECC L) ----------
@@ -886,28 +887,42 @@
     window.SL_I18N?.apply(document.body);
   }
 
-  function getFilteredWorkspaceModules(queryText = state.moduleSearch) {
+  function getFilteredWorkspaceModules(queryText = state.moduleSearch, categoryFilter = state.moduleCategory) {
     const allVisible = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+    const catCounts = new Map();
+    allVisible.forEach((m) => {
+      const cat = m.group || 'General';
+      catCounts.set(cat, (catCounts.get(cat) || 0) + 1);
+    });
+    const categories = Array.from(catCounts.keys()).sort((a, b) => a.localeCompare(b));
+    const activeCategory = (categoryFilter && categoryFilter !== 'ALL' && catCounts.has(categoryFilter))
+      ? categoryFilter
+      : 'ALL';
+    if (activeCategory !== state.moduleCategory) state.moduleCategory = activeCategory;
+
     const q = String(queryText || '').trim().toLowerCase();
-    if (!q) return { allVisible, filtered: allVisible };
     const tFn = window.SL_I18N?.t ? (s) => window.SL_I18N.t(s) : (s) => s;
     const filtered = allVisible.filter((m) => {
+      if (activeCategory !== 'ALL' && (m.group || 'General') !== activeCategory) return false;
+      if (!q) return true;
       const haystack = [
         m.label,
+        m.desc || '',
         m.group || '',
         m.id,
         tFn(m.label),
+        tFn(m.desc || ''),
         tFn(m.group || ''),
       ].join(' ').toLowerCase();
       return haystack.includes(q);
     });
-    return { allVisible, filtered };
+    return { allVisible, filtered, categories, catCounts, activeCategory };
   }
 
-  function renderWorkspaceModuleCategories(filteredModules, queryText = '') {
+  function renderWorkspaceModuleCategories(filteredModules, queryText = '', activeCategory = 'ALL') {
     if (!filteredModules.length) {
       return `
-        <div class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card border-0 shadow-sm rounded-4 mb-3">
           <div class="card-body text-center py-5">
             <div class="fs-2 text-muted mb-2"><i class="bi bi-search"></i></div>
             <h6 class="fw-bold mb-1">No matching modules found</h6>
@@ -931,25 +946,22 @@
     return sortedCategories.map((cat) => {
       const items = grouped.get(cat).slice().sort((a, b) => a.label.localeCompare(b.label));
       return `
-        <div class="mb-4">
-          <div class="d-flex align-items-center justify-content-between mb-2">
-            <div class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.06em;">${esc(cat)}</div>
-            <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${items.length}</span>
-          </div>
-          <div class="row g-3">
+        <div class="sl-ws-section mb-4">
+          ${activeCategory === 'ALL' ? `
+            <div class="sl-ws-section-head d-flex align-items-center justify-content-between mb-2 pb-1">
+              <span class="sl-ws-section-title">${esc(cat)}</span>
+              <span class="sl-ws-count">${items.length}</span>
+            </div>` : ''}
+          <div class="row g-2 g-md-3">
             ${items.map((n) => `
-              <div class="col-12 col-sm-6 col-lg-3">
-                <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
-                  <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
-                    <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
-                    <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
+              <div class="col-12 col-sm-6 col-xl-4">
+                <div class="sl-module-tile h-100 d-flex align-items-center gap-3" data-jump-tab="${n.id}" role="button" tabindex="0">
+                  <span class="sl-module-icon tone-${esc(n.tone || 'primary')}"><i class="bi ${n.icon}"></i></span>
+                  <div class="min-w-0 flex-grow-1">
+                    <div class="sl-module-title text-truncate">${esc(n.label)}</div>
+                    ${n.desc ? `<div class="sl-module-desc text-truncate">${esc(n.desc)}</div>` : ''}
                   </div>
-                  <div>
-                    <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
-                    <div class="small fw-semibold text-primary d-inline-flex align-items-center">
-                      Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
-                    </div>
-                  </div>
+                  <i class="bi bi-chevron-right sl-module-chevron"></i>
                 </div>
               </div>
             `).join('')}
@@ -961,31 +973,48 @@
 
   function renderModuleLauncherGrid() {
     const q = (state.moduleSearch || '').trim();
-    const { allVisible, filtered } = getFilteredWorkspaceModules(q);
-    const countLabel = q ? `${filtered.length} / ${allVisible.length} Modules` : `${allVisible.length} Modules`;
+    const { allVisible, filtered, categories, catCounts, activeCategory } = getFilteredWorkspaceModules(q, state.moduleCategory);
+    const countLabel = (q || activeCategory !== 'ALL')
+      ? `${filtered.length} / ${allVisible.length} Modules`
+      : `${allVisible.length} Modules`;
 
     return `
-      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 mt-4">
-        <div>
-          <h5 class="fw-bold mb-0">Workspace Modules</h5>
-          <div class="small text-muted">Direct 1-click access to every tool enabled for your role</div>
-        </div>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-          <div class="input-group input-group-sm shadow-sm" style="width: 300px; max-width: 100%;">
-            <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
-            <input type="search" id="module-search-input" class="form-control" autocomplete="off"
-                   placeholder="Filter modules by name or category…" value="${esc(state.moduleSearch || '')}"
-                   aria-label="Filter Workspace Modules" />
-            <button type="button" id="btn-clear-module-search" class="btn btn-outline-secondary ${q ? '' : 'd-none'}" title="Clear Search" aria-label="Clear Search">
-              <i class="bi bi-x-lg"></i>
-            </button>
+      <section class="sl-ws-shell mt-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+          <div>
+            <h5 class="fw-bold mb-0 text-dark">Workspace Modules</h5>
+            <div class="small text-muted">Quick access to every tool enabled for your role</div>
           </div>
-          <span id="module-search-count" class="badge text-bg-light border text-dark py-2 px-3">${countLabel}</span>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="sl-ws-search-wrap">
+              <i class="bi bi-search sl-ws-search-icon"></i>
+              <input type="search" id="module-search-input" class="form-control form-control-sm sl-ws-search-input" autocomplete="off"
+                     placeholder="Search modules…" value="${esc(state.moduleSearch || '')}"
+                     aria-label="Filter Workspace Modules" />
+              <button type="button" id="btn-clear-module-search" class="sl-ws-search-clear ${q ? '' : 'd-none'}" title="Clear Search" aria-label="Clear Search">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+            <span id="module-search-count" class="badge rounded-pill text-bg-light border text-secondary px-3 py-2">${countLabel}</span>
+          </div>
         </div>
-      </div>
-      <div id="workspace-modules-grid">
-        ${renderWorkspaceModuleCategories(filtered, q)}
-      </div>
+
+        ${categories.length > 1 ? `
+          <div id="workspace-category-pills" class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-sm sl-cat-pill ${activeCategory === 'ALL' ? 'active' : ''}" data-ws-cat="ALL">
+              <span>All</span> <span class="sl-cat-pill-num">${allVisible.length}</span>
+            </button>
+            ${categories.map((cat) => `
+              <button type="button" class="btn btn-sm sl-cat-pill ${activeCategory === cat ? 'active' : ''}" data-ws-cat="${esc(cat)}">
+                <span>${esc(cat)}</span> <span class="sl-cat-pill-num">${catCounts.get(cat) || 0}</span>
+              </button>
+            `).join('')}
+          </div>` : ''}
+
+        <div id="workspace-modules-grid">
+          ${renderWorkspaceModuleCategories(filtered, q, activeCategory)}
+        </div>
+      </section>
     `;
   }
 
@@ -5570,34 +5599,52 @@
   // ---------- Dynamic View Event Binding ----------
   function bindJumpTabButtons(scopeEl = document) {
     scopeEl.querySelectorAll('[data-jump-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
+      const go = () => {
         state.activeTab = b.dataset.jumpTab;
         renderNav();
         renderView();
-      });
+      };
+      b.addEventListener('click', go);
+      if (b.getAttribute('role') === 'button') {
+        b.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            go();
+          }
+        });
+      }
     });
   }
 
   function bindViewEvents() {
     bindJumpTabButtons(document);
 
-    // Dashboard Hub live Workspace Modules filter search
+    // Dashboard Hub live Workspace Modules filter search & category filter pills
     const modSearchInp = document.getElementById('module-search-input');
     const modClearBtn = document.getElementById('btn-clear-module-search');
     const modGridEl = document.getElementById('workspace-modules-grid');
     const modCountEl = document.getElementById('module-search-count');
+    const modCatWrap = document.getElementById('workspace-category-pills');
 
-    const updateModuleGridLive = (val) => {
+    const updateModuleGridLive = (val = state.moduleSearch, nextCat = state.moduleCategory) => {
       state.moduleSearch = val;
-      const q = val.trim();
-      const { allVisible, filtered } = getFilteredWorkspaceModules(q);
+      state.moduleCategory = nextCat || 'ALL';
+      const q = String(val || '').trim();
+      const { allVisible, filtered, activeCategory } = getFilteredWorkspaceModules(q, state.moduleCategory);
       if (modClearBtn) modClearBtn.classList.toggle('d-none', !q);
+      if (modCatWrap) {
+        modCatWrap.querySelectorAll('[data-ws-cat]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.wsCat === activeCategory);
+        });
+      }
       if (modCountEl) {
-        modCountEl.textContent = q ? `${filtered.length} / ${allVisible.length} Modules` : `${allVisible.length} Modules`;
+        modCountEl.textContent = (q || activeCategory !== 'ALL')
+          ? `${filtered.length} / ${allVisible.length} Modules`
+          : `${allVisible.length} Modules`;
         window.SL_I18N?.apply(modCountEl);
       }
       if (modGridEl) {
-        modGridEl.innerHTML = renderWorkspaceModuleCategories(filtered, q);
+        modGridEl.innerHTML = renderWorkspaceModuleCategories(filtered, q, activeCategory);
         bindJumpTabButtons(modGridEl);
         modGridEl.querySelectorAll('.btn-reset-module-search').forEach((rb) => {
           rb.addEventListener('click', () => {
@@ -5605,19 +5652,27 @@
               modSearchInp.value = '';
               modSearchInp.focus();
             }
-            updateModuleGridLive('');
+            updateModuleGridLive('', 'ALL');
           });
         });
         window.SL_I18N?.apply(modGridEl);
       }
     };
 
+    if (modCatWrap) {
+      modCatWrap.querySelectorAll('[data-ws-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          updateModuleGridLive(modSearchInp ? modSearchInp.value : state.moduleSearch, btn.dataset.wsCat);
+        });
+      });
+    }
+
     if (modSearchInp) {
-      modSearchInp.addEventListener('input', (e) => updateModuleGridLive(e.target.value));
+      modSearchInp.addEventListener('input', (e) => updateModuleGridLive(e.target.value, state.moduleCategory));
       modSearchInp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           const q = modSearchInp.value.trim();
-          const { filtered } = getFilteredWorkspaceModules(q);
+          const { filtered } = getFilteredWorkspaceModules(q, state.moduleCategory);
           if (filtered.length > 0) {
             e.preventDefault();
             state.activeTab = filtered[0].id;
@@ -5627,7 +5682,7 @@
         } else if (e.key === 'Escape' && modSearchInp.value) {
           e.preventDefault();
           modSearchInp.value = '';
-          updateModuleGridLive('');
+          updateModuleGridLive('', state.moduleCategory);
         }
       });
     }
@@ -5637,7 +5692,7 @@
           modSearchInp.value = '';
           modSearchInp.focus();
         }
-        updateModuleGridLive('');
+        updateModuleGridLive('', state.moduleCategory);
       });
     }
     document.querySelectorAll('.btn-reset-module-search').forEach((rb) => {
@@ -5646,7 +5701,7 @@
           modSearchInp.value = '';
           modSearchInp.focus();
         }
-        updateModuleGridLive('');
+        updateModuleGridLive('', 'ALL');
       });
     });
 
