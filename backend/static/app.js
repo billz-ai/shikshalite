@@ -494,7 +494,6 @@
     const udiseEl = document.getElementById('header-udise');
     const userEl = document.getElementById('header-user-name');
     const userSchoolEl = document.getElementById('header-user-school');
-    const roleEl = document.getElementById('header-user-role');
     const menuUserFull = document.getElementById('menu-user-fullname');
     const menuUserSub = document.getElementById('menu-user-sub');
     const adminLink = document.getElementById('menu-admin-link');
@@ -538,7 +537,6 @@
       userEl.textContent = shortDisplay || rawName;
     }
     if (userSchoolEl) userSchoolEl.textContent = schoolLabel;
-    if (roleEl && sess) roleEl.textContent = sess.role;
     if (menuUserFull && sess) menuUserFull.textContent = sess.display_name || sess.role;
     if (menuUserSub && sess) menuUserSub.textContent = `${schoolLabel} • ${String(sess.role || '').toUpperCase()}`;
     if (adminLink) adminLink.classList.toggle('d-none', sess?.role !== 'admin');
