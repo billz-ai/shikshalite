@@ -1253,22 +1253,48 @@
     </div>
   </div>
 
-  <!-- 23. Monthly Teacher Attendance Report Modal (Management / Admin Only) -->
+  <!-- 23. Staff Attendance Report Modal — Monthly & Custom Date Range (Management / Admin Only) -->
   <div class="modal fade" id="teacherAttReportModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
           <div>
             <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-bar-graph text-primary me-2"></i>Staff Attendance Report</h5>
-            <div class="small text-muted" id="tar-subtitle">Monthly summary across all faculty members</div>
+            <div class="small text-muted" id="tar-subtitle">Monthly &amp; customized date-range summary across all faculty members</div>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-            <label class="small fw-semibold">Select Month:</label>
-            <input type="month" id="tar-month-input" class="form-control form-control-sm" style="width: 170px;" />
-            <button type="button" id="btn-refresh-tar" class="btn btn-primary btn-sm fw-semibold">Load Report</button>
+          <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 p-3 rounded-3 bg-light border mb-3">
+            <div class="d-flex flex-wrap align-items-end gap-2">
+              <div>
+                <label class="form-label small fw-semibold mb-1">Report Mode</label>
+                <select id="tar-mode-select" class="form-select form-select-sm fw-semibold" style="width: 185px;">
+                  <option value="month" selected>Monthly Report</option>
+                  <option value="range">Custom Date Range</option>
+                </select>
+              </div>
+              <div id="tar-month-wrap">
+                <label class="form-label small fw-semibold mb-1">Select Month</label>
+                <input type="month" id="tar-month-input" class="form-control form-control-sm" style="width: 165px;" />
+              </div>
+              <div id="tar-range-wrap" class="d-none d-flex flex-wrap align-items-end gap-2">
+                <div>
+                  <label class="form-label small fw-semibold mb-1">From Date</label>
+                  <input type="date" id="tar-start-input" class="form-control form-control-sm" style="width: 155px;" />
+                </div>
+                <div>
+                  <label class="form-label small fw-semibold mb-1">To Date</label>
+                  <input type="date" id="tar-end-input" class="form-control form-control-sm" style="width: 155px;" />
+                </div>
+              </div>
+              <button type="button" id="btn-refresh-tar" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-arrow-repeat me-1"></i>Load Report
+              </button>
+            </div>
+            <button type="button" id="btn-export-tar-csv" class="btn btn-outline-success btn-sm fw-semibold">
+              <i class="bi bi-download me-1"></i>Export CSV
+            </button>
           </div>
           <div class="table-responsive border rounded-3">
             <table class="table table-sm table-hover align-middle mb-0 small">
@@ -1276,6 +1302,7 @@
                 <tr>
                   <th>Code</th>
                   <th>Teacher</th>
+                  <th class="text-center">Logged Days</th>
                   <th class="text-center">Present</th>
                   <th class="text-center">Half-Day</th>
                   <th class="text-center">Absent</th>
@@ -1902,6 +1929,36 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+
+  <!-- 34. Student Half-Day / Absent WhatsApp Parent Alert Modal (Admin, Management, Teacher Only) -->
+  <div class="modal fade" id="studentAttendanceWaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-whatsapp text-success me-2"></i>Parent / Guardian Attendance Alert</h5>
+            <div class="small text-muted" id="sawa-subtitle">Send WhatsApp notification for Half-Day / Absent status</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="sawa-status-banner" class="alert alert-warning rounded-3 small py-2 mb-3"></div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">WhatsApp Message (Editable before sending)</label>
+            <textarea id="sawa-message" class="form-control form-control-sm" rows="4"></textarea>
+          </div>
+          <div>
+            <div class="small fw-semibold mb-2">Mapped Parent / Guardian Recipients:</div>
+            <div id="sawa-recipients" class="d-grid gap-2"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -7641,6 +7641,109 @@ def upload_student_passport_photo(
         conn.close()
 
 
+class StudentAttendanceWhatsAppPayload(BaseModel):
+    status: Optional[str] = None
+    att_date: Optional[str] = ""
+    custom_message: Optional[str] = ""
+
+
+@app.post("/api/v1/students/{student_id}/attendance-whatsapp-alert")
+def build_student_attendance_whatsapp_alert(
+    student_id: int,
+    payload: StudentAttendanceWhatsAppPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """
+    Strictly Admin, Management & Teacher only:
+    Generates ready-to-send WhatsApp notification links for a student's parent(s) or guardian
+    when the student is marked HALF-DAY or ABSENT, honoring DPDP WhatsApp consent.
+    """
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT * FROM students WHERE id = %s;", (student_id,))
+        stu_row = cur.fetchone()
+        if not stu_row:
+            raise HTTPException(status_code=404, detail="Student not found")
+        enforce_school_scope(session, stu_row["school_id"])
+
+        stu = sanitize_student_row(stu_row)
+        eff_status = normalize_attendance_status(payload.status) if payload.status else str(stu.get("status") or "PRESENT").upper()
+        if eff_status not in ("HALF-DAY", "ABSENT"):
+            raise HTTPException(
+                status_code=400,
+                detail="WhatsApp attendance notifications are only sent when a student is marked HALF-DAY or ABSENT.",
+            )
+
+        consent_wa = bool((stu.get("dpdp_consent") or {}).get("whatsapp", True))
+        if not consent_wa:
+            raise HTTPException(
+                status_code=403,
+                detail=f"DPDP WhatsApp notification consent is turned OFF for {stu['full_name']}.",
+            )
+
+        ac = stu.get("alert_contacts") or {"target_type": "NONE", "recipients": []}
+        recipients = ac.get("recipients") or []
+        if not recipients:
+            raise HTTPException(
+                status_code=400,
+                detail=f"No parent or guardian WhatsApp phone number is saved for {stu['full_name']} (Roll #{stu['roll_no']}).",
+            )
+
+        cur.execute("SELECT name, short_name FROM schools WHERE id = %s;", (stu["school_id"],))
+        sc = cur.fetchone()
+        school_name = (sc["short_name"] if sc else PRODUCT_NAME) or PRODUCT_NAME
+        att_date = clean_text(payload.att_date, 20) or datetime.now().strftime("%Y-%m-%d")
+        status_label = "HALF-DAY" if eff_status == "HALF-DAY" else "ABSENT"
+
+        default_msg = (
+            f"Dear Parent/Guardian, this is an attendance alert from *{school_name}* for "
+            f"*{stu['full_name']}* (Roll #{stu['roll_no']}, Class {stu['grade']}). "
+            f"Your ward has been marked *{status_label}* on *{att_date}*. "
+            f"Please contact the class teacher if you have any update."
+        )
+        msg = (payload.custom_message or "").strip()[:1000] or default_msg
+
+        dispatch_links = []
+        for r in recipients:
+            wa_ph = r.get("wa_phone") or ""
+            if not wa_ph:
+                continue
+            dispatch_links.append({
+                "role": r.get("role") or "PARENT",
+                "label": r.get("label") or "Parent / Guardian",
+                "name": r.get("name") or "Parent / Guardian",
+                "phone": r.get("phone") or "",
+                "wa_phone": wa_ph,
+                "wa_url": f"https://wa.me/{wa_ph}?text={url_quote(msg)}",
+            })
+
+        if not dispatch_links:
+            raise HTTPException(status_code=400, detail="No valid 10+ digit parent/guardian phone number found.")
+
+        record_activity_log(
+            cur, stu["school_id"], session, "ENTRY", "Attendance",
+            f"Prepared WhatsApp {status_label} alert for {stu['full_name']} (Roll #{stu['roll_no']}, Class {stu['grade']}) to {len(dispatch_links)} parent/guardian contact(s)",
+            grade=stu["grade"], target_name=stu["full_name"], actor_view=x_actor_view,
+        )
+        conn.commit()
+        return {
+            "student_id": stu["id"],
+            "full_name": stu["full_name"],
+            "roll_no": stu["roll_no"],
+            "grade": stu["grade"],
+            "status": status_label,
+            "att_date": att_date,
+            "target_type": ac.get("target_type") or "PARENT",
+            "message_text": msg,
+            "recipients": dispatch_links,
+        }
+    finally:
+        cur.close()
+        conn.close()
+
+
 @app.post("/api/v1/students/{student_id}/attendance-log")
 def log_attendance_for_date(
     student_id: int,

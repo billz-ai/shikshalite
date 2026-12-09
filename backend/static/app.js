@@ -54,7 +54,16 @@
     activityFilters: { actor_role: '', action_type: '', module: 'ALL', search: '', start_date: '', end_date: '' },
     analyticsMonth: new Date().toISOString().slice(0, 7),
     dropoffAlerts: { grade: '5-A', alert_count: 0, alerts: [] },
+    attSubTab: 'daily', // daily | monthly | custom
+    attReportMonth: new Date().toISOString().slice(0, 7),
+    attReportGrade: 'CURRENT', // CURRENT | ALL
+    attCustomStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10),
+    attCustomEnd: new Date().toISOString().slice(0, 10),
+    attCustomGrade: 'CURRENT', // CURRENT | ALL
     attReportData: { start_date: '', end_date: '', total_students: 0, records: [] },
+    attCustomReportData: { start_date: '', end_date: '', total_students: 0, records: [] },
+    tarLastRecords: [],
+    tarLastMeta: { start_date: '', end_date: '' },
     managementMembers: [],
     mgmtSearch: '',
     teacherSearch: '',
@@ -600,8 +609,17 @@
     if (af.start_date) actParams.set('start_date', af.start_date);
     if (af.end_date) actParams.set('end_date', af.end_date);
 
-    const attRepParams = new URLSearchParams({ grade: state.activeGrade, month: state.analyticsMonth || todayIso().slice(0, 7) });
+    const attMonthlyGrade = state.attReportGrade === 'ALL' ? 'ALL' : state.activeGrade;
+    const attRepParams = new URLSearchParams({ grade: attMonthlyGrade, month: state.attReportMonth || state.analyticsMonth || todayIso().slice(0, 7) });
     if (sid != null) attRepParams.set('school_id', String(sid));
+
+    const attCustomGradeVal = state.attCustomGrade === 'ALL' ? 'ALL' : state.activeGrade;
+    const attCustomParams = new URLSearchParams({
+      grade: attCustomGradeVal,
+      start_date: state.attCustomStart || todayIso().slice(0, 8) + '01',
+      end_date: state.attCustomEnd || todayIso(),
+    });
+    if (sid != null) attCustomParams.set('school_id', String(sid));
 
     const mgmtParams = new URLSearchParams({ view: state.roleView });
     if (sid != null) mgmtParams.set('school_id', String(sid));
@@ -611,7 +629,7 @@
       certs, ptmSlots, calRes, waRes,
       dpdpAudit, managementMembers, teachers, reviewsRes, submittedRevs,
       permsRes, udiseRes, activityRes,
-      dropoffRes, attRepRes,
+      dropoffRes, attRepRes, attCustomRes,
       diary, notices, leavesRes, schedRes,
     ] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
@@ -632,6 +650,7 @@
       isMgmt ? api(`/activity-logs?${actParams.toString()}`).catch(() => ({ logs: [], summary: {}, modules: [] })) : Promise.resolve({ logs: [], summary: {}, modules: [] }),
       api(`/attendance/dropoff-alerts?${base.toString()}`).catch(() => ({ grade: state.activeGrade, alert_count: 0, alerts: [] })),
       canEditStaff() ? api(`/attendance/reports?${attRepParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
+      canEditStaff() ? api(`/attendance/reports?${attCustomParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -664,6 +683,7 @@
     state.activityData = activityRes || { logs: [], summary: {}, modules: [] };
     state.dropoffAlerts = dropoffRes || { grade: state.activeGrade, alert_count: 0, alerts: [] };
     state.attReportData = attRepRes || { start_date: '', end_date: '', total_students: 0, records: [] };
+    state.attCustomReportData = attCustomRes || { start_date: '', end_date: '', total_students: 0, records: [] };
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
@@ -1263,16 +1283,129 @@
     `;
   }
 
+  function canSendParentAttendanceWa() {
+    const sessRole = String(state.session?.role || '').toLowerCase();
+    const isAuthorizedRole = ['admin', 'management', 'teacher'].includes(sessRole);
+    return isAuthorizedRole && canEditStaff();
+  }
+
+  function renderStudentAttReportTable(repData, exportBtnId) {
+    const recs = repData?.records || [];
+    const avgPct = recs.length
+      ? (recs.reduce((acc, r) => acc + Number(r.attendance_pct || 0), 0) / recs.length).toFixed(1)
+      : '0.0';
+    const lowCnt = recs.filter((r) => Number(r.total_days || 0) > 0 && Number(r.attendance_pct || 0) < 75).length;
+
+    return `
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-2 px-3">
+            <div class="small text-muted fw-semibold">Date Window</div>
+            <div class="fw-bold font-monospace small text-dark">${esc(repData?.start_date || '—')} → ${esc(repData?.end_date || '—')}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-2 px-3">
+            <div class="small text-muted fw-semibold">Students Covered</div>
+            <div class="fs-5 fw-bold text-primary">${recs.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-2 px-3">
+            <div class="small text-muted fw-semibold">Average Attendance</div>
+            <div class="fs-5 fw-bold text-success">${avgPct}%</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-2 px-3">
+            <div class="small text-muted fw-semibold">Below 75% Watchlist</div>
+            <div class="fs-5 fw-bold ${lowCnt > 0 ? 'text-danger' : 'text-secondary'}">${lowCnt}</div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+          <span class="small fw-bold text-uppercase text-muted">Student Attendance Summary (${recs.length})</span>
+          <button type="button" id="${exportBtnId}" class="btn btn-outline-success btn-sm fw-semibold" ${recs.length ? '' : 'disabled'}>
+            <i class="bi bi-download me-1"></i>Export CSV
+          </button>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+              <tr>
+                <th>Class</th>
+                <th>Roll</th>
+                <th>Student Name</th>
+                <th class="text-center">Logged Days</th>
+                <th class="text-center">Present</th>
+                <th class="text-center">Half-Day</th>
+                <th class="text-center">Absent</th>
+                <th class="text-end">Attendance %</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${recs.length === 0 ? `
+                <tr><td colspan="8" class="text-center py-5 text-muted">No attendance history logged in this period yet.</td></tr>
+              ` : recs.map((r) => {
+                const pct = Number(r.attendance_pct || 0);
+                const badgeCls = Number(r.total_days || 0) === 0
+                  ? 'text-bg-light border text-muted'
+                  : pct >= 85 ? 'text-bg-success' : pct >= 75 ? 'text-bg-warning' : 'text-bg-danger';
+                return `
+                  <tr>
+                    <td><span class="badge text-bg-light border text-dark">${esc(r.class_section || state.activeGrade)}</span></td>
+                    <td class="fw-bold font-monospace">${esc(r.roll_no)}</td>
+                    <td class="fw-semibold">${esc(r.full_name)}</td>
+                    <td class="text-center font-monospace">${r.total_days || 0}</td>
+                    <td class="text-center text-success fw-bold">${r.present_days || 0}</td>
+                    <td class="text-center text-warning fw-bold">${r.half_days || 0}</td>
+                    <td class="text-center text-danger fw-bold">${r.absent_days || 0}</td>
+                    <td class="text-end"><span class="badge ${badgeCls}">${Number(r.total_days || 0) > 0 ? `${pct}%` : 'No Logs'}</span></td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   function viewAttendance() {
     const editable = canEditStaff();
+    const canWaNotify = canSendParentAttendanceWa();
+    const activeSub = editable ? (state.attSubTab || 'daily') : 'daily';
+
     return `
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Daily Attendance</h4>
-          <div class="small text-muted">1-tap PostgreSQL attendance synced in real time</div>
+          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Student Attendance</h4>
+          <div class="small text-muted">Daily attendance register, parent WhatsApp alerts, monthly &amp; custom date-range reports</div>
         </div>
         ${editable ? `
-          <div class="d-flex flex-wrap gap-2">
+          <ul class="nav nav-pills bg-white p-1 rounded-3 border">
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-att-subtab ${activeSub === 'daily' ? 'active' : ''}" data-subtab="daily">
+                <i class="bi bi-person-check me-1"></i>Daily Register
+              </button>
+            </li>
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-att-subtab ${activeSub === 'monthly' ? 'active' : ''}" data-subtab="monthly">
+                <i class="bi bi-calendar-month me-1"></i>Monthly Report
+              </button>
+            </li>
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-att-subtab ${activeSub === 'custom' ? 'active' : ''}" data-subtab="custom">
+                <i class="bi bi-calendar-range me-1"></i>Custom Date Range
+              </button>
+            </li>
+          </ul>` : ''}
+      </div>
+
+      ${activeSub === 'daily' ? `
+        ${editable ? `
+          <div class="d-flex flex-wrap justify-content-end gap-2 mb-3">
             <button type="button" id="btn-open-bulk-attendance" class="btn btn-outline-success btn-sm fw-semibold">
               <i class="bi bi-file-earmark-arrow-up me-1"></i>Import History CSV
             </button>
@@ -1283,53 +1416,115 @@
               <i class="bi bi-person-plus me-1"></i>Add Student
             </button>
           </div>` : ''}
-      </div>
 
-      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
-        <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr>
-                <th>Roll</th>
-                <th>Student Name</th>
-                <th>Status</th>
-                ${editable ? '<th class="text-end">Actions</th>' : ''}
-              </tr>
-            </thead>
-            <tbody>
-              ${state.students.length === 0 ? `
-                <tr><td colspan="${editable ? 4 : 3}" class="text-center py-5 text-muted">No students in Class ${esc(state.activeGrade)} yet.</td></tr>
-              ` : state.students.map((s) => {
-                const st = String(s.status || 'PRESENT').toUpperCase();
-                return `
-                  <tr>
-                    <td class="fw-bold font-monospace">${esc(s.roll_no)}</td>
-                    <td>
-                      <div class="fw-semibold">${esc(s.full_name)}</div>
-                      ${s.commute_mode ? `<span class="badge text-bg-light border text-secondary">${esc(s.commute_mode)}</span>` : ''}
-                    </td>
-                    <td>
-                      <div class="btn-group btn-group-sm" role="group">
-                        ${['PRESENT', 'HALF-DAY', 'ABSENT'].map((opt) => {
-                          const active = st === opt;
-                          const color = opt === 'PRESENT' ? 'success' : opt === 'HALF-DAY' ? 'warning' : 'danger';
-                          return `<button type="button" class="btn ${active ? `btn-${color}` : 'btn-outline-secondary'} btn-att-toggle"
-                                    data-stu-id="${s.id}" data-status="${opt}" ${editable ? '' : 'disabled'}>${opt}</button>`;
-                        }).join('')}
-                      </div>
-                    </td>
-                    ${editable ? `
-                      <td class="text-end">
-                        <button type="button" class="btn btn-outline-danger btn-sm btn-del-stu" data-stu-id="${s.id}" data-stu-name="${esc(s.full_name)}">
-                          <i class="bi bi-trash"></i>
-                        </button>
-                      </td>` : ''}
-                  </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Roll</th>
+                  <th>Student Name</th>
+                  <th>Status</th>
+                  ${editable ? '<th class="text-end">Parent WhatsApp &amp; Actions</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${state.students.length === 0 ? `
+                  <tr><td colspan="${editable ? 4 : 3}" class="text-center py-5 text-muted">No students in Class ${esc(state.activeGrade)} yet.</td></tr>
+                ` : state.students.map((s) => {
+                  const st = String(s.status || 'PRESENT').toUpperCase();
+                  const isAlertStatus = st === 'HALF-DAY' || st === 'ABSENT';
+                  const recs = s.alert_contacts?.recipients || [];
+                  const consentWa = s.dpdp_consent?.whatsapp !== false;
+                  return `
+                    <tr>
+                      <td class="fw-bold font-monospace">${esc(s.roll_no)}</td>
+                      <td>
+                        <div class="fw-semibold">${esc(s.full_name)}</div>
+                        <div class="d-flex flex-wrap gap-1 mt-1">
+                          ${s.commute_mode ? `<span class="badge text-bg-light border text-secondary">${esc(s.commute_mode)}</span>` : ''}
+                          ${canWaNotify && recs.length ? `<span class="badge text-bg-light border text-muted font-monospace"><i class="bi bi-telephone me-1"></i>${esc(recs[0].phone)}</span>` : ''}
+                        </div>
+                      </td>
+                      <td>
+                        <div class="btn-group btn-group-sm" role="group">
+                          ${['PRESENT', 'HALF-DAY', 'ABSENT'].map((opt) => {
+                            const active = st === opt;
+                            const color = opt === 'PRESENT' ? 'success' : opt === 'HALF-DAY' ? 'warning' : 'danger';
+                            return `<button type="button" class="btn ${active ? `btn-${color}` : 'btn-outline-secondary'} btn-att-toggle"
+                                      data-stu-id="${s.id}" data-status="${opt}" ${editable ? '' : 'disabled'}>${opt}</button>`;
+                          }).join('')}
+                        </div>
+                      </td>
+                      ${editable ? `
+                        <td class="text-end">
+                          <div class="d-inline-flex align-items-center gap-1">
+                            ${canWaNotify && isAlertStatus ? `
+                              <button type="button" class="btn ${recs.length && consentWa ? 'btn-success' : 'btn-outline-secondary'} btn-sm fw-semibold btn-att-wa-notify"
+                                      data-stu-id="${s.id}" data-status="${st}"
+                                      title="${!consentWa ? 'DPDP WhatsApp consent is OFF' : recs.length ? 'Send WhatsApp alert to Parent/Guardian' : 'No parent/guardian phone saved'}">
+                                <i class="bi bi-whatsapp me-1"></i>Notify Parent
+                              </button>` : ''}
+                            <button type="button" class="btn btn-outline-danger btn-sm btn-del-stu" data-stu-id="${s.id}" data-stu-name="${esc(s.full_name)}">
+                              <i class="bi bi-trash"></i>
+                            </button>
+                          </div>
+                        </td>` : ''}
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      ` : activeSub === 'monthly' ? `
+        <div class="card border-0 shadow-sm rounded-4 mb-3">
+          <div class="card-body py-3">
+            <div class="d-flex flex-wrap align-items-end gap-2">
+              <div>
+                <label class="form-label small fw-semibold mb-1">Select Month</label>
+                <input type="month" id="att-rep-month" class="form-control form-control-sm" style="width: 170px;" value="${esc(state.attReportMonth || todayIso().slice(0, 7))}" />
+              </div>
+              <div>
+                <label class="form-label small fw-semibold mb-1">Class Scope</label>
+                <select id="att-rep-grade-scope" class="form-select form-select-sm" style="width: 175px;">
+                  <option value="CURRENT" ${state.attReportGrade !== 'ALL' ? 'selected' : ''}>Class ${esc(state.activeGrade)} Only</option>
+                  <option value="ALL" ${state.attReportGrade === 'ALL' ? 'selected' : ''}>All School Classes</option>
+                </select>
+              </div>
+              <button type="button" id="btn-load-att-monthly" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-search me-1"></i>Generate Monthly Report
+              </button>
+            </div>
+          </div>
+        </div>
+        ${renderStudentAttReportTable(state.attReportData, 'btn-export-att-monthly-csv')}
+      ` : `
+        <div class="card border-0 shadow-sm rounded-4 mb-3">
+          <div class="card-body py-3">
+            <div class="d-flex flex-wrap align-items-end gap-2">
+              <div>
+                <label class="form-label small fw-semibold mb-1">From Date</label>
+                <input type="date" id="att-custom-start" class="form-control form-control-sm" style="width: 160px;" value="${esc(state.attCustomStart || '')}" />
+              </div>
+              <div>
+                <label class="form-label small fw-semibold mb-1">To Date</label>
+                <input type="date" id="att-custom-end" class="form-control form-control-sm" style="width: 160px;" value="${esc(state.attCustomEnd || '')}" />
+              </div>
+              <div>
+                <label class="form-label small fw-semibold mb-1">Class Scope</label>
+                <select id="att-custom-grade-scope" class="form-select form-select-sm" style="width: 175px;">
+                  <option value="CURRENT" ${state.attCustomGrade !== 'ALL' ? 'selected' : ''}>Class ${esc(state.activeGrade)} Only</option>
+                  <option value="ALL" ${state.attCustomGrade === 'ALL' ? 'selected' : ''}>All School Classes</option>
+                </select>
+              </div>
+              <button type="button" id="btn-load-att-custom" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-calendar-check me-1"></i>Generate Custom Report
+              </button>
+            </div>
+          </div>
+        </div>
+        ${renderStudentAttReportTable(state.attCustomReportData, 'btn-export-att-custom-csv')}
+      `}
     `;
   }
 
@@ -2585,7 +2780,7 @@
                 <i class="bi bi-check2-all me-1"></i>Mark All Present
               </button>
               <button type="button" id="btn-open-tar" class="btn btn-outline-primary btn-sm fw-semibold">
-                <i class="bi bi-file-earmark-bar-graph me-1"></i>Monthly Report
+                <i class="bi bi-file-earmark-bar-graph me-1"></i>Monthly &amp; Custom Reports
               </button>
               <button type="button" id="btn-open-add-teacher" class="btn btn-primary btn-sm fw-semibold">
                 <i class="bi bi-person-plus me-1"></i>Add Teacher
@@ -3958,29 +4153,115 @@
   }
 
   async function loadTeacherAttendanceReportModal() {
-    const monthEl = document.getElementById('tar-month-input');
-    const monthVal = monthEl.value || todayIso().slice(0, 7);
-    monthEl.value = monthVal;
-    const qs = new URLSearchParams({ month: monthVal });
+    const mode = document.getElementById('tar-mode-select')?.value || 'month';
+    const qs = new URLSearchParams();
     if (state.school?.id) qs.set('school_id', String(state.school.id));
+
+    if (mode === 'range') {
+      const sVal = document.getElementById('tar-start-input')?.value || todayIso().slice(0, 8) + '01';
+      const eVal = document.getElementById('tar-end-input')?.value || todayIso();
+      qs.set('start_date', sVal);
+      qs.set('end_date', eVal);
+    } else {
+      const monthEl = document.getElementById('tar-month-input');
+      const monthVal = monthEl.value || todayIso().slice(0, 7);
+      monthEl.value = monthVal;
+      qs.set('month', monthVal);
+    }
+
     const tbody = document.getElementById('tar-tbody');
-    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-3 text-muted">Loading…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-3 text-muted">Loading…</td></tr>';
     try {
       const res = await api(`/teachers/attendance-reports?${qs.toString()}`);
       document.getElementById('tar-subtitle').textContent = `Period: ${res.start_date} to ${res.end_date} • ${res.total_teachers} Faculty`;
       const recs = res.records || [];
+      state.tarLastRecords = recs;
+      state.tarLastMeta = { start_date: res.start_date, end_date: res.end_date };
       tbody.innerHTML = recs.length ? recs.map((r) => `
         <tr>
           <td class="font-monospace fw-bold">${esc(r.emp_code)}</td>
           <td><div class="fw-semibold">${esc(r.full_name)}</div><div class="text-muted">${esc(r.subject || '')}</div></td>
+          <td class="text-center font-monospace">${r.total_days || 0}</td>
           <td class="text-center text-success fw-bold">${r.present_days}</td>
           <td class="text-center text-warning fw-bold">${r.half_days}</td>
           <td class="text-center text-danger fw-bold">${r.absent_days}</td>
           <td class="text-center text-info fw-bold">${r.leave_days}</td>
-          <td class="text-end fw-bold">${r.attendance_pct}%</td>
-        </tr>`).join('') : '<tr><td colspan="7" class="text-center py-4 text-muted">No records in this month.</td></tr>';
+          <td class="text-end"><span class="badge ${Number(r.total_days || 0) === 0 ? 'text-bg-light border text-muted' : r.attendance_pct >= 85 ? 'text-bg-success' : r.attendance_pct >= 70 ? 'text-bg-warning' : 'text-bg-danger'}">${Number(r.total_days || 0) > 0 ? `${r.attendance_pct}%` : 'No Logs'}</span></td>
+        </tr>`).join('') : '<tr><td colspan="8" class="text-center py-4 text-muted">No attendance records logged in this period yet.</td></tr>';
     } catch (err) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-3">${esc(err.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3">${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  function exportAttendanceReportCsv(records, headers, rowMapper, filename) {
+    if (!Array.isArray(records) || !records.length) {
+      showToast('No report rows to export.', 'warning');
+      return;
+    }
+    const escCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = ['\uFEFF' + headers.map(escCell).join(',')];
+    records.forEach((r) => csvLines.push(rowMapper(r).map(escCell).join(',')));
+    const blob = new Blob([csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function openStudentAttendanceWaModal(studentId, statusOverride = null) {
+    if (!canSendParentAttendanceWa()) {
+      showToast('Only Administrators, Management, and Teachers can send parent WhatsApp alerts.', 'danger');
+      return;
+    }
+    const stu = state.students.find((s) => Number(s.id) === Number(studentId));
+    if (!stu) return;
+    const statusVal = String(statusOverride || stu.status || 'ABSENT').toUpperCase();
+    if (statusVal !== 'HALF-DAY' && statusVal !== 'ABSENT') {
+      showToast('Parent WhatsApp alerts are only triggered for HALF-DAY or ABSENT students.', 'info');
+      return;
+    }
+
+    document.getElementById('sawa-subtitle').textContent = `${stu.full_name} (Roll #${stu.roll_no} • Class ${stu.grade})`;
+    const banner = document.getElementById('sawa-status-banner');
+    banner.className = `alert ${statusVal === 'ABSENT' ? 'alert-danger' : 'alert-warning'} rounded-3 small py-2 mb-3`;
+    banner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i>Marked <strong>${esc(statusVal)}</strong> on <strong>${esc(todayIso())}</strong>`;
+    document.getElementById('sawa-message').value = 'Preparing parent/guardian WhatsApp alert…';
+    document.getElementById('sawa-recipients').innerHTML = '<div class="text-muted small">Loading contacts…</div>';
+    showModal('studentAttendanceWaModal');
+
+    try {
+      const res = await api(`/students/${studentId}/attendance-whatsapp-alert`, {
+        method: 'POST',
+        body: JSON.stringify({ status: statusVal, att_date: todayIso() }),
+      });
+      const msgBox = document.getElementById('sawa-message');
+      msgBox.value = res.message_text || '';
+      const recBox = document.getElementById('sawa-recipients');
+      const renderLinks = () => {
+        const currentText = msgBox.value.trim() || res.message_text || '';
+        recBox.innerHTML = (res.recipients || []).map((r) => {
+          const href = `https://wa.me/${r.wa_phone}?text=${encodeURIComponent(currentText)}`;
+          return `
+            <div class="d-flex justify-content-between align-items-center gap-2 p-2 rounded-3 border bg-light">
+              <div>
+                <div class="fw-semibold small">${esc(r.name)} <span class="badge text-bg-white border text-dark">${esc(r.label)}</span></div>
+                <div class="small font-monospace text-muted">${esc(r.phone)}</div>
+              </div>
+              <a href="${href}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Send WhatsApp
+              </a>
+            </div>`;
+        }).join('');
+      };
+      renderLinks();
+      msgBox.oninput = renderLinks;
+    } catch (err) {
+      document.getElementById('sawa-message').value = '';
+      document.getElementById('sawa-recipients').innerHTML = `<div class="alert alert-danger small mb-0">${esc(err.message)}</div>`;
     }
   }
 
@@ -4581,14 +4862,68 @@
       });
     });
 
+    document.querySelectorAll('.btn-att-subtab').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.attSubTab = b.dataset.subtab || 'daily';
+        renderView();
+      });
+    });
+
     document.querySelectorAll('.btn-att-toggle').forEach((b) => {
       b.addEventListener('click', async () => {
+        const nextStatus = String(b.dataset.status || '').toUpperCase();
+        const stuId = b.dataset.stuId;
         try {
-          await api(`/students/${b.dataset.stuId}/attendance`, { method: 'PATCH', body: JSON.stringify({ status: b.dataset.status }) });
-          showToast(`Marked ${b.dataset.status}`);
+          await api(`/students/${stuId}/attendance`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) });
+          showToast(`Marked ${nextStatus}`);
           await loadAllData();
+          if (canSendParentAttendanceWa() && (nextStatus === 'HALF-DAY' || nextStatus === 'ABSENT')) {
+            openStudentAttendanceWaModal(stuId, nextStatus);
+          }
         } catch (err) { showToast(err.message, 'danger'); }
       });
+    });
+
+    document.querySelectorAll('.btn-att-wa-notify').forEach((b) => {
+      b.addEventListener('click', () => {
+        openStudentAttendanceWaModal(b.dataset.stuId, b.dataset.status);
+      });
+    });
+
+    document.getElementById('btn-load-att-monthly')?.addEventListener('click', () => {
+      state.attReportMonth = document.getElementById('att-rep-month')?.value || todayIso().slice(0, 7);
+      state.attReportGrade = document.getElementById('att-rep-grade-scope')?.value || 'CURRENT';
+      loadAllData();
+    });
+
+    document.getElementById('btn-export-att-monthly-csv')?.addEventListener('click', () => {
+      const d = state.attReportData || {};
+      exportAttendanceReportCsv(
+        d.records || [],
+        ['Class', 'Roll No', 'Student Name', 'Logged Days', 'Present', 'Half-Day', 'Absent', 'Attendance %'],
+        (r) => [r.class_section, r.roll_no, r.full_name, r.total_days, r.present_days, r.half_days, r.absent_days, `${r.attendance_pct}%`],
+        `student_attendance_monthly_${d.start_date || 'report'}.csv`,
+      );
+    });
+
+    document.getElementById('btn-load-att-custom')?.addEventListener('click', () => {
+      const sVal = document.getElementById('att-custom-start')?.value;
+      const eVal = document.getElementById('att-custom-end')?.value;
+      if (!sVal || !eVal) { showToast('Select both From Date and To Date.', 'warning'); return; }
+      state.attCustomStart = sVal;
+      state.attCustomEnd = eVal;
+      state.attCustomGrade = document.getElementById('att-custom-grade-scope')?.value || 'CURRENT';
+      loadAllData();
+    });
+
+    document.getElementById('btn-export-att-custom-csv')?.addEventListener('click', () => {
+      const d = state.attCustomReportData || {};
+      exportAttendanceReportCsv(
+        d.records || [],
+        ['Class', 'Roll No', 'Student Name', 'Logged Days', 'Present', 'Half-Day', 'Absent', 'Attendance %'],
+        (r) => [r.class_section, r.roll_no, r.full_name, r.total_days, r.present_days, r.half_days, r.absent_days, `${r.attendance_pct}%`],
+        `student_attendance_custom_${d.start_date || 'from'}_to_${d.end_date || 'to'}.csv`,
+      );
     });
 
     document.getElementById('btn-mark-all-present')?.addEventListener('click', async () => {
@@ -4843,7 +5178,13 @@
     });
     document.getElementById('btn-open-add-teacher')?.addEventListener('click', () => openTeacherDetailsModal(null));
     document.getElementById('btn-open-tar')?.addEventListener('click', () => {
+      const modeSel = document.getElementById('tar-mode-select');
+      if (modeSel) modeSel.value = 'month';
+      document.getElementById('tar-month-wrap')?.classList.remove('d-none');
+      document.getElementById('tar-range-wrap')?.classList.add('d-none');
       document.getElementById('tar-month-input').value = todayIso().slice(0, 7);
+      document.getElementById('tar-start-input').value = todayIso().slice(0, 8) + '01';
+      document.getElementById('tar-end-input').value = todayIso();
       showModal('teacherAttReportModal');
       loadTeacherAttendanceReportModal();
     });
@@ -5839,7 +6180,21 @@
       } catch (err) { showToast(err.message, 'danger'); }
     });
 
+    document.getElementById('tar-mode-select')?.addEventListener('change', (e) => {
+      const isRange = e.target.value === 'range';
+      document.getElementById('tar-month-wrap')?.classList.toggle('d-none', isRange);
+      document.getElementById('tar-range-wrap')?.classList.toggle('d-none', !isRange);
+    });
     document.getElementById('btn-refresh-tar')?.addEventListener('click', loadTeacherAttendanceReportModal);
+    document.getElementById('btn-export-tar-csv')?.addEventListener('click', () => {
+      const meta = state.tarLastMeta || {};
+      exportAttendanceReportCsv(
+        state.tarLastRecords || [],
+        ['Emp Code', 'Teacher Name', 'Subject', 'Logged Days', 'Present', 'Half-Day', 'Absent', 'Leave', 'Attendance %'],
+        (r) => [r.emp_code, r.full_name, r.subject, r.total_days, r.present_days, r.half_days, r.absent_days, r.leave_days, `${r.attendance_pct}%`],
+        `staff_attendance_${meta.start_date || 'from'}_to_${meta.end_date || 'to'}.csv`,
+      );
+    });
 
     // Submit Confidential Student Post-Exam Review
     document.getElementById('form-submit-review')?.addEventListener('submit', async (e) => {
