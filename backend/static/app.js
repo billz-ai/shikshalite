@@ -26,6 +26,13 @@
     sseConnected: false,
     feeDraft: null,
     lastUpiLink: '',
+    certificates: [],
+    previewCert: null,
+    ptmSlots: [],
+    calendarData: { events: [], due_reminders: [], reminder_logs: [] },
+    calendarTypeFilter: 'ALL',
+    waGroups: { active_group: null, groups: [] },
+    showWaMembers: false,
   };
 
   let sseSource = null;
@@ -37,6 +44,9 @@
     { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
     { id: 'reports', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
     { id: 'fees', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
+    { id: 'certs', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
+    { id: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
+    { id: 'calendar', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
     { id: 'diary', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
     { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
     { id: 'leaves', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
@@ -464,6 +474,10 @@
     if (fhGrade) {
       fhGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
     }
+    const calGrade = document.getElementById('cal-grade');
+    if (calGrade) {
+      calGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
+    }
   }
 
   async function loadAllData() {
@@ -480,11 +494,19 @@
     const allFeeParams = new URLSearchParams({ include_all: 'true' });
     if (sid != null) allFeeParams.set('school_id', String(sid));
 
-    const [students, reportsRes, feeHeads, allFeeHeads, diary, notices, leavesRes, schedRes] = await Promise.all([
+    const [
+      students, reportsRes, feeHeads, allFeeHeads,
+      certs, ptmSlots, calRes, waRes,
+      diary, notices, leavesRes, schedRes,
+    ] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
       api(`/reports?${repParams.toString()}`).catch(() => ({ tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true })),
       api(`/fee-structure?${feeParams.toString()}`).catch(() => []),
       api(`/fee-structure?${allFeeParams.toString()}`).catch(() => []),
+      api(`/certificates?${base.toString()}`).catch(() => []),
+      api(`/ptm-slots?${base.toString()}`).catch(() => []),
+      api(`/calendar/events?${base.toString()}`).catch(() => ({ events: [], due_reminders: [], reminder_logs: [] })),
+      api(`/whatsapp-groups?${base.toString()}`).catch(() => ({ active_group: null, groups: [] })),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -496,6 +518,10 @@
     if (state.reportsData.active_test) state.activeTestId = state.reportsData.active_test.id;
     state.feeStructure = Array.isArray(feeHeads) ? feeHeads : [];
     state.allFeeStructure = Array.isArray(allFeeHeads) ? allFeeHeads : [];
+    state.certificates = Array.isArray(certs) ? certs : [];
+    state.ptmSlots = Array.isArray(ptmSlots) ? ptmSlots : [];
+    state.calendarData = calRes || { events: [], due_reminders: [], reminder_logs: [] };
+    state.waGroups = waRes || { active_group: null, groups: [] };
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
@@ -541,6 +567,9 @@
     else if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
     else if (state.activeTab === 'reports') root.innerHTML = viewReports();
     else if (state.activeTab === 'fees') root.innerHTML = viewFees();
+    else if (state.activeTab === 'certs') root.innerHTML = viewCertificates();
+    else if (state.activeTab === 'ptm') root.innerHTML = viewPtm();
+    else if (state.activeTab === 'calendar') root.innerHTML = viewCalendar();
     else if (state.activeTab === 'diary') root.innerHTML = viewDiary();
     else if (state.activeTab === 'notices') root.innerHTML = viewNotices();
     else if (state.activeTab === 'leaves') root.innerHTML = viewLeaves();
@@ -1008,6 +1037,331 @@
           </table>
         </div>
       </div>
+    `;
+  }
+
+
+  function certTypeLabel(t) {
+    return {
+      BONAFIDE: 'Bonafide Certificate',
+      STUDY: 'Study Certificate',
+      TC: 'Transfer Certificate (TC)',
+      FEE_CLEARANCE: 'Fee Clearance Letter',
+    }[String(t || '').toUpperCase()] || String(t || 'Certificate');
+  }
+
+  function viewCertificates() {
+    const mgmt = canManageFees();
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Official QR Certificates — Class ${esc(state.activeGrade)}</h4>
+          <div class="small text-muted">1-click Bonafide, Study, TC &amp; Fee Clearance certificates with offline QR verification</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" id="btn-open-verify-cert" class="btn btn-outline-success btn-sm fw-semibold">
+            <i class="bi bi-shield-check me-1"></i>Verify Serial
+          </button>
+          ${mgmt ? `
+            <button type="button" id="btn-open-issue-cert" class="btn btn-primary btn-sm fw-semibold">
+              <i class="bi bi-patch-check me-1"></i>Issue Certificate
+            </button>` : ''}
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Serial No</th>
+                <th>Type</th>
+                <th>Student</th>
+                <th>Issued Date</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.certificates.length === 0 ? `
+                <tr><td colspan="6" class="text-center py-5 text-muted">No certificates issued for Class ${esc(state.activeGrade)} yet.</td></tr>
+              ` : state.certificates.map((c) => `
+                <tr>
+                  <td class="font-monospace fw-bold text-primary small">${esc(c.serial_no)}</td>
+                  <td><span class="badge text-bg-light border text-dark">${esc(certTypeLabel(c.cert_type))}</span></td>
+                  <td>
+                    <div class="fw-semibold">${esc(c.student_name)}</div>
+                    <div class="small text-muted">Roll #${esc(c.roll_no)} • Class ${esc(c.grade)}</div>
+                  </td>
+                  <td class="small font-monospace">${esc(c.issued_date)}</td>
+                  <td><span class="badge ${c.status === 'VALID' ? 'text-bg-success' : 'text-bg-secondary'}">${esc(c.status)}</span></td>
+                  <td class="text-end">
+                    <div class="btn-group btn-group-sm">
+                      <button type="button" class="btn btn-outline-primary btn-preview-cert" data-cert-id="${c.id}">
+                        <i class="bi bi-qr-code me-1"></i>Preview / Print
+                      </button>
+                      ${mgmt ? `
+                        <button type="button" class="btn btn-outline-danger btn-del-cert" data-cert-id="${c.id}" data-serial="${esc(c.serial_no)}">
+                          <i class="bi bi-trash"></i>
+                        </button>` : ''}
+                    </div>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewPtm() {
+    const editable = canEditStaff();
+    const stuById = {};
+    state.students.forEach((s) => { stuById[s.id] = s; });
+    const statusBadge = (st) => ({
+      SCHEDULED: 'text-bg-secondary',
+      SENT: 'text-bg-info',
+      CONFIRMED: 'text-bg-primary',
+      COMPLETED: 'text-bg-success',
+    }[st] || 'text-bg-light');
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">PTM Slot Scheduler — Class ${esc(state.activeGrade)}</h4>
+          <div class="small text-muted">Sequential parent-teacher meeting slots with 1-tap WhatsApp invitations</div>
+        </div>
+        ${editable ? `
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="btn-open-generate-ptm" class="btn btn-primary btn-sm fw-semibold">
+              <i class="bi bi-magic me-1"></i>Generate Slots
+            </button>
+            ${state.ptmSlots.length ? `
+              <button type="button" id="btn-clear-ptm" class="btn btn-outline-danger btn-sm fw-semibold">
+                <i class="bi bi-trash me-1"></i>Clear Slots
+              </button>` : ''}
+          </div>` : ''}
+      </div>
+
+      ${state.ptmSlots.length === 0 ? `
+        <div class="alert alert-light border text-center py-5 text-muted">
+          No PTM slots scheduled for Class ${esc(state.activeGrade)} yet.${editable ? ' Click <strong>Generate Slots</strong> to assign 10-minute slots automatically.' : ''}
+        </div>
+      ` : `<div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Date &amp; Time</th>
+                <th>Student</th>
+                <th>Room</th>
+                <th>Status</th>
+                ${editable ? '<th class="text-end">Actions</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${state.ptmSlots.map((sl) => {
+                const stu = stuById[sl.student_id];
+                const rec = stu?.alert_contacts?.recipients?.[0] || null;
+                return `
+                  <tr>
+                    <td>
+                      <div class="fw-bold font-monospace">${esc(sl.start_time)} – ${esc(sl.end_time)}</div>
+                      <div class="small text-muted">${esc(sl.ptm_date)}</div>
+                    </td>
+                    <td>
+                      <div class="fw-semibold">${esc(sl.full_name)}</div>
+                      <div class="small text-muted">Roll #${esc(sl.roll_no)}${rec ? ` • ${esc(rec.label)}` : ''}</div>
+                    </td>
+                    <td class="small fw-semibold">${esc(sl.room || 'Classroom')}</td>
+                    <td><span class="badge ${statusBadge(sl.status)}">${esc(sl.status)}</span></td>
+                    ${editable ? `
+                      <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                          <button type="button" class="btn btn-outline-success btn-wa-ptm" data-slot-id="${sl.id}" title="Invite parent via WhatsApp">
+                            <i class="bi bi-whatsapp me-1"></i>Invite
+                          </button>
+                          <button type="button" class="btn btn-outline-primary btn-edit-ptm" data-slot-id="${sl.id}">
+                            <i class="bi bi-pencil"></i>
+                          </button>
+                        </div>
+                      </td>` : ''}
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`}
+    `;
+  }
+
+  function viewCalendar() {
+    const mgmt = canManageFees();
+    const cal = state.calendarData || { events: [], due_reminders: [], reminder_logs: [] };
+    const grp = state.waGroups?.active_group || null;
+    const allEvents = cal.events || [];
+    const filter = state.calendarTypeFilter || 'ALL';
+    const events = filter === 'ALL' ? allEvents : allEvents.filter((e) => String(e.event_type || '').toUpperCase() === filter);
+
+    const typeBadge = (t) => ({
+      EXAM: 'text-bg-danger',
+      EVENT: 'text-bg-primary',
+      HOLIDAY: 'text-bg-success',
+      PTM: 'text-bg-warning',
+      ASSIGNMENT: 'text-bg-info',
+      SPORTS: 'text-bg-dark',
+    }[t] || 'text-bg-secondary');
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Academic Calendar &amp; Class WhatsApp Group</h4>
+          <div class="small text-muted">Exams, events, holidays, and 1-tap WhatsApp group reminders for Class ${esc(state.activeGrade)}</div>
+        </div>
+        ${mgmt ? `
+          <button type="button" id="btn-open-add-cal-event" class="btn btn-success btn-sm fw-semibold">
+            <i class="bi bi-calendar-plus me-1"></i>Add Event / Exam
+          </button>` : '<span class="badge text-bg-light border text-secondary px-3 py-2">Read-Only Calendar</span>'}
+      </div>
+
+      ${mgmt && grp ? `
+        <div class="card border-0 shadow-sm rounded-4 mb-4">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+              <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                  <span class="badge text-bg-success"><i class="bi bi-whatsapp me-1"></i>Auto-Synced WhatsApp Group</span>
+                  <span class="small text-muted">Last synced: ${esc(grp.last_synced_at || 'Just now')}</span>
+                </div>
+                <h5 class="fw-bold mb-1">${esc(grp.group_name)}</h5>
+                <div class="small text-muted">
+                  <strong>${grp.teacher_count || 0}</strong> Teachers •
+                  <strong>${grp.student_count || 0}</strong> Students •
+                  <strong class="text-success">${grp.wa_reachable_count || 0}</strong> Reachable WhatsApp Numbers
+                </div>
+                ${grp.invite_link ? `<div class="small mt-1"><a href="${esc(grp.invite_link)}" target="_blank" rel="noopener noreferrer" class="text-success fw-semibold text-decoration-none"><i class="bi bi-link-45deg me-1"></i>Open Group Invite Link ↗</a></div>` : ''}
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" id="btn-sync-wa-group" data-group-id="${grp.id}" class="btn btn-outline-success btn-sm fw-semibold">
+                  <i class="bi bi-arrow-repeat me-1"></i>Sync Roster
+                </button>
+                <a href="${API_BASE}/whatsapp-groups/${grp.id}/contacts.vcf" class="btn btn-outline-primary btn-sm fw-semibold">
+                  <i class="bi bi-person-lines-fill me-1"></i>Download .VCF
+                </a>
+                <button type="button" id="btn-config-wa-group" class="btn btn-light border btn-sm fw-semibold">
+                  <i class="bi bi-gear me-1"></i>Configure
+                </button>
+                <button type="button" id="btn-toggle-wa-members" class="btn btn-light border btn-sm fw-semibold">
+                  <i class="bi bi-people me-1"></i>${state.showWaMembers ? 'Hide' : 'View'} Roster (${(grp.members || []).length})
+                </button>
+              </div>
+            </div>
+
+            ${state.showWaMembers ? `
+              <div class="mt-3 pt-3 border-top">
+                <div class="table-responsive" style="max-height: 240px;">
+                  <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light">
+                      <tr><th>Role</th><th>Member</th><th>Details</th><th>WhatsApp</th></tr>
+                    </thead>
+                    <tbody>
+                      ${(grp.members || []).map((m) => `
+                        <tr>
+                          <td><span class="badge ${m.member_type === 'TEACHER' ? 'text-bg-primary' : 'text-bg-success-subtle text-success-emphasis'}">${esc(m.member_type)}</span></td>
+                          <td class="fw-semibold">${esc(m.name)}</td>
+                          <td class="text-muted">${esc(m.subtitle || '')}</td>
+                          <td class="font-monospace">${m.wa_phone ? `+${esc(m.wa_phone)}` : '<span class="text-muted">No WA / No Consent</span>'}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>` : ''}
+          </div>
+        </div>` : ''}
+
+      ${mgmt && (cal.due_reminders || []).length > 0 ? `
+        <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 rounded-4 border-warning-subtle">
+          <div class="small fw-semibold">
+            <i class="bi bi-bell-fill me-1"></i>${cal.due_reminders.length} upcoming event reminder(s) are due to send to the WhatsApp group.
+          </div>
+          <button type="button" id="btn-run-due-reminders" class="btn btn-warning btn-sm fw-bold">
+            Run Due Reminders Now
+          </button>
+        </div>` : ''}
+
+      <!-- Event Type Filter Pills -->
+      <div class="d-flex flex-wrap gap-1 mb-3">
+        ${['ALL', 'EXAM', 'EVENT', 'HOLIDAY', 'PTM', 'ASSIGNMENT', 'SPORTS', 'OTHER'].map((t) => `
+          <button type="button" class="btn btn-sm ${filter === t ? 'btn-dark' : 'btn-light border'} btn-cal-filter fw-semibold" data-cal-type="${t}">
+            ${t === 'ALL' ? `All (${allEvents.length})` : t}
+          </button>`).join('')}
+      </div>
+
+      ${events.length === 0 ? `
+        <div class="alert alert-light border text-center py-5 text-muted">No calendar events matching this filter.</div>
+      ` : `<div class="row g-3 mb-4">
+        ${events.map((ev) => `
+          <div class="col-12 col-md-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-body d-flex flex-column justify-content-between">
+                <div>
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                      <span class="badge ${typeBadge(ev.event_type)}">${esc(ev.event_type)}</span>
+                      <span class="badge text-bg-light border text-dark">${ev.grade === 'ALL' ? 'All Classes' : `Class ${esc(ev.grade)}`}</span>
+                      ${ev.is_reminder_due ? '<span class="badge text-bg-warning">Reminder Due</span>' : ''}
+                    </div>
+                    <span class="small font-monospace fw-bold text-primary">${esc(ev.event_date)}</span>
+                  </div>
+                  <h6 class="fw-bold mb-1">${esc(ev.title)}</h6>
+                  <div class="small text-muted mb-2">
+                    ${ev.event_time ? `<i class="bi bi-clock me-1"></i>${esc(ev.event_time)}${ev.end_time ? `–${esc(ev.end_time)}` : ''} ` : ''}
+                    ${ev.venue ? `<i class="bi bi-geo-alt ms-2 me-1"></i>${esc(ev.venue)}` : ''}
+                  </div>
+                  ${ev.description ? `<p class="small text-muted mb-3">${esc(ev.description)}</p>` : ''}
+                </div>
+
+                <div class="pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                  <small class="text-muted">
+                    ${ev.reminder_count > 0 ? `<i class="bi bi-check2-circle text-success me-1"></i>Sent ${ev.reminder_count}× (${esc(ev.reminder_sent_at || '')})` : `Remind ${ev.remind_days_before}d before`}
+                  </small>
+                  ${mgmt ? `
+                    <div class="btn-group btn-group-sm">
+                      <button type="button" class="btn btn-outline-success btn-open-send-rem" data-event-id="${ev.id}">
+                        <i class="bi bi-whatsapp me-1"></i>Remind
+                      </button>
+                      <button type="button" class="btn btn-outline-primary btn-edit-cal-event" data-event-id="${ev.id}">
+                        <i class="bi bi-pencil"></i>
+                      </button>
+                      <button type="button" class="btn btn-outline-danger btn-del-cal-event" data-event-id="${ev.id}" data-title="${esc(ev.title)}">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </div>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>`).join('')}
+      </div>`}
+
+      ${mgmt && (cal.reminder_logs || []).length > 0 ? `
+        <div class="card border-0 shadow-sm rounded-4">
+          <div class="card-header bg-white fw-bold small text-uppercase text-muted">Recent WhatsApp Reminder Dispatch Log</div>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 small">
+              <thead class="table-light"><tr><th>Sent At</th><th>Event</th><th>Scope</th><th>Recipients</th><th>Status</th></tr></thead>
+              <tbody>
+                ${cal.reminder_logs.slice(0, 8).map((lg) => `
+                  <tr>
+                    <td class="font-monospace text-muted">${esc(lg.sent_at)}</td>
+                    <td class="fw-semibold">${esc(lg.event_title || 'Event')}</td>
+                    <td><span class="badge text-bg-light border text-dark">${esc(lg.grade)}</span></td>
+                    <td>${lg.recipient_count}</td>
+                    <td><span class="badge text-bg-success-subtle text-success-emphasis">${esc(lg.delivery_status)}</span></td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
     `;
   }
 
@@ -1480,6 +1834,146 @@
     w.document.close();
   }
 
+
+  function openIssueCertModal() {
+    const sel = document.getElementById('cert-student-id');
+    if (sel) {
+      sel.innerHTML = state.students.length
+        ? state.students.map((s) => `<option value="${s.id}">#${esc(s.roll_no)} — ${esc(s.full_name)}</option>`).join('')
+        : '<option value="">No students in active class</option>';
+    }
+    document.getElementById('form-issue-cert')?.reset();
+    showModal('issueCertModal');
+  }
+
+  function openPreviewCertModal(cert) {
+    if (!cert) return;
+    state.previewCert = cert;
+    const p = cert.payload || {};
+    const verifyPayload = `SHIKSHALITE|CERT|${cert.serial_no}|${p.school_udise || state.school?.udise || ''}|${cert.student_name}|${cert.cert_type}|${cert.issued_date}`;
+    const qrSrc = qrToSvgDataUrl(verifyPayload);
+
+    document.getElementById('preview-cert-title').innerHTML = `<i class="bi bi-file-earmark-check text-primary me-2"></i>${esc(certTypeLabel(cert.cert_type))} — ${esc(cert.serial_no)}`;
+    document.getElementById('preview-cert-body').innerHTML = `
+      <div class="sl-cert-paper p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 pb-3 border-bottom">
+          <div>
+            <div class="small text-uppercase fw-bold text-primary">Official School Document</div>
+            <h4 class="fw-bold mb-0">${esc(p.school_name || state.school?.name || 'School')}</h4>
+            <div class="small text-muted">UDISE: <span class="font-monospace">${esc(p.school_udise || state.school?.udise || '—')}</span>${p.school_address ? ` • ${esc(p.school_address)}` : ''}</div>
+          </div>
+          <div class="text-end small">
+            <div class="badge text-bg-success mb-1">${esc(cert.status)}</div>
+            <div class="font-monospace fw-bold">${esc(cert.serial_no)}</div>
+            <div class="text-muted">Issued: ${esc(cert.issued_date)}</div>
+          </div>
+        </div>
+
+        <div class="text-center my-4">
+          <h5 class="fw-bold text-uppercase mb-1" style="letter-spacing: 0.06em;">${esc(certTypeLabel(cert.cert_type))}</h5>
+          <div class="small text-muted">To Whomsoever It May Concern</div>
+        </div>
+
+        <p class="lh-lg mb-3">
+          This is to certify that <strong>${esc(cert.student_name)}</strong>
+          (Roll No: <strong class="font-monospace">${esc(cert.roll_no)}</strong>, Class: <strong>${esc(cert.grade)}</strong>)
+          ${p.father_name ? `, son/daughter of <strong>${esc(p.father_name)}</strong>` : ''}${p.mother_name ? ` &amp; <strong>${esc(p.mother_name)}</strong>` : ''},
+          is a bonafide student of <strong>${esc(p.school_name || state.school?.name || 'this institution')}</strong>.
+          ${p.dob ? ` Date of Birth as per school register: <strong class="font-monospace">${esc(p.dob)}</strong>.` : ''}
+          ${p.conduct ? ` Their character and conduct during study has been <strong>${esc(p.conduct)}</strong>.` : ''}
+          ${p.purpose ? ` Issued for: <strong>${esc(p.purpose)}</strong>.` : ''}
+          ${p.leaving_reason ? ` Reason for leaving: <strong>${esc(p.leaving_reason)}</strong>.` : ''}
+          ${cert.cert_type === 'FEE_CLEARANCE' ? ` Current Fee Clearance Status: <strong>${esc(p.fee_status || 'CLEARED')}</strong>.` : ''}
+        </p>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 pt-3 border-top">
+          <div class="d-flex align-items-center gap-3">
+            <div class="sl-cert-qr"><img src="${qrSrc}" alt="Certificate QR Code" /></div>
+            <div class="small text-muted">
+              <div class="fw-bold text-dark">Offline Tamper-Evident QR</div>
+              <div>Scan or verify serial <span class="font-monospace fw-bold">${esc(cert.serial_no)}</span></div>
+              <div>Generated via ShikshaLite by Rabsen</div>
+            </div>
+          </div>
+          <div class="text-center">
+            <div class="border-top border-dark pt-1 px-4 small fw-bold">Principal / Headmaster</div>
+            <div class="small text-muted">Seal &amp; Signature</div>
+          </div>
+        </div>
+      </div>
+    `;
+    showModal('previewCertModal');
+  }
+
+  function printPreviewCertificate() {
+    const cert = state.previewCert;
+    const bodyEl = document.getElementById('preview-cert-body');
+    if (!cert || !bodyEl) return;
+    const w = window.open('', '_blank', 'width=840,height=720');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>${esc(cert.serial_no)} - ${esc(certTypeLabel(cert.cert_type))}</title>
+      <link rel="stylesheet" href="/static/vendor/bootstrap.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
+      <link rel="stylesheet" href="/static/dashboard.css" />
+      <style>body{background:#fff;padding:32px;}</style></head>
+      <body>${bodyEl.innerHTML}<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
+    w.document.close();
+  }
+
+  function openEditPtmSlotModal(slotId) {
+    const sl = state.ptmSlots.find((x) => Number(x.id) === Number(slotId));
+    if (!sl) return;
+    document.getElementById('edit-ptm-id').value = String(sl.id);
+    document.getElementById('edit-ptm-title').innerHTML = `<i class="bi bi-pencil-square text-primary me-2"></i>${esc(sl.full_name)} (Roll #${esc(sl.roll_no)})`;
+    document.getElementById('edit-ptm-subtitle').textContent = `PTM Date: ${sl.ptm_date} • Class ${sl.grade}`;
+    document.getElementById('edit-ptm-start').value = sl.start_time || '10:00';
+    document.getElementById('edit-ptm-end').value = sl.end_time || '10:10';
+    document.getElementById('edit-ptm-room').value = sl.room || '';
+    document.getElementById('edit-ptm-status').value = sl.status || 'SCHEDULED';
+    showModal('editPtmSlotModal');
+  }
+
+  function openCalendarEventModal(ev = null) {
+    const isEdit = Boolean(ev);
+    document.getElementById('cal-event-id').value = isEdit ? String(ev.id) : '';
+    document.getElementById('cal-modal-title').innerHTML = `<i class="bi bi-calendar-plus text-success me-2"></i>${isEdit ? 'Edit Calendar Event' : 'Add Calendar Event / Exam'}`;
+    document.getElementById('cal-type').value = isEdit ? (ev.event_type || 'EVENT') : 'EVENT';
+    document.getElementById('cal-grade').value = isEdit ? (ev.grade || 'ALL') : state.activeGrade;
+    document.getElementById('cal-remind-days').value = isEdit ? String(ev.remind_days_before ?? 1) : '1';
+    document.getElementById('cal-title').value = isEdit ? (ev.title || '') : '';
+    document.getElementById('cal-date').value = isEdit ? (ev.event_date || todayIso()) : todayIso();
+    document.getElementById('cal-start-time').value = isEdit ? (ev.event_time || '') : '09:30';
+    document.getElementById('cal-end-time').value = isEdit ? (ev.end_time || '') : '11:00';
+    document.getElementById('cal-venue').value = isEdit ? (ev.venue || '') : '';
+    document.getElementById('cal-desc').value = isEdit ? (ev.description || '') : '';
+    document.getElementById('cal-send-now').checked = false;
+    document.getElementById('cal-send-now-wrap').classList.toggle('d-none', isEdit);
+    showModal('calendarEventModal');
+  }
+
+  function openSendReminderModal(eventId) {
+    const ev = (state.calendarData?.events || []).find((e) => Number(e.id) === Number(eventId));
+    if (!ev) return;
+    document.getElementById('rem-event-id').value = String(ev.id);
+    document.getElementById('rem-modal-title').innerHTML = `<i class="bi bi-whatsapp text-success me-2"></i>Remind: ${esc(ev.title)}`;
+    document.getElementById('rem-modal-subtitle').textContent = `${ev.event_type} • ${ev.event_date} • Scope: ${ev.grade === 'ALL' ? 'All Classes' : `Class ${ev.grade}`}`;
+    document.getElementById('rem-message').value = ev.reminder_preview || `${ev.title} on ${ev.event_date}`;
+    const resBox = document.getElementById('rem-dispatch-result');
+    resBox.classList.add('d-none');
+    resBox.innerHTML = '';
+    showModal('sendReminderModal');
+  }
+
+  function openWaGroupModal() {
+    const grp = state.waGroups?.active_group;
+    if (!grp) return;
+    document.getElementById('wag-id').value = String(grp.id);
+    document.getElementById('wag-name').value = grp.group_name || '';
+    document.getElementById('wag-invite').value = grp.invite_link || '';
+    document.getElementById('wag-webhook').value = grp.webhook_url || '';
+    document.getElementById('wag-auto-remind').checked = grp.auto_remind_enabled !== false;
+    showModal('waGroupModal');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -1568,6 +2062,120 @@
     document.querySelectorAll('.btn-open-stu-fee').forEach((b) => {
       b.addEventListener('click', () => openStudentFeeModal(b.dataset.stuId));
     });
+
+    // Certificates bindings
+    document.getElementById('btn-open-issue-cert')?.addEventListener('click', openIssueCertModal);
+    document.getElementById('btn-open-verify-cert')?.addEventListener('click', () => {
+      document.getElementById('verify-serial-input').value = '';
+      document.getElementById('verify-cert-result').innerHTML = '';
+      showModal('verifyCertModal');
+    });
+    document.querySelectorAll('.btn-preview-cert').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cert = state.certificates.find((c) => Number(c.id) === Number(b.dataset.certId));
+        if (cert) openPreviewCertModal(cert);
+      });
+    });
+    document.querySelectorAll('.btn-del-cert').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Delete certificate ${b.dataset.serial}?`)) return;
+        try {
+          await api(`/certificates/${b.dataset.certId}`, { method: 'DELETE' });
+          showToast('Certificate deleted', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+
+    // PTM bindings
+    document.getElementById('btn-open-generate-ptm')?.addEventListener('click', () => {
+      document.getElementById('ptm-gen-date').value = todayIso();
+      document.getElementById('ptm-gen-room').value = `Room ${state.activeGrade}`;
+      showModal('generatePtmModal');
+    });
+    document.getElementById('btn-clear-ptm')?.addEventListener('click', async () => {
+      if (!window.confirm(`Clear all PTM slots for Class ${state.activeGrade}?`)) return;
+      try {
+        const qs = new URLSearchParams({ grade: state.activeGrade });
+        if (state.school?.id) qs.set('school_id', String(state.school.id));
+        await api(`/ptm-slots?${qs.toString()}`, { method: 'DELETE' });
+        showToast('PTM slots cleared', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.querySelectorAll('.btn-edit-ptm').forEach((b) => {
+      b.addEventListener('click', () => openEditPtmSlotModal(b.dataset.slotId));
+    });
+    document.querySelectorAll('.btn-wa-ptm').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const sl = state.ptmSlots.find((x) => Number(x.id) === Number(b.dataset.slotId));
+        if (!sl) return;
+        const stu = state.students.find((s) => Number(s.id) === Number(sl.student_id));
+        const rec = stu?.alert_contacts?.recipients?.[0] || null;
+        const msg = `Namaste! PTM slot for ${sl.full_name} (Class ${sl.grade}, Roll #${sl.roll_no}) at ${state.school?.short_name || 'School'}: Date ${sl.ptm_date}, Time ${sl.start_time}-${sl.end_time}, ${sl.room || 'Classroom'}.`;
+        const waUrl = rec?.wa_phone
+          ? `https://wa.me/${rec.wa_phone}?text=${encodeURIComponent(msg)}`
+          : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        if (sl.status === 'SCHEDULED') {
+          try {
+            await api(`/ptm-slots/${sl.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'SENT' }) });
+            await loadAllData();
+          } catch (_) {}
+        }
+      });
+    });
+
+    // Calendar & WhatsApp Group bindings
+    document.getElementById('btn-open-add-cal-event')?.addEventListener('click', () => openCalendarEventModal(null));
+    document.getElementById('btn-config-wa-group')?.addEventListener('click', openWaGroupModal);
+    document.getElementById('btn-toggle-wa-members')?.addEventListener('click', () => {
+      state.showWaMembers = !state.showWaMembers;
+      renderView();
+    });
+    document.getElementById('btn-sync-wa-group')?.addEventListener('click', async (e) => {
+      const gid = e.currentTarget.dataset.groupId;
+      try {
+        await api(`/whatsapp-groups/${gid}/sync`, { method: 'POST' });
+        showToast('WhatsApp Group roster synced!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.getElementById('btn-run-due-reminders')?.addEventListener('click', async () => {
+      try {
+        const qs = new URLSearchParams({ grade: state.activeGrade });
+        if (state.school?.id) qs.set('school_id', String(state.school.id));
+        const res = await api(`/calendar/reminders/run-due?${qs.toString()}`, { method: 'POST' });
+        showToast(`Dispatched ${res?.dispatched_count || 0} due reminder(s)!`);
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.querySelectorAll('.btn-cal-filter').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.calendarTypeFilter = b.dataset.calType || 'ALL';
+        renderView();
+      });
+    });
+    document.querySelectorAll('.btn-edit-cal-event').forEach((b) => {
+      b.addEventListener('click', () => {
+        const ev = (state.calendarData?.events || []).find((x) => Number(x.id) === Number(b.dataset.eventId));
+        if (ev) openCalendarEventModal(ev);
+      });
+    });
+    document.querySelectorAll('.btn-open-send-rem').forEach((b) => {
+      b.addEventListener('click', () => openSendReminderModal(b.dataset.eventId));
+    });
+    document.querySelectorAll('.btn-del-cal-event').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Delete event "${b.dataset.title}"?`)) return;
+        try {
+          await api(`/calendar/events/${b.dataset.eventId}`, { method: 'DELETE' });
+          showToast('Event deleted', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+
 
     document.querySelectorAll('.btn-toggle-diary').forEach((b) => {
       b.addEventListener('click', async () => {
@@ -1914,6 +2522,192 @@
         });
         hideModal('studentFeeModal');
         showToast(addPay > 0 ? `Recorded ${formatINR(addPay)} payment!` : 'Fee record saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+
+    // Issue Official Certificate
+    document.getElementById('form-issue-cert')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const stuId = Number(document.getElementById('cert-student-id').value);
+      if (!stuId) { showToast('Select a student first.', 'warning'); return; }
+      try {
+        const created = await api('/certificates', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            student_id: stuId,
+            cert_type: document.getElementById('cert-type').value,
+            conduct: document.getElementById('cert-conduct').value,
+            purpose: document.getElementById('cert-purpose').value.trim(),
+            leaving_reason: document.getElementById('cert-leaving-reason').value.trim(),
+          }),
+        });
+        hideModal('issueCertModal');
+        showToast(`Issued ${created.serial_no}!`);
+        await loadAllData();
+        openPreviewCertModal(created);
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Verify Certificate Serial
+    document.getElementById('form-verify-cert')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const serial = document.getElementById('verify-serial-input').value.trim();
+      const out = document.getElementById('verify-cert-result');
+      if (!serial || !out) return;
+      try {
+        const res = await api(`/certificates/verify/${encodeURIComponent(serial)}`);
+        if (res.valid) {
+          out.innerHTML = `
+            <div class="alert alert-success mb-0 small">
+              <div class="fw-bold mb-1"><i class="bi bi-check-circle-fill me-1"></i>VALID OFFICIAL CERTIFICATE</div>
+              <div><strong>Serial:</strong> <span class="font-monospace">${esc(res.serial_no)}</span></div>
+              <div><strong>Type:</strong> ${esc(certTypeLabel(res.cert_type))}</div>
+              <div><strong>Student:</strong> ${esc(res.student_name)} (Class ${esc(res.grade)})</div>
+              <div><strong>School:</strong> ${esc(res.school_name)} (UDISE: ${esc(res.school_udise)})</div>
+              <div><strong>Issued:</strong> ${esc(res.issued_date)}</div>
+            </div>`;
+        } else {
+          out.innerHTML = `<div class="alert alert-danger mb-0 small"><i class="bi bi-x-circle-fill me-1"></i>${esc(res.detail || 'Certificate not found or invalid.')}</div>`;
+        }
+      } catch (err) {
+        out.innerHTML = `<div class="alert alert-danger mb-0 small">${esc(err.message)}</div>`;
+      }
+    });
+
+    document.getElementById('btn-print-cert')?.addEventListener('click', printPreviewCertificate);
+
+    // Generate PTM Slots
+    document.getElementById('form-generate-ptm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const created = await api('/ptm-slots/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            ptm_date: document.getElementById('ptm-gen-date').value,
+            start_time: document.getElementById('ptm-gen-start').value,
+            duration_mins: Number(document.getElementById('ptm-gen-duration').value || 10),
+            room: document.getElementById('ptm-gen-room').value.trim(),
+          }),
+        });
+        hideModal('generatePtmModal');
+        showToast(`Generated ${Array.isArray(created) ? created.length : 0} PTM slot(s)!`);
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Edit PTM Slot
+    document.getElementById('form-edit-ptm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('edit-ptm-id').value;
+      if (!id) return;
+      try {
+        await api(`/ptm-slots/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            start_time: document.getElementById('edit-ptm-start').value,
+            end_time: document.getElementById('edit-ptm-end').value,
+            room: document.getElementById('edit-ptm-room').value.trim(),
+            status: document.getElementById('edit-ptm-status').value,
+          }),
+        });
+        hideModal('editPtmSlotModal');
+        showToast('PTM slot updated!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save Calendar Event (Add or Edit)
+    document.getElementById('form-calendar-event')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const evId = document.getElementById('cal-event-id').value.trim();
+      const payload = {
+        school_id: state.school?.id,
+        grade: document.getElementById('cal-grade').value || 'ALL',
+        event_type: document.getElementById('cal-type').value,
+        title: document.getElementById('cal-title').value.trim(),
+        description: document.getElementById('cal-desc').value.trim(),
+        event_date: document.getElementById('cal-date').value,
+        event_time: document.getElementById('cal-start-time').value,
+        end_time: document.getElementById('cal-end-time').value,
+        venue: document.getElementById('cal-venue').value.trim(),
+        remind_days_before: Number(document.getElementById('cal-remind-days').value || 1),
+      };
+      try {
+        if (evId) {
+          delete payload.school_id;
+          await api(`/calendar/events/${evId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          showToast('Calendar event updated!');
+        } else {
+          payload.send_reminder_now = document.getElementById('cal-send-now').checked;
+          await api('/calendar/events', { method: 'POST', body: JSON.stringify(payload) });
+          showToast('Calendar event added!');
+        }
+        hideModal('calendarEventModal');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Send WhatsApp Group Reminder
+    document.getElementById('form-send-reminder')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const evId = document.getElementById('rem-event-id').value;
+      if (!evId) return;
+      try {
+        const res = await api(`/calendar/events/${evId}/send-reminder`, {
+          method: 'POST',
+          body: JSON.stringify({
+            custom_message: document.getElementById('rem-message').value.trim(),
+            actor: state.session?.display_name || 'School Management',
+          }),
+        });
+        const box = document.getElementById('rem-dispatch-result');
+        const links = res.member_dispatch_links || [];
+        box.classList.remove('d-none');
+        box.innerHTML = `
+          <div class="alert alert-success small mb-2">
+            <div class="fw-bold mb-1"><i class="bi bi-check-circle-fill me-1"></i>Reminder Logged (${esc(res.delivery_status)})</div>
+            <div>Group: <strong>${esc(res.group?.group_name || 'Class Group')}</strong> • ${links.length} reachable member(s)</div>
+            <div class="mt-2 d-flex flex-wrap gap-2">
+              <a href="${esc(res.whatsapp_share_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-whatsapp me-1"></i>Share to WhatsApp Group ↗
+              </a>
+              ${res.group?.invite_link ? `<a href="${esc(res.group.invite_link)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm">Open Group Link ↗</a>` : ''}
+            </div>
+          </div>
+          ${links.length ? `
+            <div class="border rounded-3 p-2 bg-light" style="max-height: 170px; overflow-y: auto;">
+              <div class="small fw-bold text-muted mb-1">1-Tap Individual Member Dispatch:</div>
+              <div class="d-flex flex-wrap gap-1">
+                ${links.slice(0, 24).map((m) => `<a href="${esc(m.wa_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.72rem;">${esc(m.name.slice(0, 28))} ↗</a>`).join('')}
+              </div>
+            </div>` : ''}`;
+        showToast('Reminder logged & WhatsApp links ready!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save WhatsApp Group Config
+    document.getElementById('form-wa-group')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const gid = document.getElementById('wag-id').value;
+      if (!gid) return;
+      try {
+        await api(`/whatsapp-groups/${gid}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            group_name: document.getElementById('wag-name').value.trim(),
+            invite_link: document.getElementById('wag-invite').value.trim(),
+            webhook_url: document.getElementById('wag-webhook').value.trim(),
+            auto_remind_enabled: document.getElementById('wag-auto-remind').checked,
+          }),
+        });
+        hideModal('waGroupModal');
+        showToast('WhatsApp Group settings saved!');
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }
     });
