@@ -1055,7 +1055,7 @@
     renderView();
   }
 
-  function renderOverviewLeaveCard() {
+  function renderOverviewLeaveCard(extraCardClass = 'mt-3 mb-2') {
     const dismissed = getDismissedTasksSet();
     const visibleLeaves = (state.leaves || []).filter((lv) => !(isCompletedLeave(lv) && dismissed.has(`leave:${lv.id}`)));
     const items = visibleLeaves.slice(0, 5);
@@ -1067,7 +1067,7 @@
     }[st] || 'text-bg-warning');
 
     return `
-      <div class="card border-0 shadow-sm rounded-4 mt-3 mb-2">
+      <div class="card border-0 shadow-sm rounded-4 ${extraCardClass}">
         <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
           <div class="d-flex align-items-center gap-2">
             <span class="fw-bold"><i class="bi bi-calendar2-check-fill text-info me-2"></i>Leave Requests</span>
@@ -1466,27 +1466,9 @@
           </div>
         </div>
         <div class="col-lg-6">
-          <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
-              <span class="fw-bold"><i class="bi bi-heart-pulse-fill text-danger me-2"></i>Supportive Attendance Watchlist (${alerts.length})</span>
-              <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="attendance">Attendance</button>
-            </div>
-            <div class="card-body">
-              ${alerts.length === 0
-                ? '<div class="text-center py-4 text-success small fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Zero chronic absenteeism alerts in Class ' + esc(state.activeGrade) + '!</div>'
-                : `<div class="d-grid gap-2">${alerts.slice(0, 3).map((al) => `
-                    <div class="p-2 rounded-3 border bg-warning-subtle d-flex justify-content-between align-items-center gap-2">
-                      <div>
-                        <div class="fw-semibold small text-dark">#${esc(al.roll_no)} ${esc(al.full_name)}</div>
-                        <div class="text-muted" style="font-size: 0.75rem;">${esc((al.reasons || []).join(' • '))}</div>
-                      </div>
-                      <span class="badge text-bg-danger">${al.attendance_rate}%</span>
-                    </div>`).join('')}</div>`}
-            </div>
-          </div>
+          ${renderOverviewLeaveCard('h-100')}
         </div>
       </div>
-      ${renderOverviewLeaveCard()}
         ${renderModuleLauncherGrid()}
     `;
   }
