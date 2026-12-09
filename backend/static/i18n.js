@@ -320,7 +320,12 @@
   "Guardian & Date": "अभिभावक एवं तिथि",
   "Monthly Rate": "मासिक दर",
   "View All": "सभी देखें",
-  "No Logs": "कोई लॉग नहीं"
+  "No Logs": "कोई लॉग नहीं",
+  "Back to Dashboard": "डैशबोर्ड पर वापस जाएँ",
+  "Good Morning": "सुप्रभात",
+  "Good Afternoon": "नमस्कार",
+  "Good Evening": "शुभ संध्या",
+  "Good Night": "शुभ रात्रि"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -633,7 +638,12 @@
   "Guardian & Date": "ರಕ್ಷಕರು ಮತ್ತು ದಿನಾಂಕ",
   "Monthly Rate": "ಮಾಸಿಕ ದರ",
   "View All": "ಎಲ್ಲಾ ನೋಡಿ",
-  "No Logs": "ದಾಖಲೆಗಳಿಲ್ಲ"
+  "No Logs": "ದಾಖಲೆಗಳಿಲ್ಲ",
+  "Back to Dashboard": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್‌ಗೆ ಹಿಂತಿರುಗಿ",
+  "Good Morning": "ಶುಭೋದಯ",
+  "Good Afternoon": "ಶುಭ ಮಧ್ಯಾಹ್ನ",
+  "Good Evening": "ಶುಭ ಸಂಜೆ",
+  "Good Night": "ಶುಭ ರಾತ್ರಿ"
 },
   };
 

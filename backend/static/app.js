@@ -502,16 +502,7 @@
     if (personaBadge && personaLabel) {
       personaBadge.innerHTML = `<i class="bi ${persona.icon}"></i><span>${esc(persona.pillLabel)}</span>`;
     }
-    const sbTitle = document.getElementById('sidebar-persona-title');
-    const sbTag = document.getElementById('sidebar-persona-tag');
-    const sbSub = document.getElementById('sidebar-persona-sub');
-    if (sbTitle) sbTitle.textContent = persona.sidebarTitle;
-    if (sbTag) {
-      sbTag.textContent = persona.sidebarTag;
-      sbTag.className = `badge rounded-pill ${persona.badgeClass}`;
-      sbTag.style.fontSize = '0.65rem';
-    }
-    if (sbSub) sbSub.textContent = persona.sidebarSub;
+    refreshLiveGreetings();
 
     if (nameEl && sc) nameEl.textContent = sc.short_name || sc.name || 'ShikshaLite';
     if (udiseEl && sc) udiseEl.textContent = `UDISE: ${sc.udise || '—'}`;
@@ -552,42 +543,41 @@
     return true;
   }
 
+  function getTimeGreetingParts() {
+    const hr = new Date().getHours();
+    if (hr >= 5 && hr < 12) return { greeting: 'Good Morning', icon: 'bi-sunrise-fill' };
+    if (hr >= 12 && hr < 17) return { greeting: 'Good Afternoon', icon: 'bi-sun-fill' };
+    if (hr >= 17 && hr < 21) return { greeting: 'Good Evening', icon: 'bi-sunset-fill' };
+    return { greeting: 'Good Night', icon: 'bi-moon-stars-fill' };
+  }
+
+  function getLoggedInUserName() {
+    return (state.session?.display_name || '').trim() || 'User';
+  }
+
+  function renderGreetingInnerHtml() {
+    const { greeting, icon } = getTimeGreetingParts();
+    const userName = getLoggedInUserName();
+    return `<i class="bi ${icon}"></i><span>${esc(greeting)}, ${esc(userName)}</span>`;
+  }
+
+  function refreshLiveGreetings() {
+    const html = renderGreetingInnerHtml();
+    document.querySelectorAll('.sl-live-greeting').forEach((el) => {
+      el.innerHTML = html;
+      window.SL_I18N?.apply(el);
+    });
+  }
+
+  if (!window.__slGreetingTimer) {
+    window.__slGreetingTimer = setInterval(refreshLiveGreetings, 30000);
+  }
+
   function renderNav() {
     const visibleItems = NAV_ITEMS.filter(isNavItemVisible);
     if (!visibleItems.some((i) => i.id === state.activeTab)) {
       state.activeTab = 'overview';
     }
-    const buildLinks = (isMobile) => {
-      let lastGroup = '';
-      return visibleItems.map((item) => {
-        const active = item.id === state.activeTab ? 'active' : '';
-        const dismiss = isMobile ? 'data-bs-dismiss="offcanvas"' : '';
-        const groupHdr = item.group && item.group !== lastGroup
-          ? `<div class="sl-nav-group-label">${esc(item.group)}</div>`
-          : '';
-        lastGroup = item.group || lastGroup;
-        return `
-          ${groupHdr}
-          <a href="#${item.id}" class="nav-link sl-nav-link ${active}" data-nav-tab="${item.id}" ${dismiss}>
-            <span class="sl-nav-icon-box"><i class="bi ${item.icon} ${item.color}"></i></span>
-            <span class="text-truncate">${esc(item.label)}</span>
-          </a>`;
-      }).join('');
-    };
-
-    const dNav = document.getElementById('desktop-nav');
-    const mNav = document.getElementById('mobile-nav');
-    if (dNav) dNav.innerHTML = buildLinks(false);
-    if (mNav) mNav.innerHTML = buildLinks(true);
-
-    document.querySelectorAll('[data-nav-tab]').forEach((el) => {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        state.activeTab = el.dataset.navTab;
-        renderNav();
-        renderView();
-      });
-    });
     window.SL_I18N?.apply(document.body);
   }
 
@@ -794,30 +784,44 @@
   }
 
   // ---------- View Renderers ----------
+  function renderModuleBackBar() {
+    return `
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 no-print">
+        <button type="button" class="btn btn-light border btn-sm fw-semibold shadow-sm" data-jump-tab="overview">
+          <i class="bi bi-arrow-left me-1"></i>Back to Dashboard
+        </button>
+        <span class="sl-role-pill sl-live-greeting">${renderGreetingInnerHtml()}</span>
+      </div>
+    `;
+  }
+
   function renderView() {
     const root = document.getElementById('main-viewport');
     if (!root) return;
-    if (state.activeTab === 'management_details') root.innerHTML = viewManagementDetails();
-    else if (state.activeTab === 'teacher_details') root.innerHTML = viewTeacherDetails();
-    else if (state.activeTab === 'students') root.innerHTML = viewStudentDetails();
-    else if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
-    else if (state.activeTab === 'reports') root.innerHTML = viewReports();
-    else if (state.activeTab === 'analytics') root.innerHTML = viewAnalytics();
-    else if (state.activeTab === 'fees') root.innerHTML = viewFees();
-    else if (state.activeTab === 'certs') root.innerHTML = viewCertificates();
-    else if (state.activeTab === 'ptm') root.innerHTML = viewPtm();
-    else if (state.activeTab === 'hpc') root.innerHTML = viewParakhHpc();
-    else if (state.activeTab === 'dpdp') root.innerHTML = viewDpdpVault();
-    else if (state.activeTab === 'teachers') root.innerHTML = viewTeachersAndReviews();
-    else if (state.activeTab === 'calendar') root.innerHTML = viewCalendar();
-    else if (state.activeTab === 'diary') root.innerHTML = viewDiary();
-    else if (state.activeTab === 'notices') root.innerHTML = viewNotices();
-    else if (state.activeTab === 'leaves') root.innerHTML = viewLeaves();
-    else if (state.activeTab === 'schedule') root.innerHTML = viewSchedule();
-    else if (state.activeTab === 'udise') root.innerHTML = viewUdiseValidator();
-    else if (state.activeTab === 'permissions') root.innerHTML = viewRolePermissions();
-    else if (state.activeTab === 'activity') root.innerHTML = viewActivityLogs();
-    else root.innerHTML = viewOverview();
+    let bodyHtml = '';
+    if (state.activeTab === 'management_details') bodyHtml = viewManagementDetails();
+    else if (state.activeTab === 'teacher_details') bodyHtml = viewTeacherDetails();
+    else if (state.activeTab === 'students') bodyHtml = viewStudentDetails();
+    else if (state.activeTab === 'attendance') bodyHtml = viewAttendance();
+    else if (state.activeTab === 'reports') bodyHtml = viewReports();
+    else if (state.activeTab === 'analytics') bodyHtml = viewAnalytics();
+    else if (state.activeTab === 'fees') bodyHtml = viewFees();
+    else if (state.activeTab === 'certs') bodyHtml = viewCertificates();
+    else if (state.activeTab === 'ptm') bodyHtml = viewPtm();
+    else if (state.activeTab === 'hpc') bodyHtml = viewParakhHpc();
+    else if (state.activeTab === 'dpdp') bodyHtml = viewDpdpVault();
+    else if (state.activeTab === 'teachers') bodyHtml = viewTeachersAndReviews();
+    else if (state.activeTab === 'calendar') bodyHtml = viewCalendar();
+    else if (state.activeTab === 'diary') bodyHtml = viewDiary();
+    else if (state.activeTab === 'notices') bodyHtml = viewNotices();
+    else if (state.activeTab === 'leaves') bodyHtml = viewLeaves();
+    else if (state.activeTab === 'schedule') bodyHtml = viewSchedule();
+    else if (state.activeTab === 'udise') bodyHtml = viewUdiseValidator();
+    else if (state.activeTab === 'permissions') bodyHtml = viewRolePermissions();
+    else if (state.activeTab === 'activity') bodyHtml = viewActivityLogs();
+    else bodyHtml = viewOverview();
+
+    root.innerHTML = state.activeTab === 'overview' ? bodyHtml : `${renderModuleBackBar()}${bodyHtml}`;
     root.classList.remove('sl-view-enter');
     void root.offsetWidth;
     root.classList.add('sl-view-enter');
@@ -827,6 +831,14 @@
 
   function renderModuleLauncherGrid() {
     const visibleModules = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+    const grouped = new Map();
+    visibleModules.forEach((m) => {
+      const cat = m.group || 'General';
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(m);
+    });
+    const sortedCategories = Array.from(grouped.keys()).sort((a, b) => a.localeCompare(b));
+
     return `
       <div class="d-flex justify-content-between align-items-center mb-3 mt-4">
         <div>
@@ -835,24 +847,35 @@
         </div>
         <span class="badge text-bg-light border text-dark">${visibleModules.length} Modules</span>
       </div>
-      <div class="row g-3">
-        ${visibleModules.map((n) => `
-          <div class="col-12 col-sm-6 col-lg-3">
-            <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
-              <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
-                <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
-                <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
-              </div>
-              <div>
-                <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
-                <div class="small fw-semibold text-primary d-inline-flex align-items-center">
-                  Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
+      ${sortedCategories.map((cat) => {
+        const items = grouped.get(cat).slice().sort((a, b) => a.label.localeCompare(b.label));
+        return `
+          <div class="mb-4">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+              <div class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.06em;">${esc(cat)}</div>
+              <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${items.length}</span>
+            </div>
+            <div class="row g-3">
+              ${items.map((n) => `
+                <div class="col-12 col-sm-6 col-lg-3">
+                  <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
+                    <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                      <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
+                      <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
+                    </div>
+                    <div>
+                      <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
+                      <div class="small fw-semibold text-primary d-inline-flex align-items-center">
+                        Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              `).join('')}
             </div>
           </div>
-        `).join('')}
-      </div>
+        `;
+      }).join('')}
     `;
   }
 
@@ -897,8 +920,8 @@
                 ? `<img src="${esc(stu.photo_data)}" alt="${esc(stu.full_name)}" class="rounded-4 border border-2 border-white object-fit-cover" style="width:68px;height:68px;" />`
                 : `<div class="rounded-4 bg-white text-dark fw-bold d-flex align-items-center justify-content-center" style="width:68px;height:68px;font-size:1.35rem;">${esc((stu.full_name || 'ST').slice(0, 2).toUpperCase())}</div>`}
               <div>
-                <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
-                  <i class="bi bi-mortarboard-fill"></i> Student &amp; Parent Campus Portal
+                <span class="sl-hero-glass-pill sl-live-greeting d-inline-flex align-items-center gap-1 mb-2">
+                  ${renderGreetingInnerHtml()}
                 </span>
                 <h3 class="fw-bold mb-1">${esc(stu.full_name || state.session?.display_name || 'Student')}</h3>
                 <div class="small opacity-75">
@@ -1010,10 +1033,10 @@
         <div class="sl-role-hero mb-4">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 position-relative" style="z-index: 1;">
             <div>
-              <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
-                <i class="bi bi-easel2-fill"></i> Faculty Classroom Studio • ${esc(todayDay)}
+              <span class="sl-hero-glass-pill sl-live-greeting d-inline-flex align-items-center gap-1 mb-2">
+                ${renderGreetingInnerHtml()}
               </span>
-              <h3 class="fw-bold mb-1">Welcome, ${esc(state.session?.display_name || 'Faculty')}</h3>
+              <h3 class="fw-bold mb-1">${esc(state.school?.name || 'ShikshaLite School')}</h3>
               <div class="small opacity-75">
                 Active Class <strong>${esc(state.activeGrade)}</strong> • ${esc(state.school?.short_name || '')} • ${todayIso()}
               </div>
@@ -1096,8 +1119,8 @@
       <div class="sl-role-hero mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 position-relative" style="z-index: 1;">
           <div>
-            <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
-              <i class="bi bi-building-gear"></i> Executive Management Command Center
+            <span class="sl-hero-glass-pill sl-live-greeting d-inline-flex align-items-center gap-1 mb-2">
+              ${renderGreetingInnerHtml()}
             </span>
             <h3 class="fw-bold mb-1">${esc(state.school?.name || 'ShikshaLite School')}</h3>
             <div class="small opacity-75">
@@ -1360,9 +1383,6 @@
             <div class="small text-muted">Your personal faculty record, class assignments &amp; login credentials (Read-Only)</div>
           </div>
           <div class="d-flex flex-wrap align-items-center gap-2">
-            <span class="badge text-bg-light border text-secondary px-3 py-2">
-              <i class="bi bi-lock-fill me-1"></i>Personal Profile Only
-            </span>
             <button type="button" class="btn btn-outline-primary btn-sm fw-semibold btn-edit-teacher" data-teacher-id="${ownTeacher.id}">
               <i class="bi bi-eye me-1"></i>Full Profile Modal
             </button>
@@ -2604,7 +2624,7 @@
         ${mgmt ? `
           <button type="button" id="btn-open-add-cal-event" class="btn btn-success btn-sm fw-semibold">
             <i class="bi bi-calendar-plus me-1"></i>Add Event / Exam
-          </button>` : '<span class="badge text-bg-light border text-secondary px-3 py-2">Read-Only Calendar</span>'}
+          </button>` : ''}
       </div>
 
       ${mgmt && grp ? `
