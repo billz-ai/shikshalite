@@ -1,17 +1,11 @@
-# Secrets & Env
 .env
-backend/.env
-
-# Python
-backend/venv/
 __pycache__/
 *.pyc
-
-# Node / Vite
-frontend/node_modules/
-frontend/dist/
-
-# OS / Archives
+*.pyo
+*.dump
+*.sql
+*.log
+.venv/
+venv/
 .DS_Store
 Thumbs.db
-*.zip
