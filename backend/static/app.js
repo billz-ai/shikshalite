@@ -54,6 +54,9 @@
     analyticsMonth: new Date().toISOString().slice(0, 7),
     dropoffAlerts: { grade: '5-A', alert_count: 0, alerts: [] },
     attReportData: { start_date: '', end_date: '', total_students: 0, records: [] },
+    managementMembers: [],
+    mgmtSearch: '',
+    teacherSearch: '',
   };
 
   let sseSource = null;
@@ -61,6 +64,8 @@
 
   const NAV_ITEMS = [
     { id: 'overview', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
+    { id: 'management_details', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', staffOnly: true },
+    { id: 'teacher_details', label: 'Teacher Details', icon: 'bi-person-badge-fill', color: 'text-info', staffOnly: true },
     { id: 'students', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
     { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
     { id: 'reports', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
@@ -70,7 +75,7 @@
     { id: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
     { id: 'hpc', label: '4-Voice PARAKH HPC', icon: 'bi-stars', color: 'text-primary' },
     { id: 'dpdp', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success' },
-    { id: 'teachers', label: 'Staff & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
+    { id: 'teachers', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
     { id: 'calendar', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
     { id: 'diary', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
     { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
@@ -263,6 +268,10 @@
   }
 
   function canManageFees() {
+    return (state.session?.role === 'admin' || state.session?.role === 'management') && state.roleView === 'management';
+  }
+
+  function canEditAdminOrMgmt() {
     return (state.session?.role === 'admin' || state.session?.role === 'management') && state.roleView === 'management';
   }
 
@@ -589,10 +598,13 @@
     const attRepParams = new URLSearchParams({ grade: state.activeGrade, month: state.analyticsMonth || todayIso().slice(0, 7) });
     if (sid != null) attRepParams.set('school_id', String(sid));
 
+    const mgmtParams = new URLSearchParams({ view: state.roleView });
+    if (sid != null) mgmtParams.set('school_id', String(sid));
+
     const [
       students, reportsRes, feeHeads, allFeeHeads,
       certs, ptmSlots, calRes, waRes,
-      dpdpAudit, teachers, reviewsRes, submittedRevs,
+      dpdpAudit, managementMembers, teachers, reviewsRes, submittedRevs,
       permsRes, udiseRes, activityRes,
       dropoffRes, attRepRes,
       diary, notices, leavesRes, schedRes,
@@ -606,6 +618,7 @@
       api(`/calendar/events?${base.toString()}`).catch(() => ({ events: [], due_reminders: [], reminder_logs: [] })),
       api(`/whatsapp-groups?${base.toString()}`).catch(() => ({ active_group: null, groups: [] })),
       api(`/dpdp/audit?${dpdpParams.toString()}`).catch(() => []),
+      canEditStaff() ? api(`/management-details?${mgmtParams.toString()}`).catch(() => []) : Promise.resolve([]),
       api(`/teachers?${teacherParams.toString()}`).catch(() => []),
       isMgmt ? api(`/teacher-reviews?${revParams.toString()}`).catch(() => ({ reviews: [], teacher_summaries: [], total_reviews: 0 })) : Promise.resolve({ reviews: [], teacher_summaries: [], total_reviews: 0 }),
       state.roleView === 'student' ? api(`/teacher-reviews/submitted?${stuSubParams.toString()}`).catch(() => []) : Promise.resolve([]),
@@ -630,6 +643,7 @@
     state.calendarData = calRes || { events: [], due_reminders: [], reminder_logs: [] };
     state.waGroups = waRes || { active_group: null, groups: [] };
     state.dpdpAudit = Array.isArray(dpdpAudit) ? dpdpAudit : [];
+    state.managementMembers = Array.isArray(managementMembers) ? managementMembers : [];
     state.teachers = Array.isArray(teachers) ? teachers : [];
     state.teacherReviewsData = reviewsRes || { reviews: [], teacher_summaries: [], total_reviews: 0 };
     state.submittedReviews = Array.isArray(submittedRevs) ? submittedRevs : [];
@@ -693,7 +707,9 @@
   function renderView() {
     const root = document.getElementById('main-viewport');
     if (!root) return;
-    if (state.activeTab === 'students') root.innerHTML = viewStudentDetails();
+    if (state.activeTab === 'management_details') root.innerHTML = viewManagementDetails();
+    else if (state.activeTab === 'teacher_details') root.innerHTML = viewTeacherDetails();
+    else if (state.activeTab === 'students') root.innerHTML = viewStudentDetails();
     else if (state.activeTab === 'attendance') root.innerHTML = viewAttendance();
     else if (state.activeTab === 'reports') root.innerHTML = viewReports();
     else if (state.activeTab === 'analytics') root.innerHTML = viewAnalytics();
@@ -801,6 +817,255 @@
             </div>
           </div>
         `).join('')}
+      </div>
+    `;
+  }
+
+
+  function viewManagementDetails() {
+    if (!canEditStaff()) {
+      return '<div class="alert alert-warning rounded-4">Management Details are only available in Admin, Management, and Teacher views.</div>';
+    }
+    const canEdit = canEditAdminOrMgmt();
+    const list = state.managementMembers || [];
+    const q = (state.mgmtSearch || '').trim().toLowerCase();
+    const filtered = list.filter((m) => {
+      if (!q) return true;
+      return [m.emp_code, m.full_name, m.designation, m.email, m.phone, m.education, m.login_username].join(' ').toLowerCase().includes(q);
+    });
+
+    const principals = list.filter((m) => /principal|headmaster|headmistress|director|chairman|correspondent/i.test(m.designation || '') && !/vice|asst|deputy/i.test(m.designation || '')).length;
+    const vps = list.filter((m) => /vice|asst|deputy|\bvp\b/i.test(m.designation || '')).length;
+    const otherStaff = Math.max(0, list.length - principals - vps);
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Management Details</h4>
+          <div class="small text-muted">
+            ${canEdit ? 'Principal, Vice Principal, HR &amp; School Management profiles — full Admin &amp; Management edit access' : 'School leadership &amp; management directory (Read-Only in Teacher View)'}
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          ${!canEdit ? '<span class="badge text-bg-light border text-secondary px-3 py-2"><i class="bi bi-lock-fill me-1"></i>Read-Only (Edit: Admin &amp; Management)</span>' : ''}
+          <div class="input-group input-group-sm" style="width: 220px;">
+            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+            <input type="search" id="mgmt-search-input" class="form-control" placeholder="Search name, role, phone…" value="${esc(state.mgmtSearch)}" />
+          </div>
+          ${canEdit ? `
+            <button type="button" id="btn-open-add-mgmt" class="btn btn-primary btn-sm fw-semibold">
+              <i class="bi bi-person-plus me-1"></i>Add Member
+            </button>` : ''}
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Total Leadership</div>
+            <div class="fs-4 fw-bold text-primary">${list.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Principal / Director</div>
+            <div class="fs-4 fw-bold text-success">${principals}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Vice Principal</div>
+            <div class="fs-4 fw-bold text-info">${vps}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">HR / Admin Staff</div>
+            <div class="fs-4 fw-bold text-dark">${otherStaff}</div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Code</th>
+                <th>Member</th>
+                <th>Designation</th>
+                <th>Contact</th>
+                <th>Education &amp; Exp.</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0 ? `
+                <tr><td colspan="6" class="text-center py-5 text-muted">No management members match your search.</td></tr>
+              ` : filtered.map((m) => `
+                <tr>
+                  <td class="fw-bold font-monospace small">${esc(m.emp_code || '—')}</td>
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      ${m.photo_data ? `<img src="${esc(m.photo_data)}" alt="" class="sl-avatar" />` : `<div class="sl-brand-mark" style="width:36px;height:36px;font-size:0.8rem;">${esc((m.full_name || 'M').slice(0, 2).toUpperCase())}</div>`}
+                      <div>
+                        <div class="fw-semibold">${esc(m.full_name)}</div>
+                        ${canEdit && m.login_username ? `<div class="small font-monospace text-primary">${esc(m.login_username)}</div>` : ''}
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">${esc(m.designation || 'Principal')}</span></td>
+                  <td class="small">
+                    <div>${esc(m.email || '—')}</div>
+                    <div class="text-muted font-monospace">${esc(m.phone || 'No phone')}</div>
+                  </td>
+                  <td class="small">
+                    <div class="fw-semibold">${esc(m.education || '—')}</div>
+                    <div class="text-muted">${esc(m.experience_years || '—')}</div>
+                  </td>
+                  <td class="text-end">
+                    <div class="btn-group btn-group-sm">
+                      <button type="button" class="btn btn-outline-primary btn-edit-mgmt" data-mgmt-id="${m.id}">
+                        <i class="bi ${canEdit ? 'bi-pencil-square' : 'bi-eye'} me-1"></i>${canEdit ? 'Edit' : 'View'}
+                      </button>
+                      ${canEdit ? `
+                        <button type="button" class="btn btn-outline-danger btn-del-mgmt" data-mgmt-id="${m.id}" data-name="${esc(m.full_name)}" title="Delete">
+                          <i class="bi bi-trash"></i>
+                        </button>` : ''}
+                    </div>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewTeacherDetails() {
+    if (!canEditStaff()) {
+      return '<div class="alert alert-warning rounded-4">Teacher Details are only available in Admin, Management, and Teacher views.</div>';
+    }
+    const canEdit = canEditAdminOrMgmt();
+    const list = state.teachers || [];
+    const q = (state.teacherSearch || '').trim().toLowerCase();
+    const filtered = list.filter((t) => {
+      if (!q) return true;
+      return [t.emp_code, t.full_name, t.subject, t.assigned_classes, t.primary_class_section, t.email, t.phone, t.education, t.login_username].join(' ').toLowerCase().includes(q);
+    });
+
+    const primaryCnt = list.filter((t) => Boolean(t.is_primary_teacher)).length;
+    const subjectCnt = list.filter((t) => t.is_subject_teacher !== false).length;
+    const presentCnt = list.filter((t) => String(t.date_status || t.status || 'PRESENT').toUpperCase() === 'PRESENT').length;
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Teacher Details</h4>
+          <div class="small text-muted">
+            ${canEdit ? 'Complete faculty directory, class assignments, credentials &amp; photos — Admin &amp; Management edit/delete access' : 'Faculty directory &amp; class assignments (Read-Only — only Admin &amp; Management can edit or delete)'}
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          ${!canEdit ? '<span class="badge text-bg-light border text-secondary px-3 py-2"><i class="bi bi-lock-fill me-1"></i>Read-Only (Edit/Delete: Admin &amp; Management)</span>' : ''}
+          <div class="input-group input-group-sm" style="width: 230px;">
+            <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+            <input type="search" id="teacher-search-input" class="form-control" placeholder="Search code, name, subject…" value="${esc(state.teacherSearch)}" />
+          </div>
+          ${canEdit ? `
+            <button type="button" id="btn-td-add-teacher" class="btn btn-primary btn-sm fw-semibold">
+              <i class="bi bi-person-plus me-1"></i>Add Teacher
+            </button>` : ''}
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Total Faculty</div>
+            <div class="fs-4 fw-bold text-primary">${list.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Primary Class Teachers</div>
+            <div class="fs-4 fw-bold text-success">${primaryCnt}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Subject Teachers</div>
+            <div class="fs-4 fw-bold text-info">${subjectCnt}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Present Today</div>
+            <div class="fs-4 fw-bold text-dark">${presentCnt}/${list.length}</div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Code</th>
+                <th>Teacher</th>
+                <th>Role &amp; Subject</th>
+                <th>Assigned Classes</th>
+                <th>Education &amp; Exp.</th>
+                <th>Contact</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filtered.length === 0 ? `
+                <tr><td colspan="7" class="text-center py-5 text-muted">No teachers match your search.</td></tr>
+              ` : filtered.map((t) => `
+                <tr>
+                  <td class="fw-bold font-monospace small">${esc(t.emp_code || '—')}</td>
+                  <td>
+                    <div class="d-flex align-items-center gap-2">
+                      ${t.photo_data ? `<img src="${esc(t.photo_data)}" alt="" class="sl-avatar" />` : `<div class="sl-brand-mark" style="width:36px;height:36px;font-size:0.8rem;">${esc((t.full_name || 'T').slice(0, 2).toUpperCase())}</div>`}
+                      <div>
+                        <div class="fw-semibold">${esc(t.full_name)} ${t.has_photo ? '<i class="bi bi-camera-fill text-success small" title="Passport photo on file"></i>' : ''}</div>
+                        ${canEdit && t.login_username ? `<div class="small font-monospace text-primary">${esc(t.login_username)}</div>` : ''}
+                      </div>
+                    </div>
+                  </td>
+                  <td class="small">
+                    <div class="fw-semibold text-dark">${esc(t.subject || 'Faculty')}</div>
+                    <div class="d-flex flex-wrap gap-1 mt-1">
+                      ${t.is_primary_teacher ? `<span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">Class Teacher${t.primary_class_section ? ` (${esc(t.primary_class_section)})` : ''}</span>` : ''}
+                      ${t.is_subject_teacher !== false ? '<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle">Subject</span>' : ''}
+                    </div>
+                  </td>
+                  <td class="small">${esc(t.assigned_classes || '—')}</td>
+                  <td class="small">
+                    <div class="fw-semibold">${esc(t.education || '—')}</div>
+                    <div class="text-muted">${esc(t.experience_years || '—')}</div>
+                  </td>
+                  <td class="small">
+                    <div class="font-monospace">${esc(t.phone || '—')}</div>
+                    <div class="text-muted text-truncate" style="max-width: 170px;">${esc(t.email || '')}</div>
+                  </td>
+                  <td class="text-end">
+                    <div class="btn-group btn-group-sm">
+                      <button type="button" class="btn btn-outline-primary btn-edit-teacher" data-teacher-id="${t.id}">
+                        <i class="bi ${canEdit ? 'bi-pencil-square' : 'bi-eye'} me-1"></i>${canEdit ? 'Edit' : 'View'}
+                      </button>
+                      ${canEdit ? `
+                        <button type="button" class="btn btn-outline-danger btn-del-teacher" data-teacher-id="${t.id}" data-name="${esc(t.full_name)}" title="Delete Teacher">
+                          <i class="bi bi-trash"></i>
+                        </button>` : ''}
+                    </div>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
       </div>
     `;
   }
@@ -3462,11 +3727,62 @@
     showModal('dpdpEraseModal');
   }
 
+  function openManagementDetailsModal(m = null) {
+    const canEdit = canEditAdminOrMgmt();
+    const isEdit = Boolean(m);
+    if (!isEdit && !canEdit) return;
+    document.getElementById('md-member-id').value = isEdit ? String(m.id) : '';
+    document.getElementById('md-modal-title').innerHTML = `<i class="bi bi-building-fill-gear text-primary me-2"></i>${isEdit ? (canEdit ? 'Edit Management Profile' : 'Management Profile (Read-Only)') : 'Add Management Member'}`;
+    document.getElementById('md-modal-subtitle').textContent = isEdit
+      ? `${m.emp_code || ''} ${m.designation ? '• ' + m.designation : ''}${canEdit && m.login_username ? ' • ' + m.login_username : ''}`.trim()
+      : 'Auto-provisions school-domain management login account';
+
+    const sv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+    sv('md-emp-code', isEdit ? m.emp_code : '');
+    sv('md-full-name', isEdit ? m.full_name : '');
+    sv('md-designation', isEdit ? (m.designation || 'Principal') : 'Vice Principal');
+    sv('md-email', isEdit ? m.email : '');
+    sv('md-phone', isEdit ? m.phone : '');
+    sv('md-alt-phone', isEdit ? m.alt_phone : '');
+    sv('md-education', isEdit ? m.education : '');
+    sv('md-experience', isEdit ? m.experience_years : '');
+    sv('md-joining-date', isEdit ? m.joining_date : todayIso());
+    sv('md-dob', isEdit ? m.dob : '');
+    sv('md-emergency-contact', isEdit ? m.emergency_contact : '');
+    sv('md-address', isEdit ? m.address : '');
+
+    const form = document.getElementById('form-management-details');
+    form.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select').forEach((inp) => {
+      inp.disabled = !canEdit;
+    });
+    document.getElementById('btn-save-mgmt-details').classList.toggle('d-none', !canEdit);
+    ['md-alt-phone-wrap', 'md-dob-wrap', 'md-emergency-wrap', 'md-address-wrap'].forEach((wid) => {
+      document.getElementById(wid)?.classList.toggle('d-none', !canEdit);
+    });
+
+    const pSec = document.getElementById('md-photo-section');
+    const pWrap = document.getElementById('md-photo-preview-wrap');
+    if (isEdit && canEdit) {
+      pSec.classList.remove('d-none');
+      document.getElementById('md-photo-file').value = '';
+      pWrap.innerHTML = m.photo_data
+        ? `<div class="d-flex align-items-center gap-2"><img src="${esc(m.photo_data)}" alt="" class="sl-avatar" /><span class="badge text-bg-success">Passport photo uploaded</span></div>`
+        : '<span class="text-muted">No passport photo uploaded yet</span>';
+    } else {
+      pSec.classList.add('d-none');
+    }
+    showModal('managementDetailsModal');
+  }
+
   function openTeacherDetailsModal(t = null) {
+    const canEdit = canEditAdminOrMgmt();
     const isEdit = Boolean(t);
+    if (!isEdit && !canEdit) return;
     document.getElementById('td-teacher-id').value = isEdit ? String(t.id) : '';
-    document.getElementById('td-modal-title').innerHTML = `<i class="bi bi-person-badge text-primary me-2"></i>${isEdit ? 'Edit Teacher Profile' : 'Add New Teacher'}`;
-    document.getElementById('td-modal-subtitle').textContent = isEdit ? `${t.emp_code} • ${t.login_username || ''}` : 'Auto-provisions teacher timetable & domain login';
+    document.getElementById('td-modal-title').innerHTML = `<i class="bi bi-person-badge text-primary me-2"></i>${isEdit ? (canEdit ? 'Edit Teacher Profile' : 'Teacher Profile (Read-Only)') : 'Add New Teacher'}`;
+    document.getElementById('td-modal-subtitle').textContent = isEdit
+      ? `${t.emp_code || ''}${canEdit && t.login_username ? ' • ' + t.login_username : ''}${!canEdit ? ' • Edit & Delete restricted to Admin & Management' : ''}`.trim()
+      : 'Auto-provisions teacher timetable & domain login';
     const sv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
     sv('td-emp-code', isEdit ? t.emp_code : '');
     sv('td-full-name', isEdit ? t.full_name : '');
@@ -3476,16 +3792,26 @@
     document.getElementById('td-is-primary').checked = isEdit ? Boolean(t.is_primary_teacher) : false;
     document.getElementById('td-is-subject').checked = isEdit ? (t.is_subject_teacher !== false) : true;
     sv('td-phone', isEdit ? t.phone : '');
+    sv('td-alt-phone', isEdit ? t.alt_phone : '');
     sv('td-email', isEdit ? t.email : '');
     sv('td-login-pin', isEdit ? (t.login_pin || '1234') : '1234');
     sv('td-education', isEdit ? t.education : '');
     sv('td-experience', isEdit ? t.experience_years : '');
     sv('td-joining-date', isEdit ? t.joining_date : todayIso());
+    sv('td-dob', isEdit ? t.dob : '');
+    sv('td-emergency-contact', isEdit ? t.emergency_contact : '');
     sv('td-address', isEdit ? t.address : '');
+
+    const form = document.getElementById('form-teacher-details');
+    form.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select').forEach((inp) => {
+      inp.disabled = !canEdit;
+    });
+    document.getElementById('td-login-pin-wrap')?.classList.toggle('d-none', !canEdit);
+    document.getElementById('btn-save-teacher-details')?.classList.toggle('d-none', !canEdit);
 
     const pSec = document.getElementById('td-photo-section');
     const pWrap = document.getElementById('td-photo-preview-wrap');
-    if (isEdit) {
+    if (isEdit && canEdit) {
       pSec.classList.remove('d-none');
       document.getElementById('td-photo-file').value = '';
       pWrap.innerHTML = t.has_photo
@@ -3679,6 +4005,48 @@
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
       b.addEventListener('click', () => { state.activeTab = b.dataset.jumpTab; renderNav(); renderView(); });
     });
+
+
+    // Management Details bindings
+    const mgmtSearchInp = document.getElementById('mgmt-search-input');
+    if (mgmtSearchInp) {
+      mgmtSearchInp.addEventListener('input', (e) => {
+        state.mgmtSearch = e.target.value;
+        renderView();
+        const fresh = document.getElementById('mgmt-search-input');
+        if (fresh) { fresh.focus(); fresh.setSelectionRange(fresh.value.length, fresh.value.length); }
+      });
+    }
+    document.getElementById('btn-open-add-mgmt')?.addEventListener('click', () => openManagementDetailsModal(null));
+    document.querySelectorAll('.btn-edit-mgmt').forEach((b) => {
+      b.addEventListener('click', () => {
+        const m = (state.managementMembers || []).find((x) => Number(x.id) === Number(b.dataset.mgmtId));
+        if (m) openManagementDetailsModal(m);
+      });
+    });
+    document.querySelectorAll('.btn-del-mgmt').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!canEditAdminOrMgmt()) return;
+        if (!window.confirm(`Delete management member "${b.dataset.name}"?`)) return;
+        try {
+          await api(`/management-details/${b.dataset.mgmtId}`, { method: 'DELETE' });
+          showToast('Management member removed', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+
+    // Teacher Details tab search & add button (btn-edit-teacher / btn-del-teacher shared below)
+    const teacherSearchInp = document.getElementById('teacher-search-input');
+    if (teacherSearchInp) {
+      teacherSearchInp.addEventListener('input', (e) => {
+        state.teacherSearch = e.target.value;
+        renderView();
+        const fresh = document.getElementById('teacher-search-input');
+        if (fresh) { fresh.focus(); fresh.setSelectionRange(fresh.value.length, fresh.value.length); }
+      });
+    }
+    document.getElementById('btn-td-add-teacher')?.addEventListener('click', () => openTeacherDetailsModal(null));
 
     const searchInp = document.getElementById('student-search-input');
     if (searchInp) {
@@ -3995,6 +4363,7 @@
     });
     document.querySelectorAll('.btn-del-teacher').forEach((b) => {
       b.addEventListener('click', async () => {
+        if (!canEditAdminOrMgmt()) { showToast('Only Admin & Management can delete teacher details.', 'danger'); return; }
         if (!window.confirm(`Delete teacher "${b.dataset.name}"?`)) return;
         try {
           await api(`/teachers/${b.dataset.teacherId}`, { method: 'DELETE' });
@@ -4595,9 +4964,70 @@
       } catch (err) { showToast(err.message, 'danger'); }
     });
 
-    // Save Teacher Profile (Add or Edit)
+    // Save Management Profile (Admin & Management Only)
+    document.getElementById('form-management-details')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditAdminOrMgmt()) { showToast('Only Admin & Management can edit management details.', 'danger'); return; }
+      const mid = document.getElementById('md-member-id').value.trim();
+      const payload = {
+        school_id: state.school?.id,
+        emp_code: document.getElementById('md-emp-code').value.trim(),
+        full_name: document.getElementById('md-full-name').value.trim(),
+        designation: document.getElementById('md-designation').value.trim() || 'Principal',
+        email: document.getElementById('md-email').value.trim(),
+        phone: document.getElementById('md-phone').value.trim(),
+        alt_phone: document.getElementById('md-alt-phone').value.trim(),
+        education: document.getElementById('md-education').value.trim(),
+        experience_years: document.getElementById('md-experience').value.trim(),
+        joining_date: document.getElementById('md-joining-date').value,
+        dob: document.getElementById('md-dob').value.trim(),
+        emergency_contact: document.getElementById('md-emergency-contact').value.trim(),
+        address: document.getElementById('md-address').value.trim(),
+      };
+      try {
+        if (mid) {
+          delete payload.school_id;
+          await api(`/management-details/${mid}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          showToast('Management profile updated!');
+        } else {
+          await api('/management-details', { method: 'POST', body: JSON.stringify(payload) });
+          showToast('Management member added!');
+        }
+        hideModal('managementDetailsModal');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-upload-mgmt-photo')?.addEventListener('click', async () => {
+      if (!canEditAdminOrMgmt()) return;
+      const mid = document.getElementById('md-member-id').value.trim();
+      const file = document.getElementById('md-photo-file').files?.[0];
+      if (!mid || !file) { showToast('Choose a JPEG, PNG, or WebP photo first.', 'warning'); return; }
+      try {
+        const dataUrl = await compressImageToDataUrl(file);
+        await api(`/management-details/${mid}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: dataUrl }) });
+        document.getElementById('md-photo-preview-wrap').innerHTML = `<div class="d-flex align-items-center gap-2"><img src="${dataUrl}" alt="" class="sl-avatar" /><span class="badge text-bg-success">Passport photo uploaded</span></div>`;
+        showToast('Management photo saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-remove-mgmt-photo')?.addEventListener('click', async () => {
+      if (!canEditAdminOrMgmt()) return;
+      const mid = document.getElementById('md-member-id').value.trim();
+      if (!mid) return;
+      try {
+        await api(`/management-details/${mid}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
+        document.getElementById('md-photo-preview-wrap').innerHTML = '<span class="text-muted">Photo removed</span>';
+        showToast('Management photo removed', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save Teacher Profile (Admin & Management Only)
     document.getElementById('form-teacher-details')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!canEditAdminOrMgmt()) { showToast('Only Admin & Management can edit teacher details.', 'danger'); return; }
       const tid = document.getElementById('td-teacher-id').value.trim();
       const payload = {
         school_id: state.school?.id,
@@ -4609,11 +5039,14 @@
         is_primary_teacher: document.getElementById('td-is-primary').checked,
         is_subject_teacher: document.getElementById('td-is-subject').checked,
         phone: document.getElementById('td-phone').value.trim(),
+        alt_phone: document.getElementById('td-alt-phone').value.trim(),
         email: document.getElementById('td-email').value.trim(),
         login_pin: document.getElementById('td-login-pin').value.trim() || '1234',
         education: document.getElementById('td-education').value.trim(),
         experience_years: document.getElementById('td-experience').value.trim(),
         joining_date: document.getElementById('td-joining-date').value,
+        dob: document.getElementById('td-dob').value.trim(),
+        emergency_contact: document.getElementById('td-emergency-contact').value.trim(),
         address: document.getElementById('td-address').value.trim(),
       };
       try {

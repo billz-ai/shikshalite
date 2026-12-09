@@ -7618,9 +7618,12 @@ def list_dpdp_audit_logs(school_id: Optional[int] = None):
 @app.get("/api/v1/management-details")
 def list_management_details(
     school_id: Optional[int] = None,
-    session: dict = Depends(require_roles("admin", "management")),
+    view: str = "management",
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
 ):
     school_id = enforce_school_scope(session, school_id)
+    effective_view = resolve_effective_view(view, session)
+    is_teacher_ro = (session["role"] == "teacher" or effective_view == "teacher")
     conn = get_conn()
     cur = conn.cursor()
     try:
@@ -7636,9 +7639,19 @@ def list_management_details(
         out = []
         for r in cur.fetchall():
             d = dict(r)
-            cur.execute("SELECT username FROM auth_users WHERE role = 'management' AND school_id = %s AND subject_id = %s LIMIT 1;", (sid, d["id"]))
-            au = cur.fetchone()
-            d["login_username"] = (au["username"] if au and au.get("username") else build_domain_username(d.get("email") or d.get("emp_code") or d["full_name"], sc_row, f"mgmt{d['id']}"))
+            raw_photo = (d.get("photo_data") or "").strip()
+            d["has_photo"] = bool(raw_photo)
+            if is_teacher_ro:
+                d["dob"] = ""
+                d["address"] = ""
+                d["emergency_contact"] = ""
+                d["alt_phone"] = ""
+                d["photo_data"] = ""
+                d["login_username"] = ""
+            else:
+                cur.execute("SELECT username FROM auth_users WHERE role = 'management' AND school_id = %s AND subject_id = %s LIMIT 1;", (sid, d["id"]))
+                au = cur.fetchone()
+                d["login_username"] = (au["username"] if au and au.get("username") else build_domain_username(d.get("email") or d.get("emp_code") or d["full_name"], sc_row, f"mgmt{d['id']}"))
             out.append(d)
         return out
     finally:
@@ -7841,7 +7854,9 @@ def list_teachers(
         teachers = cur.fetchall()
         out = []
         for t in teachers:
-            td = sanitize_teacher_row(t, allow_photo=allow_teacher_photo)
+            is_own_teacher = bool(session and session.get("role") == "teacher" and session.get("subject_id") and int(session["subject_id"]) == int(t["id"]))
+            allow_this_photo = allow_teacher_photo and (not (session and session.get("role") == "teacher") or is_own_teacher)
+            td = sanitize_teacher_row(t, allow_photo=allow_this_photo)
             if effective_view == "student":
                 td["phone"] = ""
                 td["alt_phone"] = ""
@@ -7850,6 +7865,13 @@ def list_teachers(
                 td["address"] = ""
                 td["emergency_contact"] = ""
                 td["login_pin"] = ""
+            elif effective_view == "teacher":
+                td["login_pin"] = ""
+                if session and session.get("role") == "teacher" and not is_own_teacher:
+                    td["alt_phone"] = ""
+                    td["dob"] = ""
+                    td["address"] = ""
+                    td["emergency_contact"] = ""
             cur.execute(
                 "SELECT status, note FROM teacher_attendance_history WHERE teacher_id = %s AND att_date = %s;",
                 (t["id"], target_date),
