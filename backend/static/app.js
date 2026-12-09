@@ -13,6 +13,7 @@
     activeGrade: '5-A',
     activeTab: 'overview',
     studentSearch: '',
+    moduleSearch: '',
     students: [],
     reportsData: { tests: [], active_test: null, subjects: [], reports: [], show_raw_marks: true },
     activeTestId: null,
@@ -829,53 +830,106 @@
     window.SL_I18N?.apply(document.body);
   }
 
-  function renderModuleLauncherGrid() {
-    const visibleModules = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+  function getFilteredWorkspaceModules(queryText = state.moduleSearch) {
+    const allVisible = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+    const q = String(queryText || '').trim().toLowerCase();
+    if (!q) return { allVisible, filtered: allVisible };
+    const tFn = window.SL_I18N?.t ? (s) => window.SL_I18N.t(s) : (s) => s;
+    const filtered = allVisible.filter((m) => {
+      const haystack = [
+        m.label,
+        m.group || '',
+        m.id,
+        tFn(m.label),
+        tFn(m.group || ''),
+      ].join(' ').toLowerCase();
+      return haystack.includes(q);
+    });
+    return { allVisible, filtered };
+  }
+
+  function renderWorkspaceModuleCategories(filteredModules, queryText = '') {
+    if (!filteredModules.length) {
+      return `
+        <div class="card border-0 shadow-sm rounded-4 mb-4">
+          <div class="card-body text-center py-5">
+            <div class="fs-2 text-muted mb-2"><i class="bi bi-search"></i></div>
+            <h6 class="fw-bold mb-1">No matching modules found</h6>
+            <div class="small text-muted mb-3">No workspace module matches "${esc(queryText)}". Try a different keyword or clear the filter.</div>
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold btn-reset-module-search">
+              <i class="bi bi-x-circle me-1"></i>Clear Search
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     const grouped = new Map();
-    visibleModules.forEach((m) => {
+    filteredModules.forEach((m) => {
       const cat = m.group || 'General';
       if (!grouped.has(cat)) grouped.set(cat, []);
       grouped.get(cat).push(m);
     });
     const sortedCategories = Array.from(grouped.keys()).sort((a, b) => a.localeCompare(b));
 
+    return sortedCategories.map((cat) => {
+      const items = grouped.get(cat).slice().sort((a, b) => a.label.localeCompare(b.label));
+      return `
+        <div class="mb-4">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <div class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.06em;">${esc(cat)}</div>
+            <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${items.length}</span>
+          </div>
+          <div class="row g-3">
+            ${items.map((n) => `
+              <div class="col-12 col-sm-6 col-lg-3">
+                <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
+                  <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                    <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
+                    <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
+                  </div>
+                  <div>
+                    <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
+                    <div class="small fw-semibold text-primary d-inline-flex align-items-center">
+                      Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderModuleLauncherGrid() {
+    const q = (state.moduleSearch || '').trim();
+    const { allVisible, filtered } = getFilteredWorkspaceModules(q);
+    const countLabel = q ? `${filtered.length} / ${allVisible.length} Modules` : `${allVisible.length} Modules`;
+
     return `
-      <div class="d-flex justify-content-between align-items-center mb-3 mt-4">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 mt-4">
         <div>
           <h5 class="fw-bold mb-0">Workspace Modules</h5>
           <div class="small text-muted">Direct 1-click access to every tool enabled for your role</div>
         </div>
-        <span class="badge text-bg-light border text-dark">${visibleModules.length} Modules</span>
-      </div>
-      ${sortedCategories.map((cat) => {
-        const items = grouped.get(cat).slice().sort((a, b) => a.label.localeCompare(b.label));
-        return `
-          <div class="mb-4">
-            <div class="d-flex align-items-center justify-content-between mb-2">
-              <div class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.06em;">${esc(cat)}</div>
-              <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${items.length}</span>
-            </div>
-            <div class="row g-3">
-              ${items.map((n) => `
-                <div class="col-12 col-sm-6 col-lg-3">
-                  <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
-                    <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
-                      <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
-                      <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
-                    </div>
-                    <div>
-                      <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
-                      <div class="small fw-semibold text-primary d-inline-flex align-items-center">
-                        Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="input-group input-group-sm shadow-sm" style="width: 300px; max-width: 100%;">
+            <span class="input-group-text bg-white text-muted"><i class="bi bi-search"></i></span>
+            <input type="search" id="module-search-input" class="form-control" autocomplete="off"
+                   placeholder="Filter modules by name or category…" value="${esc(state.moduleSearch || '')}"
+                   aria-label="Filter Workspace Modules" />
+            <button type="button" id="btn-clear-module-search" class="btn btn-outline-secondary ${q ? '' : 'd-none'}" title="Clear Search" aria-label="Clear Search">
+              <i class="bi bi-x-lg"></i>
+            </button>
           </div>
-        `;
-      }).join('')}
+          <span id="module-search-count" class="badge text-bg-light border text-dark py-2 px-3">${countLabel}</span>
+        </div>
+      </div>
+      <div id="workspace-modules-grid">
+        ${renderWorkspaceModuleCategories(filtered, q)}
+      </div>
     `;
   }
 
@@ -5199,9 +5253,86 @@
   }
 
   // ---------- Dynamic View Event Binding ----------
+  function bindJumpTabButtons(scopeEl = document) {
+    scopeEl.querySelectorAll('[data-jump-tab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.activeTab = b.dataset.jumpTab;
+        renderNav();
+        renderView();
+      });
+    });
+  }
+
   function bindViewEvents() {
-    document.querySelectorAll('[data-jump-tab]').forEach((b) => {
-      b.addEventListener('click', () => { state.activeTab = b.dataset.jumpTab; renderNav(); renderView(); });
+    bindJumpTabButtons(document);
+
+    // Dashboard Hub live Workspace Modules filter search
+    const modSearchInp = document.getElementById('module-search-input');
+    const modClearBtn = document.getElementById('btn-clear-module-search');
+    const modGridEl = document.getElementById('workspace-modules-grid');
+    const modCountEl = document.getElementById('module-search-count');
+
+    const updateModuleGridLive = (val) => {
+      state.moduleSearch = val;
+      const q = val.trim();
+      const { allVisible, filtered } = getFilteredWorkspaceModules(q);
+      if (modClearBtn) modClearBtn.classList.toggle('d-none', !q);
+      if (modCountEl) {
+        modCountEl.textContent = q ? `${filtered.length} / ${allVisible.length} Modules` : `${allVisible.length} Modules`;
+        window.SL_I18N?.apply(modCountEl);
+      }
+      if (modGridEl) {
+        modGridEl.innerHTML = renderWorkspaceModuleCategories(filtered, q);
+        bindJumpTabButtons(modGridEl);
+        modGridEl.querySelectorAll('.btn-reset-module-search').forEach((rb) => {
+          rb.addEventListener('click', () => {
+            if (modSearchInp) {
+              modSearchInp.value = '';
+              modSearchInp.focus();
+            }
+            updateModuleGridLive('');
+          });
+        });
+        window.SL_I18N?.apply(modGridEl);
+      }
+    };
+
+    if (modSearchInp) {
+      modSearchInp.addEventListener('input', (e) => updateModuleGridLive(e.target.value));
+      modSearchInp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const q = modSearchInp.value.trim();
+          const { filtered } = getFilteredWorkspaceModules(q);
+          if (filtered.length > 0) {
+            e.preventDefault();
+            state.activeTab = filtered[0].id;
+            renderNav();
+            renderView();
+          }
+        } else if (e.key === 'Escape' && modSearchInp.value) {
+          e.preventDefault();
+          modSearchInp.value = '';
+          updateModuleGridLive('');
+        }
+      });
+    }
+    if (modClearBtn) {
+      modClearBtn.addEventListener('click', () => {
+        if (modSearchInp) {
+          modSearchInp.value = '';
+          modSearchInp.focus();
+        }
+        updateModuleGridLive('');
+      });
+    }
+    document.querySelectorAll('.btn-reset-module-search').forEach((rb) => {
+      rb.addEventListener('click', () => {
+        if (modSearchInp) {
+          modSearchInp.value = '';
+          modSearchInp.focus();
+        }
+        updateModuleGridLive('');
+      });
     });
 
 

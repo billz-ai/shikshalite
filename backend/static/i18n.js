@@ -325,7 +325,10 @@
   "Good Morning": "सुप्रभात",
   "Good Afternoon": "नमस्कार",
   "Good Evening": "शुभ संध्या",
-  "Good Night": "शुभ रात्रि"
+  "Good Night": "शुभ रात्रि",
+  "Filter modules by name or category…": "नाम या श्रेणी से मॉड्यूल खोजें…",
+  "No matching modules found": "कोई मिलता-जुलता मॉड्यूल नहीं मिला",
+  "Clear Search": "खोज साफ़ करें"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -643,7 +646,10 @@
   "Good Morning": "ಶುಭೋದಯ",
   "Good Afternoon": "ಶುಭ ಮಧ್ಯಾಹ್ನ",
   "Good Evening": "ಶುಭ ಸಂಜೆ",
-  "Good Night": "ಶುಭ ರಾತ್ರಿ"
+  "Good Night": "ಶುಭ ರಾತ್ರಿ",
+  "Filter modules by name or category…": "ಹೆಸರು ಅಥವಾ ವರ್ಗದಿಂದ ಮಾಡ್ಯೂಲ್ ಹುಡುಕಿ…",
+  "No matching modules found": "ಯಾವುದೇ ಹೊಂದಾಣಿಕೆಯ ಮಾಡ್ಯೂಲ್ ಕಂಡುಬಂದಿಲ್ಲ",
+  "Clear Search": "ಹುಡುಕಾಟ ತೆರವುಗೊಳಿಸಿ"
 },
   };
 

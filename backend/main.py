@@ -1,4 +1,5 @@
 import os
+import time
 import asyncio
 import csv
 import io
@@ -1775,670 +1776,749 @@ def seed_default_auth_accounts(cur):
         sync_all_school_auth_users(cur, sc["id"])
 
 
+def _column_exists(cur, table_name: str, column_name: str) -> bool:
+    cur.execute(
+        """
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = %s
+          AND column_name = %s
+        LIMIT 1;
+        """,
+        (table_name, column_name),
+    )
+    return cur.fetchone() is not None
+
+
+def _ensure_column(cur, table_name: str, column_name: str, col_def: str):
+    """Add column ONLY if missing so rolling deploys never acquire unnecessary AccessExclusiveLocks."""
+    if not _column_exists(cur, table_name, column_name):
+        cur.execute(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column_name} {col_def};")
+
+
+def _drop_column_if_exists(cur, table_name: str, column_name: str):
+    """Drop legacy column ONLY if it still exists so rolling deploys avoid table locks."""
+    if _column_exists(cur, table_name, column_name):
+        cur.execute(f"ALTER TABLE {table_name} DROP COLUMN IF EXISTS {column_name};")
+
+
+def _run_init_db_once(cur):
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS students (
+                id SERIAL PRIMARY KEY,
+                roll_no VARCHAR(10) NOT NULL,
+                full_name VARCHAR(120) NOT NULL,
+                grade VARCHAR(40) DEFAULT '5-A',
+                parent_phone VARCHAR(15) DEFAULT '',
+                status VARCHAR(15) DEFAULT 'PRESENT'
+            );
+        """)
+        # Remove caste/category column if present on older databases
+        cur.execute("ALTER TABLE students DROP COLUMN IF EXISTS category;")
+        # Safely add student detail columns without deleting current students
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_phone VARCHAR(15) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(20) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line1 VARCHAR(200) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line2 VARCHAR(200) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS city VARCHAR(80) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS state VARCHAR(80) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS pincode VARCHAR(10) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_phone VARCHAR(15) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(100) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(15) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(100) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(60) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(15) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_mode VARCHAR(60) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_details VARCHAR(240) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS grade VARCHAR(40) DEFAULT '5-A';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS status VARCHAR(15) DEFAULT 'PRESENT';")
+        cur.execute("ALTER TABLE students ALTER COLUMN grade TYPE VARCHAR(40);")
+        cur.execute("ALTER TABLE students ALTER COLUMN grade SET DEFAULT '5-A';")
+        cur.execute("UPDATE students SET grade = '5-A' WHERE grade IS NULL OR TRIM(grade) = '';")
+        cur.execute("UPDATE students SET status = 'HALF-DAY' WHERE UPPER(TRIM(status)) IN ('LATE', 'HALF_DAY', 'HALF DAY');")
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS schools (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(160) NOT NULL,
+                short_name VARCHAR(80) NOT NULL,
+                udise VARCHAR(11) UNIQUE NOT NULL,
+                school_type VARCHAR(20) NOT NULL DEFAULT 'GOVERNMENT',
+                address VARCHAR(240) NOT NULL DEFAULT ''
+            );
+        """)
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS slug VARCHAR(100) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS branch VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS domain_email VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS primary_color VARCHAR(20) DEFAULT '#4f46e5';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS welcome_message VARCHAR(240) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS login_urls JSONB;")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'ACTIVE';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE;")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS feature_access JSONB;")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS ui_preferences JSONB;")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM schools;")
+        if cur.fetchone()["cnt"] == 0:
+            for idx, (name, short_name, udise, school_type, address, branch, dom_email) in enumerate(BUILTIN_SCHOOLS):
+                b_slug = make_school_slug(short_name, udise)
+                cur.execute(
+                    """
+                    INSERT INTO schools (name, short_name, udise, school_type, address, branch, domain_email, slug, login_urls, status, is_default, feature_access)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s)
+                    ON CONFLICT (udise) DO NOTHING;
+                    """,
+                    (
+                        name, short_name, udise, school_type, address, branch, dom_email,
+                        b_slug, Json(build_school_login_urls(b_slug)),
+                        idx == 0,
+                        Json(DEFAULT_SCHOOL_FEATURE_ACCESS),
+                    ),
+                )
+        cur.execute("UPDATE schools SET branch = 'Indiranagar Branch', domain_email = 'office@ghps-indiranagar.shikshalite.in' WHERE udise = '29200104502' AND (domain_email IS NULL OR TRIM(domain_email) = '');")
+        cur.execute("UPDATE schools SET branch = 'KR Puram Branch', domain_email = 'office@vidyajyoti.shikshalite.in' WHERE udise = '29200108814' AND (domain_email IS NULL OR TRIM(domain_email) = '');")
+        cur.execute("SELECT id, slug, short_name, name, school_type, udise, domain_email, branch, primary_color, welcome_message, login_urls FROM schools ORDER BY id ASC;")
+        seen_slugs = set()
+        for sc_row in cur.fetchall():
+            raw_slug = make_school_slug(sc_row.get("slug") or sc_row.get("short_name") or sc_row.get("name") or "", sc_row.get("udise") or "")
+            final_slug = raw_slug
+            suf = 2
+            while final_slug.lower() in seen_slugs or final_slug in RESERVED_SLUGS:
+                final_slug = f"{raw_slug[:54]}-{suf}"
+                suf += 1
+            seen_slugs.add(final_slug.lower())
+            expected_urls = build_school_login_urls(final_slug)
+            if final_slug != (sc_row.get("slug") or "") or sc_row.get("login_urls") != expected_urls:
+                cur.execute(
+                    "UPDATE schools SET slug = %s, login_urls = %s WHERE id = %s;",
+                    (final_slug, Json(expected_urls), sc_row["id"]),
+                )
+            if not (sc_row.get("domain_email") or "").strip():
+                dom = extract_school_domain("", final_slug, sc_row.get("short_name") or "", sc_row.get("udise") or "")
+                cur.execute("UPDATE schools SET domain_email = %s WHERE id = %s;", (f"office@{dom}", sc_row["id"]))
+            if not (sc_row.get("branch") or "").strip():
+                cur.execute("UPDATE schools SET branch = 'Main Campus' WHERE id = %s;", (sc_row["id"],))
+            if not (sc_row.get("primary_color") or "").strip():
+                def_col = "#059669" if sc_row.get("school_type") == "GOVERNMENT" else "#4f46e5"
+                cur.execute("UPDATE schools SET primary_color = %s WHERE id = %s;", (def_col, sc_row["id"]))
+            if not (sc_row.get("welcome_message") or "").strip():
+                cur.execute(
+                    "UPDATE schools SET welcome_message = %s WHERE id = %s;",
+                    (f"Welcome to {sc_row.get('short_name') or sc_row.get('name')}", sc_row["id"]),
+                )
+        cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS schools_slug_uq ON schools (LOWER(slug));")
+        cur.execute("UPDATE schools SET feature_access = %s WHERE feature_access IS NULL;", (Json(DEFAULT_SCHOOL_FEATURE_ACCESS),))
+        cur.execute("UPDATE schools SET ui_preferences = %s WHERE ui_preferences IS NULL;", (Json(DEFAULT_UI_PREFERENCES),))
+        cur.execute("UPDATE schools SET status = 'ACTIVE' WHERE status IS NULL OR TRIM(status) = '';")
+        cur.execute("SELECT COUNT(*) AS cnt FROM schools WHERE COALESCE(is_default, FALSE) = TRUE;")
+        if cur.fetchone()["cnt"] == 0:
+            cur.execute("UPDATE schools SET is_default = TRUE WHERE id = (SELECT id FROM schools ORDER BY id ASC LIMIT 1);")
+
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS school_id INTEGER REFERENCES schools(id);")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_name VARCHAR(120);")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS remarks TEXT;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS co_scholastic JSONB;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS fee JSONB;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parakh_voices JSONB;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dpdp_consent JSONB;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased BOOLEAN DEFAULT FALSE;")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased_at VARCHAR(40) DEFAULT '';")
+
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_id VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_payee_name VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS role_permissions JSONB;")
+        cur.execute(
+            "UPDATE schools SET upi_id = 'ghps.indiranagar@sbi', upi_payee_name = short_name "
+            "WHERE udise = '29200104502' AND (upi_id IS NULL OR TRIM(upi_id) = '');"
+        )
+        cur.execute(
+            "UPDATE schools SET upi_id = 'vidyajyoti.lfp@sbi', upi_payee_name = short_name "
+            "WHERE udise = '29200108814' AND (upi_id IS NULL OR TRIM(upi_id) = '');"
+        )
+        default_id = default_school_id(cur)
+        if default_id is not None:
+            cur.execute("UPDATE students SET school_id = %s WHERE school_id IS NULL;", (default_id,))
+
+        # Roll numbers are unique per (school, class/section)
+        cur.execute("ALTER TABLE students DROP CONSTRAINT IF EXISTS students_roll_no_key;")
+        cur.execute("DROP INDEX IF EXISTS students_school_roll_uq;")
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS students_school_grade_roll_uq "
+            "ON students (school_id, grade, roll_no);"
+        )
+
+        # Classes 1 to 10 with personalised sections per school
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS classes (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade_num INTEGER NOT NULL CHECK (grade_num BETWEEN 1 AND 10),
+                section VARCHAR(30) NOT NULL DEFAULT 'A',
+                label VARCHAR(40) NOT NULL,
+                UNIQUE (school_id, grade_num, section)
+            );
+        """)
+
+        # User-defined tests per school & class
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS tests (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                name VARCHAR(120) NOT NULL,
+                test_date VARCHAR(30) NOT NULL DEFAULT '',
+                UNIQUE (school_id, grade, name)
+            );
+        """)
+
+        # User-defined subjects per school & class
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS subjects (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                name VARCHAR(100) NOT NULL,
+                default_total_marks NUMERIC(7,2) NOT NULL DEFAULT 100,
+                UNIQUE (school_id, grade, name)
+            );
+        """)
+
+        # Marks per student, test, and subject (both obtained and total marks user-defined)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_marks (
+                id SERIAL PRIMARY KEY,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
+                subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+                obtained_marks NUMERIC(7,2) NOT NULL DEFAULT 0,
+                total_marks NUMERIC(7,2) NOT NULL DEFAULT 100,
+                UNIQUE (student_id, test_id, subject_id)
+            );
+        """)
+
+        # Individual remarks per student & test
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_test_remarks (
+                id SERIAL PRIMARY KEY,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
+                remark TEXT NOT NULL DEFAULT '',
+                UNIQUE (student_id, test_id)
+            );
+        """)
+
+        # Class Diary & Assignments per school and class
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS diary_entries (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                entry_type VARCHAR(20) NOT NULL DEFAULT 'ASSIGNMENT',
+                subject VARCHAR(100) NOT NULL DEFAULT 'General',
+                title VARCHAR(160) NOT NULL,
+                details TEXT NOT NULL DEFAULT '',
+                due_date VARCHAR(30) NOT NULL DEFAULT '',
+                done BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # Notice Board & Announcements per school and class
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS notices (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                category VARCHAR(30) NOT NULL DEFAULT 'ANNOUNCEMENT',
+                title VARCHAR(160) NOT NULL,
+                body TEXT NOT NULL DEFAULT '',
+                notice_date VARCHAR(30) NOT NULL DEFAULT '',
+                pinned BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # School-defined fee structure components (for both Government and Private schools)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS fee_structures (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
+                name VARCHAR(120) NOT NULL,
+                amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+                frequency VARCHAR(30) NOT NULL DEFAULT 'MONTHLY',
+                mandatory BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (school_id, grade, name)
+            );
+        """)
+
+        # 1. 4-Voice PARAKH HPC 10-Second Micro-Logs
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS hpc_micro_logs (
+                id SERIAL PRIMARY KEY,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                voice VARCHAR(20) NOT NULL DEFAULT 'TEACHER',
+                domain VARCHAR(60) NOT NULL DEFAULT 'Cognitive',
+                level VARCHAR(30) NOT NULL DEFAULT 'Proficient',
+                tag VARCHAR(100) NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                logged_date VARCHAR(20) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 2. Daily Attendance History (for Supportive Attendance Drop-Off Alerts & Attendance Reports — grade removed)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS attendance_history (
+                id SERIAL PRIMARY KEY,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                att_date VARCHAR(20) NOT NULL,
+                status VARCHAR(15) NOT NULL DEFAULT 'PRESENT',
+                UNIQUE (student_id, att_date)
+            );
+        """)
+        cur.execute("ALTER TABLE attendance_history DROP COLUMN IF EXISTS grade;")
+
+        # 3. 1-Click Official Certificates with QR Verification
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS certificates (
+                id SERIAL PRIMARY KEY,
+                serial_no VARCHAR(50) UNIQUE NOT NULL,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+                cert_type VARCHAR(30) NOT NULL,
+                student_name VARCHAR(120) NOT NULL,
+                roll_no VARCHAR(10) NOT NULL DEFAULT '',
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                issued_date VARCHAR(20) NOT NULL,
+                payload JSONB,
+                status VARCHAR(20) NOT NULL DEFAULT 'VALID',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 4. 1-Tap PTM Slot Scheduler
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS ptm_slots (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                ptm_date VARCHAR(20) NOT NULL,
+                start_time VARCHAR(20) NOT NULL,
+                end_time VARCHAR(20) NOT NULL,
+                room VARCHAR(60) NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
+                UNIQUE (school_id, grade, student_id, ptm_date)
+            );
+        """)
+
+        # 5. DPDP Consent & Erasure Audit Trail
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS dpdp_audit_logs (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+                action VARCHAR(40) NOT NULL,
+                actor VARCHAR(80) NOT NULL DEFAULT 'School Management',
+                summary TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 6. Teachers & Daily Teacher Attendance (Management Space)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS teachers (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                emp_code VARCHAR(20) NOT NULL DEFAULT '',
+                full_name VARCHAR(120) NOT NULL,
+                subject VARCHAR(100) NOT NULL DEFAULT '',
+                assigned_classes VARCHAR(120) NOT NULL DEFAULT '',
+                phone VARCHAR(20) NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'PRESENT',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS teacher_attendance_history (
+                id SERIAL PRIMARY KEY,
+                teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                att_date VARCHAR(20) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'PRESENT',
+                note VARCHAR(240) NOT NULL DEFAULT '',
+                UNIQUE (teacher_id, att_date)
+            );
+        """)
+
+        # 7. Confidential Post-Exam Teacher Reviews (Students submit; ONLY Management can view)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS teacher_reviews (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                test_id INTEGER REFERENCES tests(id) ON DELETE SET NULL,
+                test_name VARCHAR(120) NOT NULL DEFAULT '',
+                teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+                student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+                student_name VARCHAR(120) NOT NULL DEFAULT '',
+                is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+                rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                feedback TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        cur.execute("ALTER TABLE teacher_reviews ALTER COLUMN teacher_id DROP NOT NULL;")
+        cur.execute("DROP INDEX IF EXISTS teacher_reviews_unique_stu_exam_teacher;")
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS teacher_reviews_unique_stu_exam_teacher "
+            "ON teacher_reviews (school_id, grade, COALESCE(test_id, 0), COALESCE(teacher_id, 0), COALESCE(student_id, 0));"
+        )
+
+        # 8. Auto-Synced Class WhatsApp Groups (Teachers + Students/Parents)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS whatsapp_groups (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
+                group_name VARCHAR(160) NOT NULL DEFAULT '',
+                invite_link VARCHAR(300) NOT NULL DEFAULT '',
+                auto_remind_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                webhook_url VARCHAR(300) NOT NULL DEFAULT '',
+                teacher_count INTEGER NOT NULL DEFAULT 0,
+                student_count INTEGER NOT NULL DEFAULT 0,
+                last_synced_at VARCHAR(40) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (school_id, grade)
+            );
+        """)
+
+        # 9. Academic Calendar Events & Exams (Management writes; Students read-only)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
+                event_type VARCHAR(30) NOT NULL DEFAULT 'EVENT',
+                title VARCHAR(180) NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                event_date VARCHAR(20) NOT NULL,
+                event_time VARCHAR(20) NOT NULL DEFAULT '',
+                end_time VARCHAR(20) NOT NULL DEFAULT '',
+                venue VARCHAR(140) NOT NULL DEFAULT '',
+                remind_days_before INTEGER NOT NULL DEFAULT 1,
+                whatsapp_group_id INTEGER REFERENCES whatsapp_groups(id) ON DELETE SET NULL,
+                reminder_sent_at VARCHAR(40) NOT NULL DEFAULT '',
+                reminder_count INTEGER NOT NULL DEFAULT 0,
+                created_by VARCHAR(80) NOT NULL DEFAULT 'School Management',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 10. Calendar WhatsApp Reminder Dispatch Log
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS calendar_reminders (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                event_id INTEGER REFERENCES calendar_events(id) ON DELETE CASCADE,
+                whatsapp_group_id INTEGER REFERENCES whatsapp_groups(id) ON DELETE SET NULL,
+                grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
+                message_text TEXT NOT NULL DEFAULT '',
+                recipient_count INTEGER NOT NULL DEFAULT 0,
+                delivery_status VARCHAR(80) NOT NULL DEFAULT 'MANUAL_READY',
+                sent_by VARCHAR(80) NOT NULL DEFAULT 'School Management',
+                sent_at VARCHAR(40) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS login_pin VARCHAR(20) DEFAULT '1234';")
+        cur.execute("UPDATE teachers SET login_pin = '1234' WHERE login_pin IS NULL OR TRIM(login_pin) = '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS primary_class_section VARCHAR(40) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_primary_teacher BOOLEAN DEFAULT FALSE;")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_subject_teacher BOOLEAN DEFAULT TRUE;")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS experience_years VARCHAR(30) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS education VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS email VARCHAR(140) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(20) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS joining_date VARCHAR(20) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(120) DEFAULT '';")
+        cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
+
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
+
+        # Management Details table (Admin & Management only)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS management_members (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                emp_code VARCHAR(25) NOT NULL DEFAULT '',
+                full_name VARCHAR(120) NOT NULL,
+                designation VARCHAR(80) NOT NULL DEFAULT 'Principal',
+                email VARCHAR(140) NOT NULL DEFAULT '',
+                phone VARCHAR(20) NOT NULL DEFAULT '',
+                alt_phone VARCHAR(20) NOT NULL DEFAULT '',
+                education VARCHAR(160) NOT NULL DEFAULT '',
+                experience_years VARCHAR(30) NOT NULL DEFAULT '',
+                joining_date VARCHAR(20) NOT NULL DEFAULT '',
+                dob VARCHAR(10) NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                emergency_contact VARCHAR(120) NOT NULL DEFAULT '',
+                photo_data TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 11. Role-Based Authentication Accounts & Sessions (Admin, Management, Teacher, Student)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS auth_users (
+                id SERIAL PRIMARY KEY,
+                role VARCHAR(20) NOT NULL,
+                school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
+                identifier VARCHAR(160) NOT NULL,
+                display_name VARCHAR(160) NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL,
+                security_pin VARCHAR(20) NOT NULL DEFAULT '',
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_role_school_ident_uq "
+            "ON auth_users (role, COALESCE(school_id, 0), LOWER(identifier));"
+        )
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS subject_id INTEGER;")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS username VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS mobile VARCHAR(20) DEFAULT '';")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
+        cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP;")
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id SERIAL PRIMARY KEY,
+                auth_user_id INTEGER NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
+                role VARCHAR(20) NOT NULL,
+                contact_used VARCHAR(160) NOT NULL DEFAULT '',
+                otp_code VARCHAR(12) NOT NULL,
+                reset_token VARCHAR(96) UNIQUE NOT NULL,
+                expires_at TIMESTAMP NOT NULL,
+                used BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token VARCHAR(96) PRIMARY KEY,
+                role VARCHAR(20) NOT NULL,
+                school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
+                subject_id INTEGER,
+                display_name VARCHAR(160) NOT NULL DEFAULT '',
+                meta JSONB,
+                expires_at TIMESTAMP NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 12. Teacher & Student Activity Log Status (Admin & Management Only)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS activity_logs (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
+                actor_role VARCHAR(20) NOT NULL,
+                actor_id INTEGER,
+                actor_name VARCHAR(160) NOT NULL DEFAULT '',
+                action_type VARCHAR(20) NOT NULL,
+                module VARCHAR(60) NOT NULL DEFAULT '',
+                grade VARCHAR(40) NOT NULL DEFAULT '',
+                target_name VARCHAR(160) NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                logged_date VARCHAR(20) NOT NULL DEFAULT '',
+                logged_time VARCHAR(20) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS activity_logs_school_created_idx "
+            "ON activity_logs (school_id, created_at DESC);"
+        )
+
+        # 13. Hierarchical School Leave Management (Student -> Teacher -> Management -> Admin)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS leave_requests (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                applicant_role VARCHAR(20) NOT NULL,
+                applicant_id INTEGER,
+                applicant_name VARCHAR(160) NOT NULL DEFAULT '',
+                applicant_designation VARCHAR(80) NOT NULL DEFAULT '',
+                grade VARCHAR(40) NOT NULL DEFAULT '',
+                leave_type VARCHAR(40) NOT NULL DEFAULT 'CASUAL',
+                start_date VARCHAR(20) NOT NULL,
+                end_date VARCHAR(20) NOT NULL,
+                total_days NUMERIC(4,1) NOT NULL DEFAULT 1,
+                reason TEXT NOT NULL DEFAULT '',
+                substitute_teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
+                substitute_teacher_name VARCHAR(120) NOT NULL DEFAULT '',
+                handover_to VARCHAR(120) NOT NULL DEFAULT '',
+                attachment_note VARCHAR(240) NOT NULL DEFAULT '',
+                approval_stage VARCHAR(30) NOT NULL DEFAULT 'L1_TEACHER',
+                requires_l2 BOOLEAN NOT NULL DEFAULT FALSE,
+                status VARCHAR(25) NOT NULL DEFAULT 'PENDING',
+                l1_reviewer_role VARCHAR(20) NOT NULL DEFAULT '',
+                l1_reviewer_name VARCHAR(160) NOT NULL DEFAULT '',
+                l1_action VARCHAR(20) NOT NULL DEFAULT '',
+                l1_remarks TEXT NOT NULL DEFAULT '',
+                l1_at VARCHAR(40) NOT NULL DEFAULT '',
+                final_reviewer_role VARCHAR(20) NOT NULL DEFAULT '',
+                final_reviewer_name VARCHAR(160) NOT NULL DEFAULT '',
+                final_remarks TEXT NOT NULL DEFAULT '',
+                final_at VARCHAR(40) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        cur.execute("ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS applicant_designation VARCHAR(80) NOT NULL DEFAULT '';")
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS leave_requests_school_status_idx "
+            "ON leave_requests (school_id, status, created_at DESC);"
+        )
+
+        # 14. Teacher Weekly Schedule / Timetable (Mon-Sat periods)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS teacher_schedules (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+                day_of_week VARCHAR(15) NOT NULL,
+                period_no INTEGER NOT NULL DEFAULT 1,
+                start_time VARCHAR(15) NOT NULL DEFAULT '',
+                end_time VARCHAR(15) NOT NULL DEFAULT '',
+                grade VARCHAR(40) NOT NULL DEFAULT '',
+                subject VARCHAR(100) NOT NULL DEFAULT '',
+                room VARCHAR(60) NOT NULL DEFAULT '',
+                slot_type VARCHAR(20) NOT NULL DEFAULT 'CLASS',
+                notes VARCHAR(240) NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (school_id, teacher_id, day_of_week, period_no)
+            );
+        """)
+        cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_role VARCHAR(20) NOT NULL DEFAULT 'system';")
+        cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(160) NOT NULL DEFAULT '';")
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS teacher_schedules_school_teacher_idx "
+            "ON teacher_schedules (school_id, teacher_id, day_of_week, period_no);"
+        )
+
+        cur.execute("SELECT id, short_name, school_type FROM schools;")
+        for school in cur.fetchall():
+            seed_default_classes(cur, school["id"])
+            seed_default_fee_structure(cur, school["id"], school.get("school_type") or "GOVERNMENT")
+            seed_default_teachers(cur, school["id"])
+            seed_default_management_members(cur, school["id"], school.get("short_name") or "School")
+            ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
+            ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
+            seed_default_calendar_events(cur, school["id"])
+            seed_default_teacher_schedules(cur, school["id"])
+            # Ensure existing classes (e.g., upgraded DBs) have default tests & subjects if empty
+            cur.execute("SELECT label FROM classes WHERE school_id = %s;", (school["id"],))
+            for cls in cur.fetchall():
+                seed_default_tests_and_subjects(cur, school["id"], cls["label"])
+
+        # 15. Real-Time Sync Event Log (for SSE catch-up across devices & deployments)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS realtime_events (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER,
+                domain VARCHAR(40) NOT NULL DEFAULT 'general',
+                method VARCHAR(10) NOT NULL DEFAULT 'PATCH',
+                path VARCHAR(200) NOT NULL DEFAULT '',
+                actor_role VARCHAR(20) NOT NULL DEFAULT 'system',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        seed_default_auth_accounts(cur)
+
+
 @app.on_event("startup")
 def init_db():
-    conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS students (
-            id SERIAL PRIMARY KEY,
-            roll_no VARCHAR(10) NOT NULL,
-            full_name VARCHAR(120) NOT NULL,
-            grade VARCHAR(40) DEFAULT '5-A',
-            parent_phone VARCHAR(15) DEFAULT '',
-            status VARCHAR(15) DEFAULT 'PRESENT'
-        );
-    """)
-    # Remove caste/category column if present on older databases
-    cur.execute("ALTER TABLE students DROP COLUMN IF EXISTS category;")
-    # Safely add student detail columns without deleting current students
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_phone VARCHAR(15) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS admission_date VARCHAR(20) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line1 VARCHAR(200) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS address_line2 VARCHAR(200) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS city VARCHAR(80) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS state VARCHAR(80) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS pincode VARCHAR(10) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_name VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_phone VARCHAR(15) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS father_occupation VARCHAR(100) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_name VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_phone VARCHAR(15) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS mother_occupation VARCHAR(100) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_relation VARCHAR(60) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(15) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_mode VARCHAR(60) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS commute_details VARCHAR(240) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS grade VARCHAR(40) DEFAULT '5-A';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS status VARCHAR(15) DEFAULT 'PRESENT';")
-    cur.execute("ALTER TABLE students ALTER COLUMN grade TYPE VARCHAR(40);")
-    cur.execute("ALTER TABLE students ALTER COLUMN grade SET DEFAULT '5-A';")
-    cur.execute("UPDATE students SET grade = '5-A' WHERE grade IS NULL OR TRIM(grade) = '';")
-    cur.execute("UPDATE students SET status = 'HALF-DAY' WHERE UPPER(TRIM(status)) IN ('LATE', 'HALF_DAY', 'HALF DAY');")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS schools (
-            id SERIAL PRIMARY KEY,
-            name VARCHAR(160) NOT NULL,
-            short_name VARCHAR(80) NOT NULL,
-            udise VARCHAR(11) UNIQUE NOT NULL,
-            school_type VARCHAR(20) NOT NULL DEFAULT 'GOVERNMENT',
-            address VARCHAR(240) NOT NULL DEFAULT ''
-        );
-    """)
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS slug VARCHAR(100) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS branch VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS domain_email VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS primary_color VARCHAR(20) DEFAULT '#4f46e5';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS welcome_message VARCHAR(240) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS login_urls JSONB;")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'ACTIVE';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE;")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS feature_access JSONB;")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS ui_preferences JSONB;")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
-
-    cur.execute("SELECT COUNT(*) AS cnt FROM schools;")
-    if cur.fetchone()["cnt"] == 0:
-        for idx, (name, short_name, udise, school_type, address, branch, dom_email) in enumerate(BUILTIN_SCHOOLS):
-            b_slug = make_school_slug(short_name, udise)
-            cur.execute(
-                """
-                INSERT INTO schools (name, short_name, udise, school_type, address, branch, domain_email, slug, login_urls, status, is_default, feature_access)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s)
-                ON CONFLICT (udise) DO NOTHING;
-                """,
-                (
-                    name, short_name, udise, school_type, address, branch, dom_email,
-                    b_slug, Json(build_school_login_urls(b_slug)),
-                    idx == 0,
-                    Json(DEFAULT_SCHOOL_FEATURE_ACCESS),
-                ),
-            )
-    cur.execute("UPDATE schools SET branch = 'Indiranagar Branch', domain_email = 'office@ghps-indiranagar.shikshalite.in' WHERE udise = '29200104502' AND (domain_email IS NULL OR TRIM(domain_email) = '');")
-    cur.execute("UPDATE schools SET branch = 'KR Puram Branch', domain_email = 'office@vidyajyoti.shikshalite.in' WHERE udise = '29200108814' AND (domain_email IS NULL OR TRIM(domain_email) = '');")
-    cur.execute("SELECT id, slug, short_name, name, school_type, udise, domain_email, branch, primary_color, welcome_message, login_urls FROM schools ORDER BY id ASC;")
-    seen_slugs = set()
-    for sc_row in cur.fetchall():
-        raw_slug = make_school_slug(sc_row.get("slug") or sc_row.get("short_name") or sc_row.get("name") or "", sc_row.get("udise") or "")
-        final_slug = raw_slug
-        suf = 2
-        while final_slug.lower() in seen_slugs or final_slug in RESERVED_SLUGS:
-            final_slug = f"{raw_slug[:54]}-{suf}"
-            suf += 1
-        seen_slugs.add(final_slug.lower())
-        expected_urls = build_school_login_urls(final_slug)
-        if final_slug != (sc_row.get("slug") or "") or sc_row.get("login_urls") != expected_urls:
-            cur.execute(
-                "UPDATE schools SET slug = %s, login_urls = %s WHERE id = %s;",
-                (final_slug, Json(expected_urls), sc_row["id"]),
-            )
-        if not (sc_row.get("domain_email") or "").strip():
-            dom = extract_school_domain("", final_slug, sc_row.get("short_name") or "", sc_row.get("udise") or "")
-            cur.execute("UPDATE schools SET domain_email = %s WHERE id = %s;", (f"office@{dom}", sc_row["id"]))
-        if not (sc_row.get("branch") or "").strip():
-            cur.execute("UPDATE schools SET branch = 'Main Campus' WHERE id = %s;", (sc_row["id"],))
-        if not (sc_row.get("primary_color") or "").strip():
-            def_col = "#059669" if sc_row.get("school_type") == "GOVERNMENT" else "#4f46e5"
-            cur.execute("UPDATE schools SET primary_color = %s WHERE id = %s;", (def_col, sc_row["id"]))
-        if not (sc_row.get("welcome_message") or "").strip():
-            cur.execute(
-                "UPDATE schools SET welcome_message = %s WHERE id = %s;",
-                (f"Welcome to {sc_row.get('short_name') or sc_row.get('name')}", sc_row["id"]),
-            )
-    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS schools_slug_uq ON schools (LOWER(slug));")
-    cur.execute("UPDATE schools SET feature_access = %s WHERE feature_access IS NULL;", (Json(DEFAULT_SCHOOL_FEATURE_ACCESS),))
-    cur.execute("UPDATE schools SET ui_preferences = %s WHERE ui_preferences IS NULL;", (Json(DEFAULT_UI_PREFERENCES),))
-    cur.execute("UPDATE schools SET status = 'ACTIVE' WHERE status IS NULL OR TRIM(status) = '';")
-    cur.execute("SELECT COUNT(*) AS cnt FROM schools WHERE COALESCE(is_default, FALSE) = TRUE;")
-    if cur.fetchone()["cnt"] == 0:
-        cur.execute("UPDATE schools SET is_default = TRUE WHERE id = (SELECT id FROM schools ORDER BY id ASC LIMIT 1);")
-
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS school_id INTEGER REFERENCES schools(id);")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_name VARCHAR(120);")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS remarks TEXT;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS co_scholastic JSONB;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS fee JSONB;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parakh_voices JSONB;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS dpdp_consent JSONB;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased BOOLEAN DEFAULT FALSE;")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS erased_at VARCHAR(40) DEFAULT '';")
-
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_id VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS upi_payee_name VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE schools ADD COLUMN IF NOT EXISTS role_permissions JSONB;")
-    cur.execute(
-        "UPDATE schools SET upi_id = 'ghps.indiranagar@sbi', upi_payee_name = short_name "
-        "WHERE udise = '29200104502' AND (upi_id IS NULL OR TRIM(upi_id) = '');"
-    )
-    cur.execute(
-        "UPDATE schools SET upi_id = 'vidyajyoti.lfp@sbi', upi_payee_name = short_name "
-        "WHERE udise = '29200108814' AND (upi_id IS NULL OR TRIM(upi_id) = '');"
-    )
-    default_id = default_school_id(cur)
-    if default_id is not None:
-        cur.execute("UPDATE students SET school_id = %s WHERE school_id IS NULL;", (default_id,))
-
-    # Roll numbers are unique per (school, class/section)
-    cur.execute("ALTER TABLE students DROP CONSTRAINT IF EXISTS students_roll_no_key;")
-    cur.execute("DROP INDEX IF EXISTS students_school_roll_uq;")
-    cur.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS students_school_grade_roll_uq "
-        "ON students (school_id, grade, roll_no);"
-    )
-
-    # Classes 1 to 10 with personalised sections per school
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS classes (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade_num INTEGER NOT NULL CHECK (grade_num BETWEEN 1 AND 10),
-            section VARCHAR(30) NOT NULL DEFAULT 'A',
-            label VARCHAR(40) NOT NULL,
-            UNIQUE (school_id, grade_num, section)
-        );
-    """)
-
-    # User-defined tests per school & class
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS tests (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            name VARCHAR(120) NOT NULL,
-            test_date VARCHAR(30) NOT NULL DEFAULT '',
-            UNIQUE (school_id, grade, name)
-        );
-    """)
-
-    # User-defined subjects per school & class
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS subjects (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            name VARCHAR(100) NOT NULL,
-            default_total_marks NUMERIC(7,2) NOT NULL DEFAULT 100,
-            UNIQUE (school_id, grade, name)
-        );
-    """)
-
-    # Marks per student, test, and subject (both obtained and total marks user-defined)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS student_marks (
-            id SERIAL PRIMARY KEY,
-            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-            test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
-            subject_id INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
-            obtained_marks NUMERIC(7,2) NOT NULL DEFAULT 0,
-            total_marks NUMERIC(7,2) NOT NULL DEFAULT 100,
-            UNIQUE (student_id, test_id, subject_id)
-        );
-    """)
-
-    # Individual remarks per student & test
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS student_test_remarks (
-            id SERIAL PRIMARY KEY,
-            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-            test_id INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
-            remark TEXT NOT NULL DEFAULT '',
-            UNIQUE (student_id, test_id)
-        );
-    """)
-
-    # Class Diary & Assignments per school and class
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS diary_entries (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            entry_type VARCHAR(20) NOT NULL DEFAULT 'ASSIGNMENT',
-            subject VARCHAR(100) NOT NULL DEFAULT 'General',
-            title VARCHAR(160) NOT NULL,
-            details TEXT NOT NULL DEFAULT '',
-            due_date VARCHAR(30) NOT NULL DEFAULT '',
-            done BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # Notice Board & Announcements per school and class
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS notices (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            category VARCHAR(30) NOT NULL DEFAULT 'ANNOUNCEMENT',
-            title VARCHAR(160) NOT NULL,
-            body TEXT NOT NULL DEFAULT '',
-            notice_date VARCHAR(30) NOT NULL DEFAULT '',
-            pinned BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # School-defined fee structure components (for both Government and Private schools)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS fee_structures (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
-            name VARCHAR(120) NOT NULL,
-            amount NUMERIC(10,2) NOT NULL DEFAULT 0,
-            frequency VARCHAR(30) NOT NULL DEFAULT 'MONTHLY',
-            mandatory BOOLEAN NOT NULL DEFAULT TRUE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE (school_id, grade, name)
-        );
-    """)
-
-    # 1. 4-Voice PARAKH HPC 10-Second Micro-Logs
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS hpc_micro_logs (
-            id SERIAL PRIMARY KEY,
-            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            voice VARCHAR(20) NOT NULL DEFAULT 'TEACHER',
-            domain VARCHAR(60) NOT NULL DEFAULT 'Cognitive',
-            level VARCHAR(30) NOT NULL DEFAULT 'Proficient',
-            tag VARCHAR(100) NOT NULL,
-            note TEXT NOT NULL DEFAULT '',
-            logged_date VARCHAR(20) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 2. Daily Attendance History (for Supportive Attendance Drop-Off Alerts & Attendance Reports — grade removed)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS attendance_history (
-            id SERIAL PRIMARY KEY,
-            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            att_date VARCHAR(20) NOT NULL,
-            status VARCHAR(15) NOT NULL DEFAULT 'PRESENT',
-            UNIQUE (student_id, att_date)
-        );
-    """)
-    cur.execute("ALTER TABLE attendance_history DROP COLUMN IF EXISTS grade;")
-
-    # 3. 1-Click Official Certificates with QR Verification
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS certificates (
-            id SERIAL PRIMARY KEY,
-            serial_no VARCHAR(50) UNIQUE NOT NULL,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
-            cert_type VARCHAR(30) NOT NULL,
-            student_name VARCHAR(120) NOT NULL,
-            roll_no VARCHAR(10) NOT NULL DEFAULT '',
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            issued_date VARCHAR(20) NOT NULL,
-            payload JSONB,
-            status VARCHAR(20) NOT NULL DEFAULT 'VALID',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 4. 1-Tap PTM Slot Scheduler
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS ptm_slots (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-            ptm_date VARCHAR(20) NOT NULL,
-            start_time VARCHAR(20) NOT NULL,
-            end_time VARCHAR(20) NOT NULL,
-            room VARCHAR(60) NOT NULL DEFAULT '',
-            status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
-            UNIQUE (school_id, grade, student_id, ptm_date)
-        );
-    """)
-
-    # 5. DPDP Consent & Erasure Audit Trail
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS dpdp_audit_logs (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
-            action VARCHAR(40) NOT NULL,
-            actor VARCHAR(80) NOT NULL DEFAULT 'School Management',
-            summary TEXT NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 6. Teachers & Daily Teacher Attendance (Management Space)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS teachers (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            emp_code VARCHAR(20) NOT NULL DEFAULT '',
-            full_name VARCHAR(120) NOT NULL,
-            subject VARCHAR(100) NOT NULL DEFAULT '',
-            assigned_classes VARCHAR(120) NOT NULL DEFAULT '',
-            phone VARCHAR(20) NOT NULL DEFAULT '',
-            status VARCHAR(20) NOT NULL DEFAULT 'PRESENT',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS teacher_attendance_history (
-            id SERIAL PRIMARY KEY,
-            teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            att_date VARCHAR(20) NOT NULL,
-            status VARCHAR(20) NOT NULL DEFAULT 'PRESENT',
-            note VARCHAR(240) NOT NULL DEFAULT '',
-            UNIQUE (teacher_id, att_date)
-        );
-    """)
-
-    # 7. Confidential Post-Exam Teacher Reviews (Students submit; ONLY Management can view)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS teacher_reviews (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            test_id INTEGER REFERENCES tests(id) ON DELETE SET NULL,
-            test_name VARCHAR(120) NOT NULL DEFAULT '',
-            teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-            student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
-            student_name VARCHAR(120) NOT NULL DEFAULT '',
-            is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
-            rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
-            feedback TEXT NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-    cur.execute("ALTER TABLE teacher_reviews ALTER COLUMN teacher_id DROP NOT NULL;")
-    cur.execute("DROP INDEX IF EXISTS teacher_reviews_unique_stu_exam_teacher;")
-    cur.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS teacher_reviews_unique_stu_exam_teacher "
-        "ON teacher_reviews (school_id, grade, COALESCE(test_id, 0), COALESCE(teacher_id, 0), COALESCE(student_id, 0));"
-    )
-
-    # 8. Auto-Synced Class WhatsApp Groups (Teachers + Students/Parents)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS whatsapp_groups (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-            group_name VARCHAR(160) NOT NULL DEFAULT '',
-            invite_link VARCHAR(300) NOT NULL DEFAULT '',
-            auto_remind_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-            webhook_url VARCHAR(300) NOT NULL DEFAULT '',
-            teacher_count INTEGER NOT NULL DEFAULT 0,
-            student_count INTEGER NOT NULL DEFAULT 0,
-            last_synced_at VARCHAR(40) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE (school_id, grade)
-        );
-    """)
-
-    # 9. Academic Calendar Events & Exams (Management writes; Students read-only)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS calendar_events (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
-            event_type VARCHAR(30) NOT NULL DEFAULT 'EVENT',
-            title VARCHAR(180) NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            event_date VARCHAR(20) NOT NULL,
-            event_time VARCHAR(20) NOT NULL DEFAULT '',
-            end_time VARCHAR(20) NOT NULL DEFAULT '',
-            venue VARCHAR(140) NOT NULL DEFAULT '',
-            remind_days_before INTEGER NOT NULL DEFAULT 1,
-            whatsapp_group_id INTEGER REFERENCES whatsapp_groups(id) ON DELETE SET NULL,
-            reminder_sent_at VARCHAR(40) NOT NULL DEFAULT '',
-            reminder_count INTEGER NOT NULL DEFAULT 0,
-            created_by VARCHAR(80) NOT NULL DEFAULT 'School Management',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 10. Calendar WhatsApp Reminder Dispatch Log
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS calendar_reminders (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            event_id INTEGER REFERENCES calendar_events(id) ON DELETE CASCADE,
-            whatsapp_group_id INTEGER REFERENCES whatsapp_groups(id) ON DELETE SET NULL,
-            grade VARCHAR(40) NOT NULL DEFAULT 'ALL',
-            message_text TEXT NOT NULL DEFAULT '',
-            recipient_count INTEGER NOT NULL DEFAULT 0,
-            delivery_status VARCHAR(80) NOT NULL DEFAULT 'MANUAL_READY',
-            sent_by VARCHAR(80) NOT NULL DEFAULT 'School Management',
-            sent_at VARCHAR(40) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS login_pin VARCHAR(20) DEFAULT '1234';")
-    cur.execute("UPDATE teachers SET login_pin = '1234' WHERE login_pin IS NULL OR TRIM(login_pin) = '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS primary_class_section VARCHAR(40) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_primary_teacher BOOLEAN DEFAULT FALSE;")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS is_subject_teacher BOOLEAN DEFAULT TRUE;")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS experience_years VARCHAR(30) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS education VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS email VARCHAR(140) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS alt_phone VARCHAR(20) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS dob VARCHAR(10) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS joining_date VARCHAR(20) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(120) DEFAULT '';")
-    cur.execute("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
-
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS photo_data TEXT DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
-
-    # Management Details table (Admin & Management only)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS management_members (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            emp_code VARCHAR(25) NOT NULL DEFAULT '',
-            full_name VARCHAR(120) NOT NULL,
-            designation VARCHAR(80) NOT NULL DEFAULT 'Principal',
-            email VARCHAR(140) NOT NULL DEFAULT '',
-            phone VARCHAR(20) NOT NULL DEFAULT '',
-            alt_phone VARCHAR(20) NOT NULL DEFAULT '',
-            education VARCHAR(160) NOT NULL DEFAULT '',
-            experience_years VARCHAR(30) NOT NULL DEFAULT '',
-            joining_date VARCHAR(20) NOT NULL DEFAULT '',
-            dob VARCHAR(10) NOT NULL DEFAULT '',
-            address TEXT NOT NULL DEFAULT '',
-            emergency_contact VARCHAR(120) NOT NULL DEFAULT '',
-            photo_data TEXT NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 11. Role-Based Authentication Accounts & Sessions (Admin, Management, Teacher, Student)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS auth_users (
-            id SERIAL PRIMARY KEY,
-            role VARCHAR(20) NOT NULL,
-            school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
-            identifier VARCHAR(160) NOT NULL,
-            display_name VARCHAR(160) NOT NULL DEFAULT '',
-            password_hash TEXT NOT NULL,
-            security_pin VARCHAR(20) NOT NULL DEFAULT '',
-            is_active BOOLEAN NOT NULL DEFAULT TRUE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-    cur.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_role_school_ident_uq "
-        "ON auth_users (role, COALESCE(school_id, 0), LOWER(identifier));"
-    )
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS subject_id INTEGER;")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS username VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS email VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS mobile VARCHAR(20) DEFAULT '';")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS parent_email VARCHAR(160) DEFAULT '';")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
-    cur.execute("ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMP;")
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS password_reset_tokens (
-            id SERIAL PRIMARY KEY,
-            auth_user_id INTEGER NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,
-            role VARCHAR(20) NOT NULL,
-            contact_used VARCHAR(160) NOT NULL DEFAULT '',
-            otp_code VARCHAR(12) NOT NULL,
-            reset_token VARCHAR(96) UNIQUE NOT NULL,
-            expires_at TIMESTAMP NOT NULL,
-            used BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS auth_sessions (
-            token VARCHAR(96) PRIMARY KEY,
-            role VARCHAR(20) NOT NULL,
-            school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
-            subject_id INTEGER,
-            display_name VARCHAR(160) NOT NULL DEFAULT '',
-            meta JSONB,
-            expires_at TIMESTAMP NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    # 12. Teacher & Student Activity Log Status (Admin & Management Only)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS activity_logs (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER REFERENCES schools(id) ON DELETE CASCADE,
-            actor_role VARCHAR(20) NOT NULL,
-            actor_id INTEGER,
-            actor_name VARCHAR(160) NOT NULL DEFAULT '',
-            action_type VARCHAR(20) NOT NULL,
-            module VARCHAR(60) NOT NULL DEFAULT '',
-            grade VARCHAR(40) NOT NULL DEFAULT '',
-            target_name VARCHAR(160) NOT NULL DEFAULT '',
-            description TEXT NOT NULL DEFAULT '',
-            logged_date VARCHAR(20) NOT NULL DEFAULT '',
-            logged_time VARCHAR(20) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS activity_logs_school_created_idx "
-        "ON activity_logs (school_id, created_at DESC);"
-    )
-
-    # 13. Hierarchical School Leave Management (Student -> Teacher -> Management -> Admin)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS leave_requests (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            applicant_role VARCHAR(20) NOT NULL,
-            applicant_id INTEGER,
-            applicant_name VARCHAR(160) NOT NULL DEFAULT '',
-            applicant_designation VARCHAR(80) NOT NULL DEFAULT '',
-            grade VARCHAR(40) NOT NULL DEFAULT '',
-            leave_type VARCHAR(40) NOT NULL DEFAULT 'CASUAL',
-            start_date VARCHAR(20) NOT NULL,
-            end_date VARCHAR(20) NOT NULL,
-            total_days NUMERIC(4,1) NOT NULL DEFAULT 1,
-            reason TEXT NOT NULL DEFAULT '',
-            substitute_teacher_id INTEGER REFERENCES teachers(id) ON DELETE SET NULL,
-            substitute_teacher_name VARCHAR(120) NOT NULL DEFAULT '',
-            handover_to VARCHAR(120) NOT NULL DEFAULT '',
-            attachment_note VARCHAR(240) NOT NULL DEFAULT '',
-            approval_stage VARCHAR(30) NOT NULL DEFAULT 'L1_TEACHER',
-            requires_l2 BOOLEAN NOT NULL DEFAULT FALSE,
-            status VARCHAR(25) NOT NULL DEFAULT 'PENDING',
-            l1_reviewer_role VARCHAR(20) NOT NULL DEFAULT '',
-            l1_reviewer_name VARCHAR(160) NOT NULL DEFAULT '',
-            l1_action VARCHAR(20) NOT NULL DEFAULT '',
-            l1_remarks TEXT NOT NULL DEFAULT '',
-            l1_at VARCHAR(40) NOT NULL DEFAULT '',
-            final_reviewer_role VARCHAR(20) NOT NULL DEFAULT '',
-            final_reviewer_name VARCHAR(160) NOT NULL DEFAULT '',
-            final_remarks TEXT NOT NULL DEFAULT '',
-            final_at VARCHAR(40) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-    cur.execute("ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS applicant_designation VARCHAR(80) NOT NULL DEFAULT '';")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS leave_requests_school_status_idx "
-        "ON leave_requests (school_id, status, created_at DESC);"
-    )
-
-    # 14. Teacher Weekly Schedule / Timetable (Mon-Sat periods)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS teacher_schedules (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-            teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
-            day_of_week VARCHAR(15) NOT NULL,
-            period_no INTEGER NOT NULL DEFAULT 1,
-            start_time VARCHAR(15) NOT NULL DEFAULT '',
-            end_time VARCHAR(15) NOT NULL DEFAULT '',
-            grade VARCHAR(40) NOT NULL DEFAULT '',
-            subject VARCHAR(100) NOT NULL DEFAULT '',
-            room VARCHAR(60) NOT NULL DEFAULT '',
-            slot_type VARCHAR(20) NOT NULL DEFAULT 'CLASS',
-            notes VARCHAR(240) NOT NULL DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE (school_id, teacher_id, day_of_week, period_no)
-        );
-    """)
-    cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_role VARCHAR(20) NOT NULL DEFAULT 'system';")
-    cur.execute("ALTER TABLE teacher_schedules ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(160) NOT NULL DEFAULT '';")
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS teacher_schedules_school_teacher_idx "
-        "ON teacher_schedules (school_id, teacher_id, day_of_week, period_no);"
-    )
-
-    cur.execute("SELECT id, short_name, school_type FROM schools;")
-    for school in cur.fetchall():
-        seed_default_classes(cur, school["id"])
-        seed_default_fee_structure(cur, school["id"], school.get("school_type") or "GOVERNMENT")
-        seed_default_teachers(cur, school["id"])
-        seed_default_management_members(cur, school["id"], school.get("short_name") or "School")
-        ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
-        ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
-        seed_default_calendar_events(cur, school["id"])
-        seed_default_teacher_schedules(cur, school["id"])
-        # Ensure existing classes (e.g., upgraded DBs) have default tests & subjects if empty
-        cur.execute("SELECT label FROM classes WHERE school_id = %s;", (school["id"],))
-        for cls in cur.fetchall():
-            seed_default_tests_and_subjects(cur, school["id"], cls["label"])
-
-    # 15. Real-Time Sync Event Log (for SSE catch-up across devices & deployments)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS realtime_events (
-            id SERIAL PRIMARY KEY,
-            school_id INTEGER,
-            domain VARCHAR(40) NOT NULL DEFAULT 'general',
-            method VARCHAR(10) NOT NULL DEFAULT 'PATCH',
-            path VARCHAR(200) NOT NULL DEFAULT '',
-            actor_role VARCHAR(20) NOT NULL DEFAULT 'system',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
-    """)
-
-    seed_default_auth_accounts(cur)
-    conn.commit()
-    cur.close()
-    conn.close()
-
+    """
+    Idempotent startup schema & seed initialization with:
+      1. PostgreSQL session advisory lock (prevents concurrent worker DDL races)
+      2. Lock-free column introspection (avoids AccessExclusiveLock on existing tables)
+      3. Automatic retry with backoff on DeadlockDetected / LockNotAvailable / Neon cold-start wakeup
+    """
+    max_attempts = 6
+    last_err = None
+    for attempt in range(1, max_attempts + 1):
+        conn = None
+        cur = None
+        lock_acquired = False
+        try:
+            conn = get_conn()
+            cur = conn.cursor()
+            cur.execute("SET lock_timeout = '8s';")
+            cur.execute("SELECT pg_advisory_lock(88421099);")
+            lock_acquired = True
+            _run_init_db_once(cur)
+            conn.commit()
+            return
+        except (
+            psycopg2.errors.DeadlockDetected,
+            psycopg2.errors.LockNotAvailable,
+            psycopg2.OperationalError,
+        ) as exc:
+            last_err = exc
+            if conn is not None:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            if attempt < max_attempts:
+                time.sleep(0.6 * attempt)
+                continue
+            raise
+        finally:
+            if cur is not None and lock_acquired:
+                try:
+                    cur.execute("SELECT pg_advisory_unlock(88421099);")
+                    if conn is not None:
+                        conn.commit()
+                except Exception:
+                    pass
+            if cur is not None:
+                try:
+                    cur.close()
+                except Exception:
+                    pass
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    if last_err is not None:
+        raise last_err
 
 # ---------- Pydantic Models ----------
 
