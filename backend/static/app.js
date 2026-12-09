@@ -73,27 +73,27 @@
   let sseRefreshTimer = null;
 
   const NAV_ITEMS = [
-    { id: 'overview', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
-    { id: 'management_details', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', mgmtOnly: true },
-    { id: 'teacher_details', label: 'Teacher Details', icon: 'bi-person-badge-fill', color: 'text-info', staffOnly: true },
-    { id: 'students', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
-    { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
-    { id: 'reports', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
-    { id: 'analytics', label: 'Graphical Analysis', icon: 'bi-pie-chart-fill', color: 'text-primary' },
-    { id: 'fees', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
-    { id: 'certs', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
-    { id: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
-    { id: 'hpc', label: '4-Voice PARAKH HPC', icon: 'bi-stars', color: 'text-primary' },
-    { id: 'dpdp', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success' },
-    { id: 'teachers', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
-    { id: 'calendar', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
-    { id: 'diary', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
-    { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
-    { id: 'leaves', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
-    { id: 'schedule', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-secondary' },
-    { id: 'udise', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', staffOnly: true },
-    { id: 'permissions', label: 'Role Permissions', icon: 'bi-sliders', color: 'text-primary', mgmtOnly: true },
-    { id: 'activity', label: 'Activity Logs', icon: 'bi-activity', color: 'text-danger', mgmtOnly: true },
+    { id: 'overview', group: 'Command Center', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
+    { id: 'management_details', group: 'People & Directory', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', mgmtOnly: true },
+    { id: 'teacher_details', group: 'People & Directory', label: 'Teacher Details', icon: 'bi-person-badge-fill', color: 'text-info', staffOnly: true },
+    { id: 'students', group: 'People & Directory', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
+    { id: 'attendance', group: 'Academics & Daily', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
+    { id: 'reports', group: 'Academics & Daily', label: 'Reports & Marks', icon: 'bi-bar-chart-line-fill', color: 'text-info' },
+    { id: 'hpc', group: 'Academics & Daily', label: '4-Voice PARAKH HPC', icon: 'bi-stars', color: 'text-primary' },
+    { id: 'diary', group: 'Academics & Daily', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
+    { id: 'schedule', group: 'Academics & Daily', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-secondary' },
+    { id: 'analytics', group: 'Operations & Finance', label: 'Graphical Analysis', icon: 'bi-pie-chart-fill', color: 'text-primary' },
+    { id: 'fees', group: 'Operations & Finance', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
+    { id: 'certs', group: 'Operations & Finance', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
+    { id: 'ptm', group: 'Operations & Finance', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
+    { id: 'calendar', group: 'Engagement & Staff', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
+    { id: 'notices', group: 'Engagement & Staff', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
+    { id: 'teachers', group: 'Engagement & Staff', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
+    { id: 'leaves', group: 'Engagement & Staff', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
+    { id: 'udise', group: 'Governance & Compliance', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', staffOnly: true },
+    { id: 'dpdp', group: 'Governance & Compliance', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success' },
+    { id: 'permissions', group: 'Governance & Compliance', label: 'Role Permissions', icon: 'bi-sliders', color: 'text-primary', mgmtOnly: true },
+    { id: 'activity', group: 'Governance & Compliance', label: 'Activity Logs', icon: 'bi-activity', color: 'text-danger', mgmtOnly: true },
   ];
 
   // ---------- Pure-JS Offline ISO/IEC 18004 QR Code Generator (Versions 1..10, ECC L) ----------
@@ -449,9 +449,45 @@
     }
   }
 
+  const ROLE_PERSONA_META = {
+    management: {
+      bodyClass: 'sl-role-management',
+      icon: 'bi-building-gear',
+      pillLabel: 'Management Console',
+      sidebarTitle: 'Executive Console',
+      sidebarTag: 'MGMT',
+      sidebarSub: 'Institutional governance & finance',
+      badgeClass: 'text-bg-primary',
+    },
+    teacher: {
+      bodyClass: 'sl-role-teacher',
+      icon: 'bi-easel2-fill',
+      pillLabel: 'Faculty Classroom',
+      sidebarTitle: 'Classroom Studio',
+      sidebarTag: 'FACULTY',
+      sidebarSub: 'Attendance, marks & daily teaching',
+      badgeClass: 'text-bg-success',
+    },
+    student: {
+      bodyClass: 'sl-role-student',
+      icon: 'bi-mortarboard-fill',
+      pillLabel: 'Student & Parent Portal',
+      sidebarTitle: 'Student Campus',
+      sidebarTag: 'STUDENT',
+      sidebarSub: 'Progress card, diary & campus updates',
+      badgeClass: 'text-bg-warning',
+    },
+  };
+
   function hydrateHeader() {
     const sc = state.school;
     const sess = state.session;
+    const activeRole = ['management', 'teacher', 'student'].includes(state.roleView) ? state.roleView : 'management';
+    const persona = ROLE_PERSONA_META[activeRole];
+
+    document.body.classList.remove('sl-role-management', 'sl-role-teacher', 'sl-role-student');
+    document.body.classList.add(persona.bodyClass);
+
     const nameEl = document.getElementById('header-school-name');
     const udiseEl = document.getElementById('header-udise');
     const userEl = document.getElementById('header-user-name');
@@ -459,6 +495,22 @@
     const adminLink = document.getElementById('menu-admin-link');
     const protoLink = document.getElementById('menu-prototype-link');
     const roleGroup = document.getElementById('role-switcher-group');
+
+    const personaBadge = document.getElementById('active-persona-badge');
+    const personaLabel = document.getElementById('active-persona-label');
+    if (personaBadge && personaLabel) {
+      personaBadge.innerHTML = `<i class="bi ${persona.icon}"></i><span>${esc(persona.pillLabel)}</span>`;
+    }
+    const sbTitle = document.getElementById('sidebar-persona-title');
+    const sbTag = document.getElementById('sidebar-persona-tag');
+    const sbSub = document.getElementById('sidebar-persona-sub');
+    if (sbTitle) sbTitle.textContent = persona.sidebarTitle;
+    if (sbTag) {
+      sbTag.textContent = persona.sidebarTag;
+      sbTag.className = `badge rounded-pill ${persona.badgeClass}`;
+      sbTag.style.fontSize = '0.65rem';
+    }
+    if (sbSub) sbSub.textContent = persona.sidebarSub;
 
     if (nameEl && sc) nameEl.textContent = sc.short_name || sc.name || 'ShikshaLite';
     if (udiseEl && sc) udiseEl.textContent = `UDISE: ${sc.udise || '—'}`;
@@ -506,15 +558,23 @@
     if (!visibleItems.some((i) => i.id === state.activeTab)) {
       state.activeTab = 'overview';
     }
-    const buildLinks = (isMobile) => visibleItems.map((item) => {
-      const active = item.id === state.activeTab ? 'active' : '';
-      const dismiss = isMobile ? 'data-bs-dismiss="offcanvas"' : '';
-      return `
-        <a href="#${item.id}" class="nav-link sl-nav-link ${active}" data-nav-tab="${item.id}" ${dismiss}>
-          <i class="bi ${item.icon} ${item.color}"></i>
-          <span>${esc(item.label)}</span>
-        </a>`;
-    }).join('');
+    const buildLinks = (isMobile) => {
+      let lastGroup = '';
+      return visibleItems.map((item) => {
+        const active = item.id === state.activeTab ? 'active' : '';
+        const dismiss = isMobile ? 'data-bs-dismiss="offcanvas"' : '';
+        const groupHdr = item.group && item.group !== lastGroup
+          ? `<div class="sl-nav-group-label">${esc(item.group)}</div>`
+          : '';
+        lastGroup = item.group || lastGroup;
+        return `
+          ${groupHdr}
+          <a href="#${item.id}" class="nav-link sl-nav-link ${active}" data-nav-tab="${item.id}" ${dismiss}>
+            <span class="sl-nav-icon-box"><i class="bi ${item.icon} ${item.color}"></i></span>
+            <span class="text-truncate">${esc(item.label)}</span>
+          </a>`;
+      }).join('');
+    };
 
     const dNav = document.getElementById('desktop-nav');
     const mNav = document.getElementById('mobile-nav');
@@ -758,12 +818,50 @@
     else if (state.activeTab === 'permissions') root.innerHTML = viewRolePermissions();
     else if (state.activeTab === 'activity') root.innerHTML = viewActivityLogs();
     else root.innerHTML = viewOverview();
+    root.classList.remove('sl-view-enter');
+    void root.offsetWidth;
+    root.classList.add('sl-view-enter');
     bindViewEvents();
+  }
+
+  function renderModuleLauncherGrid() {
+    const visibleModules = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+    return `
+      <div class="d-flex justify-content-between align-items-center mb-3 mt-4">
+        <div>
+          <h5 class="fw-bold mb-0">Workspace Modules</h5>
+          <div class="small text-muted">Direct 1-click access to every tool enabled for your role</div>
+        </div>
+        <span class="badge text-bg-light border text-dark">${visibleModules.length} Modules</span>
+      </div>
+      <div class="row g-3">
+        ${visibleModules.map((n) => `
+          <div class="col-12 col-sm-6 col-lg-3">
+            <div class="sl-module-card h-100 p-3 d-flex flex-column justify-content-between" data-jump-tab="${n.id}">
+              <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
+                <span class="badge text-bg-light border text-muted" style="font-size: 0.68rem;">${esc(n.group || '')}</span>
+              </div>
+              <div>
+                <h6 class="fw-bold mb-1 text-dark">${esc(n.label)}</h6>
+                <div class="small fw-semibold text-primary d-inline-flex align-items-center">
+                  Open workspace <i class="bi bi-arrow-right ms-1 sl-module-arrow"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
   }
 
   function viewOverview() {
     const total = state.students.length;
-    const present = state.students.filter((s) => (s.status || '').toUpperCase() !== 'ABSENT').length;
+    const present = state.students.filter((s) => (s.status || '').toUpperCase() === 'PRESENT').length;
+    const halfDay = state.students.filter((s) => (s.status || '').toUpperCase() === 'HALF-DAY').length;
+    const absent = state.students.filter((s) => (s.status || '').toUpperCase() === 'ABSENT').length;
+    const attPct = total ? Math.round(((present + 0.5 * halfDay) / total) * 100) : 0;
+
     const feeStats = state.students.reduce((acc, s) => {
       const f = normalizeStudentFee(s);
       acc.billed += f.totalFee;
@@ -771,83 +869,342 @@
       if (f.status === 'PAID' || f.status === 'RTE_WAIVER') acc.settled += 1;
       return acc;
     }, { billed: 0, paid: 0, settled: 0 });
+    const feePct = feeStats.billed > 0 ? Math.min(100, Math.round((feeStats.paid / feeStats.billed) * 100)) : (total ? 100 : 0);
+
     const reportsEntered = (state.reportsData.reports || []).filter((r) => r.entered_subjects > 0).length;
     const pendingLeaves = (state.leaveSummary.pending || 0) + (state.leaveSummary.recommended || 0);
-    const todayPeriods = state.schedule?.summary?.today_periods || 0;
+    const alerts = state.dropoffAlerts?.alerts || [];
+    const upcomingEvents = (state.calendarData?.events || []).slice(0, 3);
+    const activeRole = state.roleView;
+
+    // 1. STUDENT & PARENT PERSONALIZED CAMPUS HUB
+    if (activeRole === 'student') {
+      const stu = state.students[0] || {};
+      const rep = (state.reportsData.reports || [])[0] || null;
+      const myAttRec = (state.attReportData?.records || [])[0] || null;
+      const myFee = stu.id ? normalizeStudentFee(stu) : { totalFee: 0, paidAmount: 0, balanceDue: 0, status: 'PENDING' };
+      const pendingHw = (state.diary || []).filter((d) => !d.done);
+      const pinnedNotices = (state.notices || []).slice(0, 3);
+      const myPtm = (state.ptmSlots || [])[0] || null;
+      const stStatus = String(stu.status || 'PRESENT').toUpperCase();
+
+      return `
+        <div class="sl-role-hero mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 position-relative" style="z-index: 1;">
+            <div class="d-flex align-items-center gap-3">
+              ${stu.photo_data
+                ? `<img src="${esc(stu.photo_data)}" alt="${esc(stu.full_name)}" class="rounded-4 border border-2 border-white object-fit-cover" style="width:68px;height:68px;" />`
+                : `<div class="rounded-4 bg-white text-dark fw-bold d-flex align-items-center justify-content-center" style="width:68px;height:68px;font-size:1.35rem;">${esc((stu.full_name || 'ST').slice(0, 2).toUpperCase())}</div>`}
+              <div>
+                <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
+                  <i class="bi bi-mortarboard-fill"></i> Student &amp; Parent Campus Portal
+                </span>
+                <h3 class="fw-bold mb-1">${esc(stu.full_name || state.session?.display_name || 'Student')}</h3>
+                <div class="small opacity-75">
+                  Class <strong>${esc(stu.grade || state.activeGrade)}</strong> • Roll #<strong>${esc(stu.roll_no || '—')}</strong> • ${esc(state.school?.short_name || '')}
+                </div>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-light btn-sm fw-bold" data-jump-tab="reports">
+                <i class="bi bi-award me-1 text-warning"></i>My Report Card
+              </button>
+              <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="diary">
+                <i class="bi bi-journal-check me-1"></i>Homework (${pendingHw.length})
+              </button>
+              <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="leaves">
+                <i class="bi bi-calendar2-plus me-1"></i>Apply Leave
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Today's Status</div>
+              <div class="fs-4 fw-bold mt-1 ${stStatus === 'PRESENT' ? 'text-success' : stStatus === 'HALF-DAY' ? 'text-warning' : 'text-danger'}">${esc(stStatus)}</div>
+              <div class="small text-muted">${myAttRec && myAttRec.total_days > 0 ? `${myAttRec.attendance_pct}% monthly rate` : todayIso()}</div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Latest Exam Grade</div>
+              <div class="fs-4 fw-bold text-primary mt-1">${esc(rep?.overall_grade || 'N/A')}</div>
+              <div class="small text-muted text-truncate">${esc(rep?.test_name || 'No test published')}</div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Pending Homework</div>
+              <div class="fs-4 fw-bold text-warning mt-1">${pendingHw.length}</div>
+              <div class="small text-muted">${(state.diary || []).length} total tasks</div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Fee Account</div>
+              <div class="fs-4 fw-bold ${myFee.status === 'PAID' || myFee.status === 'RTE_WAIVER' ? 'text-success' : 'text-danger'} mt-1">${esc(myFee.status)}</div>
+              <div class="small text-muted">${myFee.balanceDue > 0 ? `Due: ${formatINR(myFee.balanceDue)}` : 'All clear'}</div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-2">
+          <div class="col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                <span class="fw-bold"><i class="bi bi-journal-text text-warning me-2"></i>Upcoming Assignments &amp; Diary</span>
+                <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="diary">View All</button>
+              </div>
+              <div class="card-body">
+                ${pendingHw.length === 0
+                  ? '<div class="text-center py-4 text-muted small">All class assignments are up to date!</div>'
+                  : `<div class="d-grid gap-2">${pendingHw.slice(0, 3).map((d) => `
+                      <div class="p-2 rounded-3 border bg-light d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                          <div class="fw-semibold small text-dark">${esc(d.title)}</div>
+                          <div class="text-muted" style="font-size: 0.75rem;">${esc(d.subject)} ${d.due_date ? `• Due ${esc(d.due_date)}` : ''}</div>
+                        </div>
+                        <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">${esc(d.entry_type)}</span>
+                      </div>`).join('')}</div>`}
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                <span class="fw-bold"><i class="bi bi-megaphone-fill text-danger me-2"></i>Class Notices &amp; PTM</span>
+                <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="notices">Notice Board</button>
+              </div>
+              <div class="card-body">
+                ${myPtm ? `
+                  <div class="alert alert-warning rounded-3 small py-2 mb-2">
+                    <i class="bi bi-clock-history me-1"></i><strong>PTM Slot:</strong> ${esc(myPtm.ptm_date)} (${esc(myPtm.start_time)}–${esc(myPtm.end_time)}) • ${esc(myPtm.room)}
+                  </div>` : ''}
+                ${pinnedNotices.length === 0
+                  ? '<div class="text-center py-4 text-muted small">No recent announcements posted for your class.</div>'
+                  : `<div class="d-grid gap-2">${pinnedNotices.map((n) => `
+                      <div class="p-2 rounded-3 border bg-light">
+                        <div class="fw-semibold small text-dark">${n.pinned ? '<i class="bi bi-pin-angle-fill text-danger me-1"></i>' : ''}${esc(n.title)}</div>
+                        <div class="text-muted text-truncate" style="font-size: 0.75rem;">${esc(n.body)}</div>
+                      </div>`).join('')}</div>`}
+              </div>
+            </div>
+          </div>
+        </div>
+        ${renderModuleLauncherGrid()}
+      `;
+    }
+
+    // 2. TEACHER CLASSROOM & TEACHING STUDIO HUB
+    if (activeRole === 'teacher') {
+      const todayDay = state.schedule?.today_day || 'MONDAY';
+      const todaySlots = (state.schedule?.slots || [])
+        .filter((sl) => String(sl.day_of_week || '').toUpperCase() === todayDay)
+        .sort((a, b) => Number(a.period_no) - Number(b.period_no));
+      const marksPct = total ? Math.round((reportsEntered / total) * 100) : 0;
+
+      return `
+        <div class="sl-role-hero mb-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 position-relative" style="z-index: 1;">
+            <div>
+              <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
+                <i class="bi bi-easel2-fill"></i> Faculty Classroom Studio • ${esc(todayDay)}
+              </span>
+              <h3 class="fw-bold mb-1">Welcome, ${esc(state.session?.display_name || 'Faculty')}</h3>
+              <div class="small opacity-75">
+                Active Class <strong>${esc(state.activeGrade)}</strong> • ${esc(state.school?.short_name || '')} • ${todayIso()}
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-light btn-sm fw-bold" data-jump-tab="attendance">
+                <i class="bi bi-person-check-fill me-1 text-success"></i>Take Attendance
+              </button>
+              <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="reports">
+                <i class="bi bi-bar-chart-line-fill me-1"></i>Enter Marks
+              </button>
+              <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="diary">
+                <i class="bi bi-plus-circle me-1"></i>Post Homework
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Class ${esc(state.activeGrade)} Strength</div>
+              <div class="fs-3 fw-bold text-primary mt-1">${total}</div>
+              <div class="small text-muted">${present} Present • ${halfDay} Half • ${absent} Absent</div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Attendance Rate</div>
+              <div class="fs-3 fw-bold text-success mt-1">${attPct}%</div>
+              <div class="progress mt-2" style="height: 5px;"><div class="progress-bar bg-success" style="width: ${attPct}%"></div></div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Marks Completion</div>
+              <div class="fs-3 fw-bold text-info mt-1">${reportsEntered}/${total}</div>
+              <div class="progress mt-2" style="height: 5px;"><div class="progress-bar bg-info" style="width: ${marksPct}%"></div></div>
+            </div></div>
+          </div>
+          <div class="col-6 col-lg-3">
+            <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+              <div class="text-muted small fw-semibold">Care &amp; Drop-Off Alerts</div>
+              <div class="fs-3 fw-bold ${alerts.length ? 'text-danger' : 'text-success'} mt-1">${alerts.length}</div>
+              <div class="small text-muted">${alerts.length ? 'Need parent check-in' : 'All students on track'}</div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 mb-2">
+          <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+            <span class="fw-bold"><i class="bi bi-clock-fill text-primary me-2"></i>Today's Teaching Timetable (${esc(todayDay)})</span>
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" data-jump-tab="schedule">Full Mon–Sat Grid</button>
+          </div>
+          <div class="card-body">
+            ${todaySlots.length === 0
+              ? '<div class="text-muted small text-center py-3">No periods scheduled for today.</div>'
+              : `<div class="d-flex flex-nowrap overflow-auto gap-2 pb-1">
+                  ${todaySlots.map((sl) => `
+                    <div class="sl-period-pill ${sl.slot_type !== 'FREE' ? 'is-active' : ''}">
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="badge text-bg-dark font-monospace">P${sl.period_no}</span>
+                        <span class="text-muted font-monospace" style="font-size: 0.7rem;">${esc(sl.start_time)}–${esc(sl.end_time)}</span>
+                      </div>
+                      <div class="fw-bold small text-dark text-truncate">${esc(sl.subject)}</div>
+                      <div class="small text-muted mt-1">${sl.grade ? `Class <strong>${esc(sl.grade)}</strong>` : 'Staff Room'} ${sl.room ? `• ${esc(sl.room)}` : ''}</div>
+                    </div>`).join('')}
+                </div>`}
+          </div>
+        </div>
+        ${renderModuleLauncherGrid()}
+      `;
+    }
+
+    // 3. MANAGEMENT & ADMIN EXECUTIVE COMMAND CENTER HUB
+    const stats = state.school?.stats || {};
+    const teachersPresent = (state.teachers || []).filter((t) => String(t.date_status || t.status || 'PRESENT').toUpperCase() === 'PRESENT').length;
 
     return `
-      <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
-        <div>
-          <div class="text-muted small fw-semibold">Welcome back, ${esc(state.session?.display_name || 'User')}</div>
-          <h3 class="fw-bold mb-0">${esc(state.school?.name || 'ShikshaLite School')}</h3>
+      <div class="sl-role-hero mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 position-relative" style="z-index: 1;">
+          <div>
+            <span class="sl-hero-glass-pill d-inline-flex align-items-center gap-1 mb-2">
+              <i class="bi bi-building-gear"></i> Executive Management Command Center
+            </span>
+            <h3 class="fw-bold mb-1">${esc(state.school?.name || 'ShikshaLite School')}</h3>
+            <div class="small opacity-75">
+              ${esc(state.school?.branch || 'Main Campus')} • UDISE <strong>${esc(state.school?.udise || '—')}</strong> • Active Class <strong>${esc(state.activeGrade)}</strong> • ${todayIso()}
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-light btn-sm fw-bold" data-jump-tab="analytics">
+              <i class="bi bi-pie-chart-fill me-1 text-primary"></i>Analytics
+            </button>
+            <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="fees">
+              <i class="bi bi-qr-code-scan me-1"></i>Fees &amp; UPI
+            </button>
+            <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-jump-tab="permissions">
+              <i class="bi bi-key-fill me-1"></i>Permissions
+            </button>
+          </div>
         </div>
-        <span class="badge text-bg-light border text-dark px-3 py-2">
-          <i class="bi bi-calendar3 me-1 text-primary"></i>Class ${esc(state.activeGrade)} • ${todayIso()}
-        </span>
       </div>
 
       <div class="row g-3 mb-4">
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Students</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Class Strength</div>
             <div class="fs-3 fw-bold text-primary mt-1">${total}</div>
-            <div class="small text-muted">Class ${esc(state.activeGrade)}</div>
+            <div class="small text-muted">${stats.students != null ? `${stats.students} school-wide` : `Class ${esc(state.activeGrade)}`}</div>
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Present Today</div>
-            <div class="fs-3 fw-bold text-success mt-1">${present}/${total}</div>
-            <div class="small text-muted">${total ? Math.round((present / total) * 100) : 0}% attendance</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Student Attendance</div>
+            <div class="fs-3 fw-bold text-success mt-1">${attPct}%</div>
+            <div class="small text-muted">${present}/${total} present today</div>
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Marks Entered</div>
-            <div class="fs-3 fw-bold text-info mt-1">${reportsEntered}/${total}</div>
-            <div class="small text-muted text-truncate">${esc(state.reportsData.active_test?.name || 'No test')}</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Faculty Present</div>
+            <div class="fs-3 fw-bold text-info mt-1">${teachersPresent}/${(state.teachers || []).length}</div>
+            <div class="small text-muted">Active teaching staff</div>
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Fees Settled</div>
-            <div class="fs-3 fw-bold text-success mt-1">${feeStats.settled}/${total}</div>
-            <div class="small text-muted">${formatINR(feeStats.paid)} collected</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Fee Collection</div>
+            <div class="fs-3 fw-bold text-success mt-1">${feePct}%</div>
+            <div class="small text-muted">${formatINR(feeStats.paid)} settled</div>
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Pending Leaves</div>
-            <div class="fs-3 fw-bold text-warning mt-1">${pendingLeaves}</div>
-            <div class="small text-muted">${state.leaves.length} requests</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">Leave Queue</div>
+            <div class="fs-3 fw-bold ${pendingLeaves > 0 ? 'text-warning' : 'text-secondary'} mt-1">${pendingLeaves}</div>
+            <div class="small text-muted">${state.leaves.length} total requests</div>
           </div></div>
         </div>
         <div class="col-6 col-md-4 col-xl-2">
-          <div class="card sl-kpi-card h-100"><div class="card-body">
-            <div class="text-muted small fw-semibold">Timetable</div>
-            <div class="fs-3 fw-bold text-dark mt-1">${todayPeriods}</div>
-            <div class="small text-muted">periods today</div>
+          <div class="card sl-kpi-card sl-kpi-accent-top h-100"><div class="card-body">
+            <div class="text-muted small fw-semibold">UDISE Readiness</div>
+            <div class="fs-3 fw-bold text-dark mt-1">${state.udiseData?.readiness_pct ?? 100}%</div>
+            <div class="small text-muted">${state.udiseData?.issue_count || 0} profile gaps</div>
           </div></div>
         </div>
       </div>
 
-      <div class="row g-3">
-        ${NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n)).map((n) => `
-          <div class="col-12 col-sm-6 col-lg-3">
-            <div class="card sl-kpi-card h-100">
-              <div class="card-body d-flex flex-column justify-content-between">
-                <div class="d-flex align-items-center gap-3 mb-3">
-                  <div class="p-2 rounded-3 bg-light border fs-4 ${n.color}"><i class="bi ${n.icon}"></i></div>
-                  <h6 class="fw-bold mb-0">${esc(n.label)}</h6>
-                </div>
-                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold align-self-start" data-jump-tab="${n.id}">
-                  Open <i class="bi bi-arrow-right ms-1"></i>
-                </button>
-              </div>
+      <div class="row g-3 mb-2">
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+              <span class="fw-bold"><i class="bi bi-calendar-event-fill text-success me-2"></i>Upcoming School Calendar</span>
+              <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="calendar">Open Calendar</button>
+            </div>
+            <div class="card-body">
+              ${upcomingEvents.length === 0
+                ? '<div class="text-center py-4 text-muted small">No upcoming events scheduled.</div>'
+                : `<div class="d-grid gap-2">${upcomingEvents.map((ev) => `
+                    <div class="p-2 rounded-3 border bg-light d-flex justify-content-between align-items-center gap-2">
+                      <div>
+                        <div class="fw-semibold small text-dark">${esc(ev.title)}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">${esc(ev.event_date)} ${ev.venue ? `• ${esc(ev.venue)}` : ''}</div>
+                      </div>
+                      <span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">${esc(ev.event_type)}</span>
+                    </div>`).join('')}</div>`}
             </div>
           </div>
-        `).join('')}
+        </div>
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm rounded-4 h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+              <span class="fw-bold"><i class="bi bi-heart-pulse-fill text-danger me-2"></i>Supportive Attendance Watchlist (${alerts.length})</span>
+              <button type="button" class="btn btn-light border btn-sm fw-semibold" data-jump-tab="attendance">Attendance</button>
+            </div>
+            <div class="card-body">
+              ${alerts.length === 0
+                ? '<div class="text-center py-4 text-success small fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Zero chronic absenteeism alerts in Class ' + esc(state.activeGrade) + '!</div>'
+                : `<div class="d-grid gap-2">${alerts.slice(0, 3).map((al) => `
+                    <div class="p-2 rounded-3 border bg-warning-subtle d-flex justify-content-between align-items-center gap-2">
+                      <div>
+                        <div class="fw-semibold small text-dark">#${esc(al.roll_no)} ${esc(al.full_name)}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">${esc((al.reasons || []).join(' • '))}</div>
+                      </div>
+                      <span class="badge text-bg-danger">${al.attendance_rate}%</span>
+                    </div>`).join('')}</div>`}
+            </div>
+          </div>
+        </div>
       </div>
+      ${renderModuleLauncherGrid()}
     `;
   }
 

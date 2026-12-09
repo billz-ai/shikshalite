@@ -26,7 +26,7 @@
   </div>
 
   <!-- Top Navbar -->
-  <nav class="navbar navbar-expand-lg bg-white border-bottom sticky-top no-print" style="min-height: 64px;">
+  <nav class="navbar navbar-expand-lg sl-topbar sticky-top no-print">
     <div class="container-fluid px-3">
       <div class="d-flex align-items-center gap-2 min-w-0">
         <button class="btn btn-outline-secondary btn-sm d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-label="Menu">
@@ -53,11 +53,17 @@
           </button>
         </div>
 
+        <!-- Active Persona Indicator -->
+        <span id="active-persona-badge" class="sl-role-pill d-none d-md-inline-flex">
+          <i class="bi bi-building-gear"></i>
+          <span id="active-persona-label">Management Workspace</span>
+        </span>
+
         <!-- Role View Switcher (Admin/Management only) -->
         <div id="role-switcher-group" class="btn-group btn-group-sm d-none" role="group" aria-label="Role View">
-          <button type="button" class="btn btn-outline-primary role-switch-btn" data-role="management">Mgmt</button>
-          <button type="button" class="btn btn-outline-primary role-switch-btn" data-role="teacher">Teacher</button>
-          <button type="button" class="btn btn-outline-primary role-switch-btn" data-role="student">Student</button>
+          <button type="button" class="btn btn-outline-primary role-switch-btn fw-semibold" data-role="management"><i class="bi bi-building me-1"></i>Mgmt</button>
+          <button type="button" class="btn btn-outline-primary role-switch-btn fw-semibold" data-role="teacher"><i class="bi bi-easel2 me-1"></i>Teacher</button>
+          <button type="button" class="btn btn-outline-primary role-switch-btn fw-semibold" data-role="student"><i class="bi bi-mortarboard me-1"></i>Student</button>
         </div>
 
         <!-- Real-Time SSE Status Pill -->
@@ -88,11 +94,20 @@
   <div class="d-flex">
     <!-- Desktop Sidebar -->
     <aside class="sl-sidebar-desktop d-none d-lg-flex flex-column p-3 no-print">
-      <div class="small text-uppercase fw-bold text-muted px-2 mb-2" style="letter-spacing: 0.05em;">School Modules</div>
+      <div id="sidebar-persona-card" class="p-2 rounded-3 border mb-2 bg-light">
+        <div class="d-flex align-items-center justify-content-between">
+          <span class="small fw-bold text-dark" id="sidebar-persona-title">Executive Console</span>
+          <span class="badge rounded-pill text-bg-primary" style="font-size: 0.65rem;" id="sidebar-persona-tag">MGMT</span>
+        </div>
+        <div class="text-muted" style="font-size: 0.72rem;" id="sidebar-persona-sub">Full institutional governance</div>
+      </div>
       <nav id="desktop-nav" class="nav flex-column gap-1 flex-grow-1"></nav>
-      <div class="pt-3 mt-3 border-top small text-muted px-2">
-        <div class="fw-semibold text-dark">Zero-Build Bootstrap 5.3</div>
-        <div>Direct FastAPI + PostgreSQL sync</div>
+      <div class="pt-3 mt-3 border-top small text-muted px-2 d-flex align-items-center justify-content-between">
+        <div>
+          <div class="fw-semibold text-dark">ShikshaLite 5.3</div>
+          <div style="font-size: 0.72rem;">Live PostgreSQL Sync</div>
+        </div>
+        <span class="badge text-bg-light border text-dark font-monospace">v5.3</span>
       </div>
     </aside>
 
