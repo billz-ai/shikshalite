@@ -23,6 +23,7 @@
     notices: [],
     leaves: [],
     leaveSummary: {},
+    leaveMeta: { viewer_tier: '', viewer_designation: '', viewer_is_sub_coordinator: false },
     activeScheduleTeacherId: null,
     schedule: { days: [], periods: [], slots: [], summary: {}, today_day: 'MONDAY' },
     sseConnected: false,
@@ -790,6 +791,7 @@
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
+    state.leaveMeta = { viewer_tier: leavesRes?.viewer_tier || '', viewer_designation: leavesRes?.viewer_designation || '', viewer_is_sub_coordinator: Boolean(leavesRes?.viewer_is_sub_coordinator) };
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
     if (!state.activeScheduleTeacherId && state.schedule.active_teacher?.id) state.activeScheduleTeacherId = state.schedule.active_teacher.id;
     hydrateHeader();
@@ -3931,8 +3933,47 @@
     `;
   }
 
+  function computeLeaveFlowPreviewText() {
+    const lt = document.getElementById('leave-type')?.value || 'CASUAL';
+    const sVal = document.getElementById('leave-start')?.value || '';
+    const eVal = document.getElementById('leave-end')?.value || '';
+    let days = 1;
+    if (sVal && eVal) {
+      const sd = new Date(sVal + 'T00:00:00');
+      const ed = new Date(eVal + 'T00:00:00');
+      const diff = Math.round((ed - sd) / 86400000) + 1;
+      if (diff >= 1) days = (lt === 'HALF_DAY' && diff === 1) ? 0.5 : diff;
+    }
+    const overThree = days > 3;
+    const role = state.roleView;
+    const tier = (state.leaveMeta?.viewer_tier || '').toUpperCase();
+    let chain = 'HR';
+    if (role === 'student') {
+      chain = overThree ? 'Class Teacher → Principal / Vice-Principal' : 'Class Teacher';
+    } else if (role === 'teacher') {
+      chain = overThree ? 'Sub-Coordinator → HR → Principal / Vice-Principal' : 'Sub-Coordinator → HR';
+    } else if (tier === 'PRINCIPAL') {
+      chain = 'Vice-Principal (Peer Approval)';
+    } else if (tier === 'VICE_PRINCIPAL') {
+      chain = 'Principal (Peer Approval)';
+    } else if (tier === 'HR') {
+      chain = 'Principal / Vice-Principal';
+    } else {
+      chain = overThree ? 'HR → Principal / Vice-Principal' : 'HR';
+    }
+    return { days, chain };
+  }
+
+  function refreshLeaveFlowPreview() {
+    const el = document.getElementById('leave-flow-preview');
+    if (!el) return;
+    const { days, chain } = computeLeaveFlowPreviewText();
+    el.innerHTML = `<i class="bi bi-diagram-3 text-primary me-1"></i>Duration: <strong>${days} day(s)</strong> • Approval Route: <strong>${esc(chain)}</strong> <span class="text-muted">(No self-approval)</span>`;
+    window.SL_I18N?.apply(el);
+  }
+
   function viewLeaves() {
-    const canApprove = state.roleView === 'management' || state.roleView === 'teacher';
+    const sum = state.leaveSummary || {};
     const badgeColor = (st) => ({
       APPROVED: 'text-bg-success', REJECTED: 'text-bg-danger',
       RECOMMENDED: 'text-bg-info', CANCELLED: 'text-bg-secondary',
@@ -3942,11 +3983,88 @@
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
           <h4 class="fw-bold mb-0">Leave Management</h4>
-          <div class="small text-muted">Hierarchical approval matrix synced with attendance</div>
+          <div class="small text-muted">Multi-level approval hierarchy synced with attendance • Self-approval strictly disabled</div>
         </div>
-        <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#applyLeaveModal">
-          <i class="bi bi-plus-lg me-1"></i>Apply Leave
-        </button>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#leave-hierarchy-policy" aria-expanded="false">
+            <i class="bi bi-diagram-3 me-1"></i>Approval Rules
+          </button>
+          <button type="button" id="btn-open-apply-leave" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#applyLeaveModal">
+            <i class="bi bi-plus-lg me-1"></i>Apply Leave
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Leave Approval Hierarchy Reference -->
+      <div class="collapse mb-3" id="leave-hierarchy-policy">
+        <div class="card border-0 shadow-sm rounded-4">
+          <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="fw-bold small text-dark"><i class="bi bi-shield-check text-primary me-1"></i>Leave Approval Hierarchy (No Self-Approval Permitted)</div>
+              <span class="badge text-bg-light border text-secondary">Threshold: &gt; 3 Days triggers Principal / Vice-Principal</span>
+            </div>
+            <div class="row g-2 small">
+              <div class="col-md-6 col-lg-4">
+                <div class="p-2 rounded-3 bg-light border h-100">
+                  <div class="fw-bold text-dark">Management Staff</div>
+                  <div class="text-muted">≤ 3 days: <strong>HR</strong> • &gt; 3 days: <strong>HR → Principal / VP</strong></div>
+                </div>
+              </div>
+              <div class="col-md-6 col-lg-4">
+                <div class="p-2 rounded-3 bg-light border h-100">
+                  <div class="fw-bold text-dark">HR Staff</div>
+                  <div class="text-muted">All requests: <strong>Principal / Vice-Principal</strong></div>
+                </div>
+              </div>
+              <div class="col-md-6 col-lg-4">
+                <div class="p-2 rounded-3 bg-light border h-100">
+                  <div class="fw-bold text-dark">Teachers</div>
+                  <div class="text-muted">≤ 3 days: <strong>Sub-Coordinator → HR</strong> • &gt; 3 days: <strong>+ Principal / VP</strong></div>
+                </div>
+              </div>
+              <div class="col-md-6 col-lg-6">
+                <div class="p-2 rounded-3 bg-light border h-100">
+                  <div class="fw-bold text-dark">Students</div>
+                  <div class="text-muted">≤ 3 days: <strong>Class Teacher</strong> • &gt; 3 days: <strong>Class Teacher → Principal / VP</strong></div>
+                </div>
+              </div>
+              <div class="col-md-6 col-lg-6">
+                <div class="p-2 rounded-3 bg-light border h-100">
+                  <div class="fw-bold text-dark">Principal &amp; Vice-Principal</div>
+                  <div class="text-muted">Mutual peer approval only (<strong>Principal ↔ Vice-Principal</strong>; neither may approve their own)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact KPI Strip -->
+      <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+          <div class="sl-kpi-card p-3">
+            <div class="small text-muted fw-semibold">Pending</div>
+            <div class="fs-4 fw-bold text-warning mt-1">${sum.pending || 0}</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="sl-kpi-card p-3">
+            <div class="small text-muted fw-semibold">Forwarded</div>
+            <div class="fs-4 fw-bold text-info mt-1">${sum.recommended || 0}</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="sl-kpi-card p-3">
+            <div class="small text-muted fw-semibold">Approved</div>
+            <div class="fs-4 fw-bold text-success mt-1">${sum.approved || 0}</div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="sl-kpi-card p-3">
+            <div class="small text-muted fw-semibold">Actionable by You</div>
+            <div class="fs-4 fw-bold text-primary mt-1">${sum.actionable_by_me || 0}</div>
+          </div>
+        </div>
       </div>
 
       ${state.leaves.length === 0 ? `
@@ -3958,34 +4076,55 @@
               <tr>
                 <th>Applicant</th>
                 <th>Type &amp; Dates</th>
-                <th>Reason</th>
-                <th>Status</th>
-                ${canApprove ? '<th class="text-end">Action</th>' : ''}
+                <th>Reason &amp; Approval Chain</th>
+                <th>Status &amp; Stage</th>
+                <th class="text-end">Action</th>
               </tr>
             </thead>
             <tbody>
               ${state.leaves.map((lv) => {
                 const open = lv.status === 'PENDING' || lv.status === 'RECOMMENDED';
+                const steps = [];
+                if (lv.l1_reviewer_name) steps.push(`<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>${esc(lv.l1_reviewer_name)}</span>`);
+                if (lv.l2_reviewer_name) steps.push(`<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>${esc(lv.l2_reviewer_name)}</span>`);
+                if (lv.final_reviewer_name) {
+                  const fCls = lv.status === 'APPROVED' ? 'text-success' : (lv.status === 'REJECTED' ? 'text-danger' : 'text-secondary');
+                  steps.push(`<span class="${fCls}"><i class="bi ${lv.status === 'APPROVED' ? 'bi-patch-check-fill' : 'bi-x-circle-fill'} me-1"></i>${esc(lv.final_reviewer_name)}</span>`);
+                }
+                const desigBadge = lv.applicant_designation ? lv.applicant_designation : lv.applicant_role;
                 return `
                   <tr>
                     <td>
                       <div class="fw-semibold">${esc(lv.applicant_name)}</div>
-                      <span class="badge text-bg-light border text-uppercase text-secondary">${esc(lv.applicant_role)}</span>
+                      <div class="d-flex flex-wrap gap-1 mt-1">
+                        <span class="badge text-bg-light border text-secondary">${esc(desigBadge)}</span>
+                        ${lv.grade ? `<span class="badge text-bg-light border text-muted">Class ${esc(lv.grade)}</span>` : ''}
+                      </div>
                     </td>
                     <td>
                       <div class="fw-semibold small">${esc(lv.leave_type)} (${lv.total_days}d)</div>
                       <div class="small text-muted font-monospace">${esc(lv.start_date)} → ${esc(lv.end_date)}</div>
                     </td>
-                    <td class="small" style="max-width: 260px;">${esc(lv.reason)}</td>
-                    <td><span class="badge ${badgeColor(lv.status)}">${esc(lv.status)}</span></td>
-                    ${canApprove ? `
-                      <td class="text-end">
-                        ${open ? `
-                          <div class="btn-group btn-group-sm">
-                            <button type="button" class="btn btn-success btn-leave-act" data-id="${lv.id}" data-act="APPROVE">Approve</button>
-                            <button type="button" class="btn btn-outline-danger btn-leave-act" data-id="${lv.id}" data-act="REJECT">Reject</button>
-                          </div>` : '<span class="text-muted small">Closed</span>'}
-                      </td>` : ''}
+                    <td class="small" style="max-width: 300px;">
+                      <div>${esc(lv.reason)}</div>
+                      <div class="text-muted mt-1" style="font-size: 0.74rem;">
+                        <i class="bi bi-diagram-3 me-1"></i>${esc(lv.approval_chain || '')}
+                      </div>
+                      ${steps.length ? `<div class="mt-1 d-flex flex-wrap gap-2" style="font-size: 0.73rem;">${steps.join('<span class="text-muted">→</span>')}</div>` : ''}
+                    </td>
+                    <td>
+                      <span class="badge ${badgeColor(lv.status)}">${esc(lv.status)}</span>
+                      ${open && lv.stage_label ? `<div class="text-muted mt-1" style="font-size: 0.73rem;">${esc(lv.stage_label)}</div>` : ''}
+                    </td>
+                    <td class="text-end">
+                      ${open ? `
+                        <div class="d-inline-flex flex-wrap justify-content-end align-items-center gap-1">
+                          ${lv.can_approve ? `<button type="button" class="btn btn-success btn-sm fw-semibold btn-leave-act" data-id="${lv.id}" data-act="APPROVE">${esc(lv.approve_label || 'Approve')}</button>` : ''}
+                          ${lv.can_reject ? `<button type="button" class="btn btn-outline-danger btn-sm btn-leave-act" data-id="${lv.id}" data-act="REJECT">Reject</button>` : ''}
+                          ${lv.can_cancel ? `<button type="button" class="btn btn-outline-secondary btn-sm btn-leave-act" data-id="${lv.id}" data-act="CANCEL">Cancel</button>` : ''}
+                          ${(!lv.can_approve && !lv.can_reject && !lv.can_cancel) ? `<span class="badge text-bg-light border text-muted">${esc(lv.is_self ? 'Self-Approval Blocked' : (lv.stage_label || 'Pending'))}</span>` : ''}
+                        </div>` : '<span class="text-muted small">Closed</span>'}
+                    </td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -4607,6 +4746,8 @@
     sv('td-primary-class', isEdit ? t.primary_class_section : '');
     document.getElementById('td-is-primary').checked = isEdit ? Boolean(t.is_primary_teacher) : false;
     document.getElementById('td-is-subject').checked = isEdit ? (t.is_subject_teacher !== false) : true;
+    const subCoordEl = document.getElementById('td-is-sub-coordinator');
+    if (subCoordEl) subCoordEl.checked = isEdit ? Boolean(t.is_sub_coordinator) : false;
     sv('td-phone', isEdit ? t.phone : '');
     sv('td-alt-phone', isEdit ? t.alt_phone : '');
     sv('td-email', isEdit ? t.email : '');
@@ -5994,8 +6135,11 @@
     document.querySelectorAll('.btn-leave-act').forEach((b) => {
       b.addEventListener('click', async () => {
         try {
-          await api(`/leaves/${b.dataset.id}/action`, { method: 'PATCH', body: JSON.stringify({ action: b.dataset.act, remarks: '' }) });
-          showToast(`Leave ${b.dataset.act.toLowerCase()}d`);
+          const resLv = await api(`/leaves/${b.dataset.id}/action`, { method: 'PATCH', body: JSON.stringify({ action: b.dataset.act, remarks: '' }) });
+          const msg = resLv.status === 'RECOMMENDED'
+            ? 'Leave approved & forwarded to next approver!'
+            : (resLv.status === 'APPROVED' ? 'Leave approved!' : (resLv.status === 'CANCELLED' ? 'Leave cancelled' : 'Leave rejected'));
+          showToast(msg, resLv.status === 'REJECTED' || resLv.status === 'CANCELLED' ? 'warning' : 'success');
           await loadAllData();
         } catch (err) { showToast(err.message, 'danger'); }
       });
@@ -6030,6 +6174,10 @@
     document.getElementById('diary-due').value = todayIso();
     document.getElementById('leave-start').value = todayIso();
     document.getElementById('leave-end').value = todayIso();
+    ['leave-type', 'leave-start', 'leave-end'].forEach((lid) => {
+      document.getElementById(lid)?.addEventListener('change', refreshLeaveFlowPreview);
+    });
+    document.getElementById('applyLeaveModal')?.addEventListener('show.bs.modal', refreshLeaveFlowPreview);
 
     document.getElementById('brand-reload-link')?.addEventListener('click', (e) => {
       e.preventDefault();
@@ -6726,6 +6874,7 @@
         primary_class_section: document.getElementById('td-primary-class').value,
         is_primary_teacher: document.getElementById('td-is-primary').checked,
         is_subject_teacher: document.getElementById('td-is-subject').checked,
+        is_sub_coordinator: Boolean(document.getElementById('td-is-sub-coordinator')?.checked),
         phone: document.getElementById('td-phone').value.trim(),
         alt_phone: document.getElementById('td-alt-phone').value.trim(),
         email: document.getElementById('td-email').value.trim(),

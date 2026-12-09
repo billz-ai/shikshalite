@@ -711,6 +711,11 @@
             <input type="date" class="form-control" id="leave-end" required />
           </div>
           <div class="col-12">
+            <div id="leave-flow-preview" class="alert alert-light border py-2 px-3 small mb-0">
+              <i class="bi bi-diagram-3 text-primary me-1"></i>Approval Route: <strong>Auto-routed by role &amp; duration</strong>
+            </div>
+          </div>
+          <div class="col-12">
             <label class="form-label small fw-semibold">Reason *</label>
             <textarea class="form-control" id="leave-reason" rows="3" required minlength="3" maxlength="1200" placeholder="Briefly state reason for leave…"></textarea>
           </div>
@@ -1230,6 +1235,10 @@
                 <input class="form-check-input" type="checkbox" id="td-is-subject" checked />
                 <label class="form-check-label small fw-semibold" for="td-is-subject">Subject Teacher</label>
               </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="td-is-sub-coordinator" />
+                <label class="form-check-label small fw-semibold" for="td-is-sub-coordinator">Sub-Coordinator</label>
+              </div>
             </div>
 
             <div class="col-6 col-md-4">
@@ -1550,10 +1559,12 @@
                 <option value="Vice Principal"></option>
                 <option value="Director"></option>
                 <option value="Correspondent"></option>
+                <option value="HR Staff"></option>
                 <option value="HR Manager"></option>
+                <option value="Sub-Coordinator"></option>
+                <option value="Academic Coordinator"></option>
                 <option value="Admin Officer"></option>
                 <option value="Accountant"></option>
-                <option value="Academic Coordinator"></option>
               </datalist>
             </div>
 
