@@ -549,6 +549,10 @@
     if (tdPri) {
       tdPri.innerHTML = `<option value="">None</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
     }
+    const bsiGrade = document.getElementById('bsi-default-grade');
+    if (bsiGrade) {
+      bsiGrade.innerHTML = state.classes.map((c) => `<option value="${esc(c.label)}" ${c.label === state.activeGrade ? 'selected' : ''}>Class ${esc(c.label)}</option>`).join('');
+    }
   }
 
   async function loadAllData() {
@@ -973,6 +977,9 @@
             <input type="search" id="teacher-search-input" class="form-control" placeholder="Search code, name, subject…" value="${esc(state.teacherSearch)}" />
           </div>
           ${canEdit ? `
+            <button type="button" id="btn-open-bulk-teachers" class="btn btn-outline-primary btn-sm fw-semibold">
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import CSV
+            </button>
             <button type="button" id="btn-td-add-teacher" class="btn btn-primary btn-sm fw-semibold">
               <i class="bi bi-person-plus me-1"></i>Add Teacher
             </button>` : ''}
@@ -1091,6 +1098,9 @@
             <input type="search" id="student-search-input" class="form-control" placeholder="Search roll, name, parent…" value="${esc(state.studentSearch)}" />
           </div>
           ${editable ? `
+            <button type="button" id="btn-open-bulk-students" class="btn btn-outline-primary btn-sm fw-semibold">
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import CSV
+            </button>
             <button type="button" id="btn-open-add-student" class="btn btn-primary btn-sm fw-semibold">
               <i class="bi bi-person-plus me-1"></i>Add Student
             </button>` : ''}
@@ -4000,6 +4010,130 @@
     showModal('classManagerModal');
   }
 
+
+  // ---------- Client-Side CSV Parser & Bulk Import Preview Helpers ----------
+  function parseCsvPreview(rawText) {
+    const text = String(rawText || '').replace(/^\uFEFF/, '');
+    if (!text.trim()) return { headers: [], rows: [] };
+    const matrix = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') { field += '"'; i += 1; }
+          else { inQuotes = false; }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field.trim());
+        field = '';
+      } else if (ch === '\r') {
+        if (text[i + 1] === '\n') i += 1;
+        row.push(field.trim());
+        if (row.some((cell) => cell !== '')) matrix.push(row);
+        row = [];
+        field = '';
+      } else if (ch === '\n') {
+        row.push(field.trim());
+        if (row.some((cell) => cell !== '')) matrix.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+    row.push(field.trim());
+    if (row.some((cell) => cell !== '')) matrix.push(row);
+    if (!matrix.length) return { headers: [], rows: [] };
+    return { headers: matrix[0], rows: matrix.slice(1) };
+  }
+
+  function renderCsvPreview(prefix, csvText) {
+    const box = document.getElementById(`${prefix}-preview-box`);
+    const cntEl = document.getElementById(`${prefix}-preview-count`);
+    const tbl = document.getElementById(`${prefix}-preview-table`);
+    if (!box || !tbl) return;
+    const { headers, rows } = parseCsvPreview(csvText);
+    if (!headers.length || !rows.length) {
+      box.classList.add('d-none');
+      tbl.innerHTML = '';
+      return;
+    }
+    const maxCols = Math.min(headers.length, 8);
+    const visHeaders = headers.slice(0, maxCols);
+    if (cntEl) cntEl.textContent = `${rows.length} row${rows.length === 1 ? '' : 's'} detected • ${headers.length} columns`;
+    tbl.innerHTML = `
+      <thead class="table-light">
+        <tr>
+          <th>#</th>
+          ${visHeaders.map((h) => `<th class="text-nowrap">${esc(h)}</th>`).join('')}
+          ${headers.length > maxCols ? '<th class="text-muted">…</th>' : ''}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.slice(0, 5).map((r, idx) => `
+          <tr>
+            <td class="text-muted font-monospace">${idx + 1}</td>
+            ${visHeaders.map((_, ci) => `<td class="text-truncate" style="max-width: 150px;">${esc(r[ci] || '')}</td>`).join('')}
+            ${headers.length > maxCols ? '<td class="text-muted">…</td>' : ''}
+          </tr>`).join('')}
+      </tbody>`;
+    box.classList.remove('d-none');
+  }
+
+  function renderBulkImportResult(boxId, res, entityLabel) {
+    const box = document.getElementById(boxId);
+    if (!box || !res) return;
+    const errs = Array.isArray(res.errors) ? res.errors : [];
+    const tone = (res.created + res.updated) > 0 ? (errs.length ? 'alert-warning' : 'alert-success') : 'alert-danger';
+    box.className = `alert ${tone} rounded-3 small mb-0`;
+    box.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="fw-bold"><i class="bi bi-check2-circle me-1"></i>${esc(entityLabel)} Import Finished (${res.total_rows || 0} rows scanned)</div>
+        <div class="d-flex flex-wrap gap-1">
+          <span class="badge text-bg-success">${res.created || 0} Added</span>
+          <span class="badge text-bg-primary">${res.updated || 0} Updated</span>
+          <span class="badge text-bg-warning">${res.skipped || 0} Skipped</span>
+          <span class="badge text-bg-danger">${res.error_count || 0} Issues</span>
+        </div>
+      </div>
+      ${errs.length ? `
+        <div class="bg-white border rounded-2 p-2" style="max-height: 150px; overflow-y: auto;">
+          <div class="fw-bold text-danger mb-1">Row Issues:</div>
+          <ul class="mb-0 ps-3">
+            ${errs.map((e) => `<li><strong>Row ${e.row}</strong> (${esc(e.identifier)}): ${esc(e.error)}</li>`).join('')}
+          </ul>
+        </div>` : '<div>All rows imported cleanly into PostgreSQL!</div>'}`;
+    box.classList.remove('d-none');
+  }
+
+  function openBulkStudentImportModal() {
+    if (!canEditStaff()) return;
+    document.getElementById('form-bulk-students')?.reset();
+    const sel = document.getElementById('bsi-default-grade');
+    if (sel) sel.value = state.activeGrade;
+    document.getElementById('bsi-preview-box')?.classList.add('d-none');
+    document.getElementById('bsi-result-box')?.classList.add('d-none');
+    showModal('bulkStudentImportModal');
+  }
+
+  function openBulkTeacherImportModal() {
+    if (!canEditAdminOrMgmt()) {
+      showToast('Only Admin & Management can import teacher details.', 'danger');
+      return;
+    }
+    document.getElementById('form-bulk-teachers')?.reset();
+    document.getElementById('bti-preview-box')?.classList.add('d-none');
+    document.getElementById('bti-result-box')?.classList.add('d-none');
+    showModal('bulkTeacherImportModal');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -4046,6 +4180,7 @@
         if (fresh) { fresh.focus(); fresh.setSelectionRange(fresh.value.length, fresh.value.length); }
       });
     }
+    document.getElementById('btn-open-bulk-teachers')?.addEventListener('click', openBulkTeacherImportModal);
     document.getElementById('btn-td-add-teacher')?.addEventListener('click', () => openTeacherDetailsModal(null));
 
     const searchInp = document.getElementById('student-search-input');
@@ -4058,6 +4193,7 @@
       });
     }
 
+    document.getElementById('btn-open-bulk-students')?.addEventListener('click', openBulkStudentImportModal);
     document.getElementById('btn-open-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
     document.getElementById('btn-att-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
 
@@ -4853,6 +4989,97 @@
 
 
 
+
+
+    // Bulk CSV Import: Students (File reader + live preview + submit)
+    document.getElementById('bsi-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        document.getElementById('bsi-csv-text').value = text;
+        renderCsvPreview('bsi', text);
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('bsi-csv-text')?.addEventListener('input', (e) => {
+      renderCsvPreview('bsi', e.target.value);
+    });
+    document.getElementById('form-bulk-students')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditStaff()) return;
+      const csvText = document.getElementById('bsi-csv-text').value.trim();
+      if (!csvText) { showToast('Choose a CSV file or paste CSV rows first.', 'warning'); return; }
+      const btn = document.getElementById('btn-run-bulk-students');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing…';
+      try {
+        const res = await api('/students/bulk-import', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            default_grade: document.getElementById('bsi-default-grade').value || state.activeGrade,
+            csv_text: csvText,
+            update_existing: document.getElementById('bsi-update-existing').checked,
+          }),
+        });
+        renderBulkImportResult('bsi-result-box', res, 'Students');
+        showToast(`Imported ${res.created || 0} added, ${res.updated || 0} updated`, (res.created + res.updated) > 0 ? 'success' : 'warning');
+        await loadClasses();
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
+    });
+
+    // Bulk CSV Import: Teachers (Admin & Management Only)
+    document.getElementById('bti-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        document.getElementById('bti-csv-text').value = text;
+        renderCsvPreview('bti', text);
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('bti-csv-text')?.addEventListener('input', (e) => {
+      renderCsvPreview('bti', e.target.value);
+    });
+    document.getElementById('form-bulk-teachers')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditAdminOrMgmt()) { showToast('Only Admin & Management can import teachers.', 'danger'); return; }
+      const csvText = document.getElementById('bti-csv-text').value.trim();
+      if (!csvText) { showToast('Choose a CSV file or paste CSV rows first.', 'warning'); return; }
+      const btn = document.getElementById('btn-run-bulk-teachers');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing…';
+      try {
+        const res = await api('/teachers/bulk-import', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            csv_text: csvText,
+            update_existing: document.getElementById('bti-update-existing').checked,
+          }),
+        });
+        renderBulkImportResult('bti-result-box', res, 'Teachers');
+        showToast(`Imported ${res.created || 0} added, ${res.updated || 0} updated`, (res.created + res.updated) > 0 ? 'success' : 'warning');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
+    });
 
     // Open & Submit Class & Section Manager Modal
     document.getElementById('btn-open-class-manager')?.addEventListener('click', openClassManagerModal);

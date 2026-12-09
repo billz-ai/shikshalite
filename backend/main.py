@@ -2957,6 +2957,108 @@ class SeedScheduleRequest(BaseModel):
     overwrite: bool = False
 
 
+class BulkCsvImportPayload(BaseModel):
+    school_id: Optional[int] = None
+    default_grade: Optional[str] = "5-A"
+    csv_text: str
+    update_existing: bool = False
+
+
+MAX_CSV_IMPORT_BYTES = 2 * 1024 * 1024  # 2 MB
+MAX_CSV_IMPORT_ROWS = 2000
+
+
+def _normalize_csv_header(h: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(h or "").replace("\ufeff", "").strip().lower()).strip("_")
+
+
+def _parse_bulk_csv(csv_text: str) -> tuple[list[str], list[tuple[int, dict]]]:
+    raw = str(csv_text or "").lstrip("\ufeff")
+    if not raw.strip():
+        raise HTTPException(status_code=400, detail="CSV content is empty. Upload a .csv file or paste CSV rows.")
+    if len(raw.encode("utf-8")) > MAX_CSV_IMPORT_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file is too large (max 2 MB per import).")
+    reader = csv.DictReader(io.StringIO(raw))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=400, detail="CSV header row is missing.")
+    headers = [_normalize_csv_header(h) for h in reader.fieldnames if h is not None]
+    rows: list[tuple[int, dict]] = []
+    for row_idx, raw_row in enumerate(reader, start=2):
+        norm_row: dict[str, str] = {}
+        has_any = False
+        for k, v in (raw_row or {}).items():
+            if k is None:
+                continue
+            nk = _normalize_csv_header(k)
+            val = (v if isinstance(v, str) else "").strip()
+            if val:
+                has_any = True
+            if nk and (nk not in norm_row or not norm_row[nk]):
+                norm_row[nk] = val
+        if not has_any:
+            continue
+        rows.append((row_idx, norm_row))
+        if len(rows) > MAX_CSV_IMPORT_ROWS:
+            raise HTTPException(status_code=400, detail=f"Maximum {MAX_CSV_IMPORT_ROWS} rows allowed per bulk CSV import.")
+    if not rows:
+        raise HTTPException(status_code=400, detail="CSV contains headers but no data rows.")
+    return headers, rows
+
+
+def _pick_csv_val(row: dict, aliases: tuple[str, ...]) -> str:
+    for a in aliases:
+        v = (row.get(a) or "").strip()
+        if v:
+            return v
+    return ""
+
+
+def _parse_csv_bool(raw: str, default: bool = False) -> bool:
+    v = (raw or "").strip().lower()
+    if not v:
+        return default
+    if v in ("1", "true", "yes", "y", "on"):
+        return True
+    if v in ("0", "false", "no", "n", "off"):
+        return False
+    return default
+
+
+def _parse_csv_dob(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    m_iso = re.fullmatch(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", text)
+    if m_iso:
+        y, mo, d = m_iso.groups()
+        text = f"{int(d):02d}{int(mo):02d}{y}"
+    else:
+        m_dmy = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", text)
+        if m_dmy:
+            d, mo, y = m_dmy.groups()
+            text = f"{int(d):02d}{int(mo):02d}{y}"
+    return validate_dob_ddmmyyyy(text)
+
+
+def _ensure_class_for_grade_label(cur, school_id: int, grade_label: str):
+    m = re.fullmatch(r"(\d{1,2})-(.+)", (grade_label or "").strip())
+    if not m:
+        return
+    gnum = int(m.group(1))
+    sec = " ".join(m.group(2).split())[:30]
+    if 1 <= gnum <= 10 and sec:
+        label = f"{gnum}-{sec}"[:40]
+        cur.execute(
+            """
+            INSERT INTO classes (school_id, grade_num, section, label)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT DO NOTHING;
+            """,
+            (school_id, gnum, sec, label),
+        )
+        seed_default_tests_and_subjects(cur, school_id, label)
+
+
 class AuthLoginRequest(BaseModel):
     role: str  # admin | management | teacher | student
     school_id: Optional[int] = None
@@ -5029,6 +5131,244 @@ def list_students(
             role_perms = get_school_permissions(cur, sid)
             return [redact_student_for_view(r, clean_view, role_perms) for r in rows]
         return rows
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/students/import-template.csv")
+def download_students_import_template():
+    """Download ready-to-fill CSV template for bulk student import."""
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow([
+        "roll_no", "full_name", "grade", "admission_date", "dob",
+        "father_name", "father_phone", "father_occupation",
+        "mother_name", "mother_phone", "mother_occupation",
+        "guardian_name", "guardian_relation", "guardian_phone",
+        "email", "parent_email",
+        "address_line1", "address_line2", "city", "state", "pincode",
+        "commute_mode", "commute_details",
+    ])
+    writer.writerow([
+        "01", "Aarav Sharma", "5-A", "2026-06-01", "15082016",
+        "Rajesh Sharma", "9845011201", "Engineer",
+        "Priya Sharma", "9845011202", "Teacher",
+        "", "", "",
+        "", "rajesh.sharma@example.com",
+        "12 MG Road", "Benson Town", "Bengaluru", "Karnataka", "560046",
+        "School Bus", "Route 2 - Benson Town Stop",
+    ])
+    writer.writerow([
+        "02", "Ananya Gowda", "5-A", "2026-06-01", "22112015",
+        "Mahesh Gowda", "9845011203", "Business",
+        "Lakshmi Gowda", "9845011204", "Homemaker",
+        "", "", "",
+        "", "mahesh.gowda@example.com",
+        "44 Indiranagar 2nd Stage", "", "Bengaluru", "Karnataka", "560038",
+        "Walk", "Parent Pickup",
+    ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=shikshalite_students_import_template.csv"},
+    )
+
+
+@app.post("/api/v1/students/bulk-import")
+def bulk_import_students(
+    payload: BulkCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """Bulk import or upsert students from CSV text with row-level validation and partial acceptance."""
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    _, rows = _parse_bulk_csv(payload.csv_text)
+    fallback_grade = clean_text(payload.default_grade or "5-A", 40) or "5-A"
+
+    conn = get_conn()
+    cur = conn.cursor()
+    created_cnt = 0
+    updated_cnt = 0
+    skipped_cnt = 0
+    errors = []
+    affected_grades = set()
+
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=400, detail="School not found")
+        cur.execute("SELECT * FROM schools WHERE id = %s;", (sid,))
+        sc_row = cur.fetchone()
+        if not sc_row:
+            raise HTTPException(status_code=404, detail="School not found")
+        sc_dict = dict(sc_row)
+
+        for row_num, r in rows:
+            roll_no = _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno"))[:10]
+            full_name = clean_text(_pick_csv_val(r, ("full_name", "student_name", "name")), 120)
+            grade = clean_text(_pick_csv_val(r, ("grade", "class", "class_section", "section_label")) or fallback_grade, 40) or fallback_grade
+
+            if not roll_no:
+                errors.append({"row": row_num, "identifier": full_name or f"Row {row_num}", "error": "Missing roll_no"})
+                continue
+            if len(full_name) < 2:
+                errors.append({"row": row_num, "identifier": f"Roll #{roll_no}", "error": "Missing or invalid full_name (min 2 chars)"})
+                continue
+
+            cur.execute("SAVEPOINT sp_stu_import;")
+            try:
+                dob = _parse_csv_dob(_pick_csv_val(r, ("dob", "date_of_birth", "dob_ddmmyyyy", "birth_date")))
+                pincode = validate_pincode(_pick_csv_val(r, ("pincode", "pin", "pin_code", "postal_code")))
+                admission_date = clean_text(_pick_csv_val(r, ("admission_date", "joining_date", "admitted_on")), 20)
+                address_line1 = clean_text(_pick_csv_val(r, ("address_line1", "address_1", "address")), 200)
+                address_line2 = clean_text(_pick_csv_val(r, ("address_line2", "address_2")), 200)
+                city = clean_text(_pick_csv_val(r, ("city", "town")), 80)
+                state_name = clean_text(_pick_csv_val(r, ("state",)), 80)
+                father_name = clean_text(_pick_csv_val(r, ("father_name", "father")), 120)
+                father_phone = clean_phone(_pick_csv_val(r, ("father_phone", "father_mobile")))
+                father_occupation = clean_text(_pick_csv_val(r, ("father_occupation",)), 100)
+                mother_name = clean_text(_pick_csv_val(r, ("mother_name", "mother")), 120)
+                mother_phone = clean_phone(_pick_csv_val(r, ("mother_phone", "mother_mobile")))
+                mother_occupation = clean_text(_pick_csv_val(r, ("mother_occupation",)), 100)
+                guardian_name = clean_text(_pick_csv_val(r, ("guardian_name", "guardian")), 120)
+                guardian_relation = clean_text(_pick_csv_val(r, ("guardian_relation", "relation")), 60)
+                guardian_phone = clean_phone(_pick_csv_val(r, ("guardian_phone", "guardian_mobile")))
+                stu_email = clean_text(_pick_csv_val(r, ("email", "student_email", "login_email")), 160).lower()
+                parent_email = clean_text(_pick_csv_val(r, ("parent_email", "guardian_email")), 160).lower()
+                commute_mode = clean_text(_pick_csv_val(r, ("commute_mode", "transport", "transport_mode")), 60)
+                commute_details = clean_text(_pick_csv_val(r, ("commute_details", "route", "bus_route")), 240)
+                raw_parent_phone = clean_phone(_pick_csv_val(r, ("parent_phone", "phone", "mobile")))
+                primary_phone = raw_parent_phone or father_phone or mother_phone or guardian_phone or ""
+                primary_parent = clean_text(_pick_csv_val(r, ("parent_name",)), 120) or father_name or mother_name or guardian_name or None
+
+                _ensure_class_for_grade_label(cur, sid, grade)
+
+                cur.execute(
+                    "SELECT id FROM students WHERE school_id = %s AND grade = %s AND roll_no = %s LIMIT 1;",
+                    (sid, grade, roll_no),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    if not payload.update_existing:
+                        skipped_cnt += 1
+                        errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": "Duplicate roll number in class (skipped)"})
+                        cur.execute("RELEASE SAVEPOINT sp_stu_import;")
+                        continue
+                    cur.execute(
+                        """
+                        UPDATE students SET
+                            full_name = %s,
+                            parent_phone = COALESCE(NULLIF(%s, ''), parent_phone),
+                            parent_name = COALESCE(%s, parent_name),
+                            email = COALESCE(NULLIF(%s, ''), email),
+                            parent_email = COALESCE(NULLIF(%s, ''), parent_email),
+                            admission_date = COALESCE(NULLIF(%s, ''), admission_date),
+                            dob = COALESCE(NULLIF(%s, ''), dob),
+                            address_line1 = COALESCE(NULLIF(%s, ''), address_line1),
+                            address_line2 = COALESCE(NULLIF(%s, ''), address_line2),
+                            city = COALESCE(NULLIF(%s, ''), city),
+                            state = COALESCE(NULLIF(%s, ''), state),
+                            pincode = COALESCE(NULLIF(%s, ''), pincode),
+                            father_name = COALESCE(NULLIF(%s, ''), father_name),
+                            father_phone = COALESCE(NULLIF(%s, ''), father_phone),
+                            father_occupation = COALESCE(NULLIF(%s, ''), father_occupation),
+                            mother_name = COALESCE(NULLIF(%s, ''), mother_name),
+                            mother_phone = COALESCE(NULLIF(%s, ''), mother_phone),
+                            mother_occupation = COALESCE(NULLIF(%s, ''), mother_occupation),
+                            guardian_name = COALESCE(NULLIF(%s, ''), guardian_name),
+                            guardian_relation = COALESCE(NULLIF(%s, ''), guardian_relation),
+                            guardian_phone = COALESCE(NULLIF(%s, ''), guardian_phone),
+                            commute_mode = COALESCE(NULLIF(%s, ''), commute_mode),
+                            commute_details = COALESCE(NULLIF(%s, ''), commute_details)
+                        WHERE id = %s
+                        RETURNING *;
+                        """,
+                        (
+                            full_name, primary_phone, primary_parent,
+                            stu_email, parent_email,
+                            admission_date, dob, address_line1, address_line2, city, state_name, pincode,
+                            father_name, father_phone, father_occupation,
+                            mother_name, mother_phone, mother_occupation,
+                            guardian_name, guardian_relation, guardian_phone,
+                            commute_mode, commute_details,
+                            existing["id"],
+                        ),
+                    )
+                    stu_row = dict(cur.fetchone())
+                    sync_student_auth_user(cur, stu_row, sc_dict)
+                    updated_cnt += 1
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO students (
+                            school_id, roll_no, full_name, grade, parent_phone, parent_name, status,
+                            email, parent_email,
+                            admission_date, dob, address_line1, address_line2, city, state, pincode,
+                            father_name, father_phone, father_occupation,
+                            mother_name, mother_phone, mother_occupation,
+                            guardian_name, guardian_relation, guardian_phone,
+                            commute_mode, commute_details
+                        )
+                        VALUES (
+                            %s, %s, %s, %s, %s, %s, 'PRESENT',
+                            %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s,
+                            %s, %s, %s,
+                            %s, %s, %s,
+                            %s, %s
+                        )
+                        RETURNING *;
+                        """,
+                        (
+                            sid, roll_no, full_name, grade, primary_phone, primary_parent,
+                            stu_email, parent_email,
+                            admission_date, dob, address_line1, address_line2, city, state_name, pincode,
+                            father_name, father_phone, father_occupation,
+                            mother_name, mother_phone, mother_occupation,
+                            guardian_name, guardian_relation, guardian_phone,
+                            commute_mode, commute_details,
+                        ),
+                    )
+                    stu_row = dict(cur.fetchone())
+                    sync_student_auth_user(cur, stu_row, sc_dict)
+                    created_cnt += 1
+
+                affected_grades.add(grade)
+                cur.execute("RELEASE SAVEPOINT sp_stu_import;")
+            except HTTPException as hex_err:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_stu_import;")
+                cur.execute("RELEASE SAVEPOINT sp_stu_import;")
+                errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": str(hex_err.detail)})
+            except Exception as exc:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_stu_import;")
+                cur.execute("RELEASE SAVEPOINT sp_stu_import;")
+                errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": str(exc)[:180]})
+
+        for g in sorted(affected_grades):
+            ensure_and_sync_whatsapp_group(cur, sid, g)
+        if affected_grades:
+            ensure_and_sync_whatsapp_group(cur, sid, "ALL")
+            record_activity_log(
+                cur, sid, session, "ADD", "Student Details",
+                f"Bulk CSV import: {created_cnt} added, {updated_cnt} updated, {skipped_cnt} skipped across {', '.join(sorted(affected_grades))}",
+                grade=", ".join(sorted(affected_grades))[:40],
+                target_name=f"{created_cnt + updated_cnt} Student(s)",
+                actor_view=x_actor_view,
+            )
+        conn.commit()
+        return {
+            "total_rows": len(rows),
+            "created": created_cnt,
+            "updated": updated_cnt,
+            "skipped": skipped_cnt,
+            "error_count": len(errors),
+            "errors": errors[:100],
+            "affected_grades": sorted(affected_grades),
+        }
     finally:
         cur.close()
         conn.close()
@@ -7970,6 +8310,219 @@ def create_teacher(
             ensure_and_sync_whatsapp_group(cur, sid, g_row["grade"])
         conn.commit()
         return created
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/teachers/import-template.csv")
+def download_teachers_import_template():
+    """Download ready-to-fill CSV template for bulk teacher import."""
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow([
+        "emp_code", "full_name", "subject", "assigned_classes", "primary_class_section",
+        "is_primary_teacher", "is_subject_teacher", "phone", "alt_phone", "email",
+        "education", "experience_years", "joining_date", "dob",
+        "emergency_contact", "address", "login_pin",
+    ])
+    writer.writerow([
+        "T-05", "Deepa Nair", "Mathematics", "5-A, 6-A, 7-A", "5-A",
+        "Yes", "Yes", "9845033101", "", "deepa.nair@school.edu.in",
+        "M.Sc. Mathematics, B.Ed", "7 Years", "2026-06-01", "12051990",
+        "Kiran Nair 9845033199", "Indiranagar, Bengaluru", "1234",
+    ])
+    writer.writerow([
+        "T-06", "Arjun Shetty", "Science & Computer", "6-A, 7-A, 8-A", "",
+        "No", "Yes", "9845033102", "", "arjun.shetty@school.edu.in",
+        "B.Sc., B.Ed", "4 Years", "2026-06-01", "20091993",
+        "Suma Shetty 9845033198", "Benson Town, Bengaluru", "1234",
+    ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=shikshalite_teachers_import_template.csv"},
+    )
+
+
+@app.post("/api/v1/teachers/bulk-import")
+def bulk_import_teachers(
+    payload: BulkCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """STRICTLY ADMIN & MANAGEMENT ONLY: Bulk import or upsert teachers from CSV with row-level validation."""
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    _, rows = _parse_bulk_csv(payload.csv_text)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    created_cnt = 0
+    updated_cnt = 0
+    skipped_cnt = 0
+    errors = []
+
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=400, detail="School not found")
+        cur.execute("SELECT * FROM schools WHERE id = %s;", (sid,))
+        sc_row = cur.fetchone()
+        if not sc_row:
+            raise HTTPException(status_code=404, detail="School not found")
+        sc_dict = dict(sc_row)
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM teachers WHERE school_id = %s;", (sid,))
+        seq_counter = int(cur.fetchone()["cnt"] or 0)
+
+        for row_num, r in rows:
+            full_name = clean_text(_pick_csv_val(r, ("full_name", "teacher_name", "name")), 120)
+            emp_code = clean_text(_pick_csv_val(r, ("emp_code", "employee_code", "code", "staff_code", "teacher_code")), 20)
+            if len(full_name) < 2:
+                errors.append({"row": row_num, "identifier": emp_code or f"Row {row_num}", "error": "Missing or invalid full_name (min 2 chars)"})
+                continue
+
+            cur.execute("SAVEPOINT sp_tr_import;")
+            try:
+                subject = clean_text(_pick_csv_val(r, ("subject", "subjects", "specialization")), 100)
+                assigned_classes = clean_text(_pick_csv_val(r, ("assigned_classes", "classes")), 120)
+                primary_class_section = clean_text(_pick_csv_val(r, ("primary_class_section", "class_teacher_of", "primary_class")), 40)
+                is_primary_teacher = _parse_csv_bool(_pick_csv_val(r, ("is_primary_teacher", "primary_teacher", "class_teacher")), bool(primary_class_section))
+                is_subject_teacher = _parse_csv_bool(_pick_csv_val(r, ("is_subject_teacher", "subject_teacher")), True)
+                phone = clean_phone(_pick_csv_val(r, ("phone", "mobile", "contact")))
+                alt_phone = clean_phone(_pick_csv_val(r, ("alt_phone", "alternate_phone")))
+                email = clean_text(_pick_csv_val(r, ("email", "teacher_email")), 140)
+                education = clean_text(_pick_csv_val(r, ("education", "qualification")), 160)
+                experience_years = clean_text(_pick_csv_val(r, ("experience_years", "experience")), 30)
+                joining_date = clean_text(_pick_csv_val(r, ("joining_date", "joined_on")), 20)
+                dob = _parse_csv_dob(_pick_csv_val(r, ("dob", "date_of_birth")))
+                emergency_contact = clean_text(_pick_csv_val(r, ("emergency_contact",)), 120)
+                address = _pick_csv_val(r, ("address", "residential_address"))[:500]
+                login_pin = clean_text(_pick_csv_val(r, ("login_pin", "pin", "password")) or "1234", 20) or "1234"
+
+                if primary_class_section and primary_class_section not in [x.strip() for x in assigned_classes.split(",") if x.strip()]:
+                    assigned_classes = f"{primary_class_section}, {assigned_classes}".strip(", ") if assigned_classes else primary_class_section
+
+                existing = None
+                if emp_code:
+                    cur.execute(
+                        "SELECT * FROM teachers WHERE school_id = %s AND LOWER(emp_code) = LOWER(%s) LIMIT 1;",
+                        (sid, emp_code),
+                    )
+                    existing = cur.fetchone()
+                if not existing and email:
+                    cur.execute(
+                        "SELECT * FROM teachers WHERE school_id = %s AND LOWER(email) = LOWER(%s) LIMIT 1;",
+                        (sid, email),
+                    )
+                    existing = cur.fetchone()
+
+                if existing:
+                    if not payload.update_existing:
+                        skipped_cnt += 1
+                        errors.append({"row": row_num, "identifier": f"{emp_code or email} ({full_name})", "error": "Teacher already exists (skipped)"})
+                        cur.execute("RELEASE SAVEPOINT sp_tr_import;")
+                        continue
+                    cur.execute(
+                        """
+                        UPDATE teachers SET
+                            emp_code = COALESCE(NULLIF(%s, ''), emp_code),
+                            full_name = %s,
+                            subject = COALESCE(NULLIF(%s, ''), subject),
+                            assigned_classes = COALESCE(NULLIF(%s, ''), assigned_classes),
+                            primary_class_section = COALESCE(NULLIF(%s, ''), primary_class_section),
+                            is_primary_teacher = %s,
+                            is_subject_teacher = %s,
+                            phone = COALESCE(NULLIF(%s, ''), phone),
+                            alt_phone = COALESCE(NULLIF(%s, ''), alt_phone),
+                            email = COALESCE(NULLIF(%s, ''), email),
+                            education = COALESCE(NULLIF(%s, ''), education),
+                            experience_years = COALESCE(NULLIF(%s, ''), experience_years),
+                            joining_date = COALESCE(NULLIF(%s, ''), joining_date),
+                            dob = COALESCE(NULLIF(%s, ''), dob),
+                            emergency_contact = COALESCE(NULLIF(%s, ''), emergency_contact),
+                            address = COALESCE(NULLIF(%s, ''), address),
+                            login_pin = COALESCE(NULLIF(%s, ''), login_pin)
+                        WHERE id = %s
+                        RETURNING *;
+                        """,
+                        (
+                            emp_code, full_name, subject, assigned_classes, primary_class_section,
+                            is_primary_teacher, is_subject_teacher,
+                            phone, alt_phone, email, education, experience_years,
+                            joining_date, dob, emergency_contact, address, login_pin,
+                            existing["id"],
+                        ),
+                    )
+                    tr_row = dict(cur.fetchone())
+                    sync_teacher_auth_user(cur, tr_row, sc_dict)
+                    if _pick_csv_val(r, ("login_pin", "pin", "password")):
+                        cur.execute(
+                            "UPDATE auth_users SET password_hash = %s WHERE role = 'teacher' AND school_id = %s AND subject_id = %s;",
+                            (hash_password(login_pin), sid, tr_row["id"]),
+                        )
+                    updated_cnt += 1
+                else:
+                    if not emp_code:
+                        seq_counter += 1
+                        emp_code = f"T-{seq_counter:02d}"
+                        while True:
+                            cur.execute("SELECT 1 FROM teachers WHERE school_id = %s AND LOWER(emp_code) = LOWER(%s);", (sid, emp_code))
+                            if not cur.fetchone():
+                                break
+                            seq_counter += 1
+                            emp_code = f"T-{seq_counter:02d}"
+                    cur.execute(
+                        """
+                        INSERT INTO teachers (
+                            school_id, emp_code, full_name, subject, assigned_classes, phone, status,
+                            primary_class_section, is_primary_teacher, is_subject_teacher, experience_years,
+                            education, email, alt_phone, dob, joining_date, address, emergency_contact, login_pin, photo_data
+                        )
+                        VALUES (%s,%s,%s,%s,%s,%s,'PRESENT',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'')
+                        RETURNING *;
+                        """,
+                        (
+                            sid, emp_code, full_name, subject, assigned_classes, phone,
+                            primary_class_section, is_primary_teacher, is_subject_teacher,
+                            experience_years, education, email, alt_phone, dob, joining_date,
+                            address, emergency_contact, login_pin,
+                        ),
+                    )
+                    tr_row = dict(cur.fetchone())
+                    sync_teacher_auth_user(cur, tr_row, sc_dict)
+                    _seed_schedule_for_teacher(
+                        cur, sid, tr_row, overwrite=False,
+                        actor_role=session.get("role", "management"),
+                        actor_name=session.get("display_name", ""),
+                    )
+                    created_cnt += 1
+
+                cur.execute("RELEASE SAVEPOINT sp_tr_import;")
+            except HTTPException as hex_err:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_tr_import;")
+                cur.execute("RELEASE SAVEPOINT sp_tr_import;")
+                errors.append({"row": row_num, "identifier": f"{emp_code or 'Teacher'} ({full_name})", "error": str(hex_err.detail)})
+            except Exception as exc:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_tr_import;")
+                cur.execute("RELEASE SAVEPOINT sp_tr_import;")
+                errors.append({"row": row_num, "identifier": f"{emp_code or 'Teacher'} ({full_name})", "error": str(exc)[:180]})
+
+        if created_cnt or updated_cnt:
+            ensure_and_sync_whatsapp_group(cur, sid, "ALL")
+            cur.execute("SELECT DISTINCT grade FROM whatsapp_groups WHERE school_id = %s;", (sid,))
+            for g_row in cur.fetchall():
+                ensure_and_sync_whatsapp_group(cur, sid, g_row["grade"])
+        conn.commit()
+        return {
+            "total_rows": len(rows),
+            "created": created_cnt,
+            "updated": updated_cnt,
+            "skipped": skipped_cnt,
+            "error_count": len(errors),
+            "errors": errors[:100],
+        }
     finally:
         cur.close()
         conn.close()

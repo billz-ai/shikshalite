@@ -1548,6 +1548,135 @@
     </div>
   </div>
 
+
+  <!-- 29. Bulk CSV Import Students Modal -->
+  <div class="modal fade" id="bulkStudentImportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-bulk-students">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-primary me-2"></i>Bulk CSV Import — Students</h5>
+            <div class="small text-muted">Upload a .csv file or paste spreadsheet rows to add or update students in one batch</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 rounded-3 bg-light border mb-3">
+            <div class="small">
+              <div class="fw-bold text-dark">Step 1: Prepare your CSV file</div>
+              <div class="text-muted">Required columns: <code>roll_no</code>, <code>full_name</code>. Optional: <code>grade</code>, <code>dob</code> (DDMMYYYY or YYYY-MM-DD), parent phones, address, pincode, commute.</div>
+            </div>
+            <a href="/api/v1/students/import-template.csv" class="btn btn-outline-primary btn-sm fw-semibold shrink-0">
+              <i class="bi bi-download me-1"></i>Download Sample CSV
+            </a>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold mb-1">Choose CSV File (.csv)</label>
+              <input type="file" id="bsi-file" accept=".csv,text/csv" class="form-control form-control-sm" />
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold mb-1">Default Class (if blank in CSV)</label>
+              <select id="bsi-default-grade" class="form-select form-select-sm"></select>
+            </div>
+            <div class="col-6 col-md-4 d-flex align-items-end">
+              <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" id="bsi-update-existing" />
+                <label class="form-check-label small fw-semibold" for="bsi-update-existing">Update existing students (same Class + Roll)</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Or Paste CSV Rows Directly</label>
+            <textarea id="bsi-csv-text" class="form-control form-control-sm font-monospace" rows="4" placeholder="roll_no,full_name,grade,dob,father_name,father_phone&#10;01,Aarav Sharma,5-A,15082016,Rajesh Sharma,9845011201"></textarea>
+          </div>
+
+          <div id="bsi-preview-box" class="d-none mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="small fw-bold text-primary"><i class="bi bi-table me-1"></i>Live CSV Preview (first 5 rows)</span>
+              <span class="badge text-bg-light border text-dark" id="bsi-preview-count">0 rows</span>
+            </div>
+            <div class="table-responsive border rounded-3" style="max-height: 200px;">
+              <table class="table table-sm table-striped align-middle mb-0 small" id="bsi-preview-table"></table>
+            </div>
+          </div>
+
+          <div id="bsi-result-box" class="d-none"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+          <button type="submit" id="btn-run-bulk-students" class="btn btn-primary fw-semibold">
+            <i class="bi bi-cloud-upload me-1"></i>Import Students
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 30. Bulk CSV Import Teachers Modal (Admin & Management Only) -->
+  <div class="modal fade" id="bulkTeacherImportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-bulk-teachers">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-info me-2"></i>Bulk CSV Import — Teachers</h5>
+            <div class="small text-muted">Admin &amp; Management only — auto-provisions domain logins, starter weekly timetables &amp; WhatsApp rosters</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 rounded-3 bg-light border mb-3">
+            <div class="small">
+              <div class="fw-bold text-dark">Step 1: Prepare your Faculty CSV file</div>
+              <div class="text-muted">Required column: <code>full_name</code>. Optional: <code>emp_code</code> (auto-assigned if blank), <code>subject</code>, <code>assigned_classes</code>, <code>primary_class_section</code>, <code>phone</code>, <code>email</code>, <code>login_pin</code>.</div>
+            </div>
+            <a href="/api/v1/teachers/import-template.csv" class="btn btn-outline-primary btn-sm fw-semibold shrink-0">
+              <i class="bi bi-download me-1"></i>Download Sample CSV
+            </a>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">Choose CSV File (.csv)</label>
+              <input type="file" id="bti-file" accept=".csv,text/csv" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-6 d-flex align-items-end">
+              <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" id="bti-update-existing" />
+                <label class="form-check-label small fw-semibold" for="bti-update-existing">Update existing teachers (match by Emp Code or Email)</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">Or Paste CSV Rows Directly</label>
+            <textarea id="bti-csv-text" class="form-control form-control-sm font-monospace" rows="4" placeholder="emp_code,full_name,subject,assigned_classes,phone,email,login_pin&#10;T-05,Deepa Nair,Mathematics,&quot;5-A, 6-A&quot;,9845033101,deepa@school.edu.in,1234"></textarea>
+          </div>
+
+          <div id="bti-preview-box" class="d-none mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="small fw-bold text-primary"><i class="bi bi-table me-1"></i>Live CSV Preview (first 5 rows)</span>
+              <span class="badge text-bg-light border text-dark" id="bti-preview-count">0 rows</span>
+            </div>
+            <div class="table-responsive border rounded-3" style="max-height: 200px;">
+              <table class="table table-sm table-striped align-middle mb-0 small" id="bti-preview-table"></table>
+            </div>
+          </div>
+
+          <div id="bti-result-box" class="d-none"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+          <button type="submit" id="btn-run-bulk-teachers" class="btn btn-primary fw-semibold">
+            <i class="bi bi-cloud-upload me-1"></i>Import Teachers
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Native Bootstrap Toast Container -->
   <div id="toast-stack" class="toast-container position-fixed bottom-0 end-0 p-3 no-print" style="z-index: 1090;"></div>
 
