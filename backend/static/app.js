@@ -90,8 +90,8 @@
     { id: 'notices', group: 'Engagement & Staff', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
     { id: 'teachers', group: 'Engagement & Staff', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
     { id: 'leaves', group: 'Engagement & Staff', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
-    { id: 'udise', group: 'Governance & Compliance', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', staffOnly: true },
-    { id: 'dpdp', group: 'Governance & Compliance', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success' },
+    { id: 'udise', group: 'Governance & Compliance', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', mgmtOnly: true },
+    { id: 'dpdp', group: 'Governance & Compliance', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success', mgmtOnly: true },
     { id: 'permissions', group: 'Governance & Compliance', label: 'Role Permissions', icon: 'bi-sliders', color: 'text-primary', mgmtOnly: true },
     { id: 'activity', group: 'Governance & Compliance', label: 'Activity Logs', icon: 'bi-activity', color: 'text-danger', mgmtOnly: true },
   ];
@@ -545,10 +545,7 @@
       const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', analytics: 'analytics', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule' };
       const pKey = permKeyMap[item.id];
       if (pKey && secMap[pKey] === 'none') return false;
-      if (item.id === 'udise' && state.roleView === 'teacher') {
-        const feats = state.rolePermissions.teacher?.features || {};
-        if (feats.export_udise === false) return false;
-      }
+      if (item.id === 'udise' || item.id === 'dpdp') return false;
     }
     return true;
   }
@@ -700,13 +697,13 @@
       api(`/ptm-slots?${base.toString()}`).catch(() => []),
       api(`/calendar/events?${base.toString()}`).catch(() => ({ events: [], due_reminders: [], reminder_logs: [] })),
       api(`/whatsapp-groups?${base.toString()}`).catch(() => ({ active_group: null, groups: [] })),
-      api(`/dpdp/audit?${dpdpParams.toString()}`).catch(() => []),
+      isMgmt ? api(`/dpdp/audit?${dpdpParams.toString()}`).catch(() => []) : Promise.resolve([]),
       isMgmt ? api(`/management-details?${mgmtParams.toString()}`).catch(() => []) : Promise.resolve([]),
       api(`/teachers?${teacherParams.toString()}`).catch(() => []),
       isMgmt ? api(`/teacher-reviews?${revParams.toString()}`).catch(() => ({ reviews: [], teacher_summaries: [], total_reviews: 0 })) : Promise.resolve({ reviews: [], teacher_summaries: [], total_reviews: 0 }),
       state.roleView === 'student' ? api(`/teacher-reviews/submitted?${stuSubParams.toString()}`).catch(() => []) : Promise.resolve([]),
       sid != null ? api(`/schools/${sid}/permissions`).catch(() => null) : Promise.resolve(null),
-      canEditStaff() ? api(`/export/udise/validate?${udiseParams.toString()}`).catch(() => ({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] })) : Promise.resolve({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] }),
+      isMgmt ? api(`/export/udise/validate?${udiseParams.toString()}`).catch(() => ({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] })) : Promise.resolve({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] }),
       isMgmt ? api(`/activity-logs?${actParams.toString()}`).catch(() => ({ logs: [], summary: {}, modules: [] })) : Promise.resolve({ logs: [], summary: {}, modules: [] }),
       api(`/attendance/dropoff-alerts?${base.toString()}`).catch(() => ({ grade: state.activeGrade, alert_count: 0, alerts: [] })),
       canEditStaff() ? api(`/attendance/reports?${attRepParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
@@ -1919,9 +1916,10 @@
             <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addSubjectModal">
               <i class="bi bi-book me-1"></i>Subject
             </button>
-            <a href="${API_BASE}/export/udise?${exportQs.toString()}" class="btn btn-light border btn-sm fw-semibold">
-              <i class="bi bi-download me-1"></i>CSV
-            </a>` : ''}
+            ${canEditAdminOrMgmt() ? `
+              <button type="button" id="btn-reports-export-udise" class="btn btn-light border btn-sm fw-semibold">
+                <i class="bi bi-download me-1"></i>UDISE CSV
+              </button>` : ''}` : ''}
         </div>
       </div>
 
@@ -2922,7 +2920,10 @@
   }
 
   function viewDpdpVault() {
-    const editable = canEditStaff();
+    if (!canEditAdminOrMgmt()) {
+      return '<div class="alert alert-warning rounded-4"><i class="bi bi-shield-lock me-2"></i>DPDP Act 2023 Consent &amp; Erasure Vault is restricted strictly to Administrators and School Management.</div>';
+    }
+    const editable = canEditAdminOrMgmt();
     const mgmt = canManageFees();
     const activeStus = state.students.filter((s) => !s.erased);
     const erasedCount = state.students.filter((s) => s.erased).length;
@@ -3284,14 +3285,12 @@
     { key: 'contacts', label: 'Parent / Guardian Phone Numbers' },
     { key: 'guardian', label: 'Guardian Name & Relation' },
     { key: 'commute', label: 'Commute Mode & Pickup Details' },
-    { key: 'dpdp', label: 'DPDP Act 2023 Consent Metadata' },
   ];
 
   const PERM_FEATURES_META = [
     { key: 'show_raw_marks', label: 'Show Raw Marks & Percentages', desc: 'Turn OFF to enforce Grade-Only Privacy (A+ to F + remarks only)' },
     { key: 'manage_classes', label: 'Add / Delete Classes & Sections', desc: 'Create or remove custom class sections' },
     { key: 'manage_tests_subjects', label: 'Manage Tests & Subjects', desc: 'Create exams and customize subject max marks' },
-    { key: 'export_udise', label: 'UDISE+ Validator & CSV Export', desc: 'Run pre-flight checks and download UDISE+ CSVs' },
     { key: 'whatsapp_alerts', label: 'WhatsApp Parent Alerts', desc: 'Trigger 1-tap WhatsApp absence & PTM alerts' },
     { key: 'delete_students', label: 'Delete Student Records', desc: 'Allow permanent deletion of student profiles' },
   ];
@@ -3428,8 +3427,8 @@
   }
 
   function viewUdiseValidator() {
-    if (!canEditStaff()) {
-      return '<div class="alert alert-warning rounded-4">UDISE+ Pre-Flight Validator is available to School Management and Teachers.</div>';
+    if (!canEditAdminOrMgmt()) {
+      return '<div class="alert alert-warning rounded-4"><i class="bi bi-shield-lock me-2"></i>UDISE+ &amp; State-Portal Pre-Flight Validator is restricted strictly to Administrators and School Management.</div>';
     }
     const u = state.udiseData || { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] };
     const pct = Number(u.readiness_pct ?? 100);
@@ -3454,9 +3453,9 @@
           <button type="button" id="btn-revalidate-udise" class="btn btn-outline-primary btn-sm fw-semibold">
             <i class="bi bi-arrow-clockwise me-1"></i>Re-Validate
           </button>
-          <a href="${API_BASE}/export/udise?${expQs.toString()}" class="btn btn-success btn-sm fw-semibold">
+          <button type="button" id="btn-export-udise-csv" class="btn btn-success btn-sm fw-semibold">
             <i class="bi bi-download me-1"></i>Export UDISE+ CSV
-          </a>
+          </button>
         </div>
       </div>
 
@@ -4389,6 +4388,7 @@
   }
 
   function openDpdpConsentModal(studentId) {
+    if (!canEditAdminOrMgmt()) { showToast('DPDP Consent Vault is restricted to Administrators and Management.', 'danger'); return; }
     const stu = state.students.find((s) => Number(s.id) === Number(studentId));
     if (!stu) return;
     const c = stu.dpdp_consent || { academic: true, whatsapp: true, photos: false, guardian_name: '', consented_on: '' };
@@ -4404,6 +4404,7 @@
   }
 
   function openDpdpEraseModal(studentId) {
+    if (!canEditAdminOrMgmt()) { showToast('DPDP Right-to-Erasure is restricted to Administrators and Management.', 'danger'); return; }
     const stu = state.students.find((s) => Number(s.id) === Number(studentId));
     if (!stu) return;
     document.getElementById('dpdp-erase-stu-id').value = String(stu.id);
@@ -4638,7 +4639,37 @@
   }
 
 
+  async function downloadUdiseCsv(scope = 'grade') {
+    if (!canEditAdminOrMgmt()) {
+      showToast('UDISE+ CSV export is restricted to Administrators and Management.', 'danger');
+      return;
+    }
+    const qs = new URLSearchParams();
+    if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+    if (scope === 'grade') qs.set('grade', state.activeGrade);
+    if (state.activeTestId) qs.set('test_id', String(state.activeTestId));
+    try {
+      const res = await fetch(`${API_BASE}/export/udise?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error(`UDISE+ CSV export failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = scope === 'grade' ? `udise_export_${state.activeGrade.replace(/[^A-Za-z0-9_-]+/g, '_')}.csv` : 'udise_export.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('UDISE+ CSV exported!');
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
   async function openUdiseStudentFix(studentId, mode = 'profile') {
+    if (!canEditAdminOrMgmt()) { showToast('UDISE+ Validator is restricted to Administrators and Management.', 'danger'); return; }
     let stu = state.students.find((s) => Number(s.id) === Number(studentId));
     if (!stu) {
       try {
@@ -5411,6 +5442,8 @@
       await loadAllData();
       showToast('UDISE+ validation refreshed!');
     });
+    document.getElementById('btn-export-udise-csv')?.addEventListener('click', () => downloadUdiseCsv(state.udiseScope));
+    document.getElementById('btn-reports-export-udise')?.addEventListener('click', () => downloadUdiseCsv('grade'));
     document.querySelectorAll('.btn-udise-fix-stu').forEach((b) => {
       b.addEventListener('click', () => openUdiseStudentFix(b.dataset.stuId, 'profile'));
     });

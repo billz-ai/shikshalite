@@ -1055,7 +1055,7 @@ DEFAULT_ROLE_PERMISSIONS = {
             "show_raw_marks": True,
             "manage_classes": False,
             "manage_tests_subjects": True,
-            "export_udise": True,
+            "export_udise": False,
             "whatsapp_alerts": True,
             "delete_students": False,
         },
@@ -1120,7 +1120,9 @@ def normalize_role_permissions(raw: Optional[dict]) -> dict:
             sections[k] = resolved
 
         details_fields = {k: bool(fld_src.get(k, dv)) for k, dv in defaults["details_fields"].items()}
+        details_fields["dpdp"] = False
         features = {k: bool(feat_src.get(k, dv)) for k, dv in defaults["features"].items()}
+        features["export_udise"] = False
         out[role] = {
             "sections": sections,
             "details_fields": details_fields,
@@ -8424,7 +8426,13 @@ def delete_certificate(cert_id: int, _session: dict = Depends(require_roles("adm
 # ---------- Feature 5: UDISE+ & State-Portal Pre-Flight Validator ----------
 
 @app.get("/api/v1/export/udise/validate")
-def validate_udise_preflight(school_id: Optional[int] = None, grade: Optional[str] = None):
+def validate_udise_preflight(
+    school_id: Optional[int] = None,
+    grade: Optional[str] = None,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """STRICTLY ADMIN & MANAGEMENT ONLY: UDISE+ & State-Portal Pre-Flight Validator."""
+    school_id = enforce_school_scope(session, school_id)
     conn = get_conn()
     cur = conn.cursor()
     try:
@@ -8689,7 +8697,13 @@ def clear_ptm_slots(school_id: Optional[int] = None, grade: str = "5-A", ptm_dat
 # ---------- Feature 7: DPDP Act 2023 Consent & Erasure Vault ----------
 
 @app.patch("/api/v1/students/{student_id}/dpdp-consent")
-def update_dpdp_consent(student_id: int, payload: DpdpConsentUpdate, session: Optional[dict] = Depends(get_optional_session), x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View")):
+def update_dpdp_consent(
+    student_id: int,
+    payload: DpdpConsentUpdate,
+    session: dict = Depends(require_roles("admin", "management")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """STRICTLY ADMIN & MANAGEMENT ONLY: Update DPDP Act 2023 verifiable parental consent."""
     consent_obj = {
         "academic": bool(payload.academic),
         "whatsapp": bool(payload.whatsapp),
@@ -8700,14 +8714,16 @@ def update_dpdp_consent(student_id: int, payload: DpdpConsentUpdate, session: Op
     conn = get_conn()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT school_id FROM students WHERE id = %s;", (student_id,))
+        existing = cur.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Student not found")
+        enforce_school_scope(session, existing["school_id"])
         cur.execute(
             "UPDATE students SET dpdp_consent = %s WHERE id = %s RETURNING *;",
             (Json(consent_obj), student_id),
         )
         updated = cur.fetchone()
-        if not updated:
-            conn.rollback()
-            raise HTTPException(status_code=404, detail="Student not found")
         summary = (
             f"Updated DPDP consent for {updated['full_name']} (Roll {updated['roll_no']}): "
             f"Academic={'ON' if consent_obj['academic'] else 'OFF'}, "
@@ -8744,6 +8760,7 @@ def erase_student_personal_data(student_id: int, payload: DpdpEraseRequest, _ses
         stu = cur.fetchone()
         if not stu:
             raise HTTPException(status_code=404, detail="Student not found")
+        enforce_school_scope(_session, stu["school_id"])
         anon_name = f"Withdrawn Student #{stu['roll_no']}"
         erased_consent = {
             "academic": False,
@@ -8799,7 +8816,12 @@ def erase_student_personal_data(student_id: int, payload: DpdpEraseRequest, _ses
 
 
 @app.get("/api/v1/dpdp/audit")
-def list_dpdp_audit_logs(school_id: Optional[int] = None):
+def list_dpdp_audit_logs(
+    school_id: Optional[int] = None,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """STRICTLY ADMIN & MANAGEMENT ONLY: View DPDP Consent & Erasure audit trail."""
+    school_id = enforce_school_scope(session, school_id)
     conn = get_conn()
     cur = conn.cursor()
     try:
@@ -12073,7 +12095,17 @@ def export_udise_csv(
     school_id: Optional[int] = None,
     grade: Optional[str] = None,
     test_id: Optional[int] = None,
+    token: Optional[str] = None,
+    authorization: Optional[str] = Header(default=None),
 ):
+    """STRICTLY ADMIN & MANAGEMENT ONLY: Download UDISE+ compliance CSV."""
+    auth_hdr = authorization or (f"Bearer {token.strip()}" if token else None)
+    session = _lookup_session_by_bearer(auth_hdr)
+    if not session:
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
+    if session["role"] not in ("admin", "management"):
+        raise HTTPException(status_code=403, detail="Forbidden: UDISE+ export is restricted to Administrators and Management.")
+    school_id = enforce_school_scope(session, school_id)
     conn = get_conn()
     cur = conn.cursor()
     try:
