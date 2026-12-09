@@ -1,157 +1,266 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ShikshaLite by Rabsen — Student & Parent Portal Login</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&display=swap" rel="stylesheet" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShikshaLite by Rabsen — Student &amp; Parent Portal Login</title>
+  <!-- Local-first Bootstrap 5.3.9 & Bootstrap Icons 1.13.2 (100% offline with /static/vendor; auto-falls back to jsDelivr CDN) -->
+  <link id="bs-css" rel="stylesheet" href="/static/vendor/bootstrap.min.css"
+        onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
+  <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
+        onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
   <style>
-    body { font-family: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Kannada', system-ui, sans-serif; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(135deg, #fffbeb 0%, #ffffff 48%, #ecfdf5 100%);
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+    }
+    .sl-student-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 0.9rem;
+      background: linear-gradient(135deg, #d97706, #10b981);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      box-shadow: 0 8px 18px -8px rgba(217, 119, 6, 0.55);
+    }
+    .sl-student-card {
+      background: #ffffff;
+      border: 1px solid #fde68a;
+      border-radius: 1.6rem;
+      box-shadow: 0 22px 52px -22px rgba(217, 119, 6, 0.2);
+    }
+    .sl-slug-logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 0.75rem;
+      background: #d97706;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.9rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .sl-slug-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .btn-student-primary {
+      background: linear-gradient(90deg, #d97706, #059669);
+      border: 0;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .btn-student-primary:hover {
+      background: linear-gradient(90deg, #b45309, #047857);
+      color: #ffffff;
+    }
+    .sl-org-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 0.85rem;
+      transition: all 0.15s ease;
+    }
+    .sl-org-item:hover {
+      border-color: #d97706;
+      background-color: #fffbeb;
+    }
   </style>
 </head>
-<body class="min-h-screen bg-[#f4fbf7] text-slate-900 antialiased flex flex-col justify-between relative overflow-x-hidden">
-
-  <!-- Soft Pastel Ambient Blobs -->
-  <div class="pointer-events-none fixed -top-24 -left-24 w-80 h-80 rounded-full bg-emerald-200/50 blur-3xl"></div>
-  <div class="pointer-events-none fixed -bottom-24 -right-24 w-80 h-80 rounded-full bg-amber-200/50 blur-3xl"></div>
+<body>
 
   <!-- Top Bar -->
-  <header class="relative z-10 max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-2.5">
-      <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-amber-400 text-white flex items-center justify-center shadow-sm text-xl">🎓</div>
-      <div>
-        <div class="font-extrabold text-base text-slate-900 leading-tight">ShikshaLite <span class="text-[10px] font-extrabold text-emerald-700 uppercase tracking-wider">by Rabsen</span></div>
-        <div data-s="brandSub" class="text-[11px] font-bold text-emerald-700">Student &amp; Parent Portal</div>
+  <header class="container py-3" style="max-width: 980px;">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <span class="sl-student-mark"><i class="bi bi-mortarboard-fill"></i></span>
+        <div class="lh-sm">
+          <div class="fw-bold text-dark">ShikshaLite <span class="badge bg-warning-subtle text-warning-emphasis text-uppercase ms-1" style="font-size: 0.62rem;">by Rabsen</span></div>
+          <div data-s="brandSub" class="small fw-semibold text-success">Student &amp; Parent Portal</div>
+        </div>
       </div>
-    </div>
 
-    <div class="flex items-center gap-2.5">
-      <div class="inline-flex bg-white p-1 rounded-xl border border-emerald-200 shadow-2xs" role="group" aria-label="Language">
-        <button type="button" data-lang="en" class="s-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">EN</button>
-        <button type="button" data-lang="hi" class="s-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">हिन्दी</button>
-        <button type="button" data-lang="kn" class="s-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer">ಕನ್ನಡ</button>
+      <div class="d-flex align-items-center gap-2">
+        <div class="btn-group btn-group-sm bg-white p-1 rounded-3 border shadow-sm" role="group" aria-label="Language">
+          <button type="button" data-lang="en" class="btn btn-sm fw-bold s-lang-btn">EN</button>
+          <button type="button" data-lang="hi" class="btn btn-sm fw-bold s-lang-btn">हिन्दी</button>
+          <button type="button" data-lang="kn" class="btn btn-sm fw-bold s-lang-btn">ಕನ್ನಡ</button>
+        </div>
       </div>
     </div>
   </header>
 
-  <!-- Main Friendly Student / Parent Card -->
-  <main class="relative z-10 flex-1 flex items-center justify-center px-4 py-6">
-    <div class="w-full max-w-lg bg-white rounded-[28px] border border-emerald-100 shadow-[0_20px_55px_rgba(16,185,129,0.12)] p-6 sm:p-8 space-y-5">
+  <!-- Main Student / Parent Card -->
+  <main class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-4">
+    <div class="sl-student-card w-100 p-4 p-md-5 d-flex flex-column gap-3" style="max-width: 500px;">
 
-      <!-- Friendly Welcome Header -->
-      <div class="flex items-start justify-between gap-3">
+      <!-- Welcome Header -->
+      <div class="d-flex align-items-start justify-content-between gap-3">
         <div>
-          <span data-s="privacyPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold">
-            🔒 Grade-Only Privacy Active
+          <span data-s="privacyPill" class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle px-3 py-2">
+            <i class="bi bi-shield-lock-fill me-1"></i>Grade-Only Privacy Active
           </span>
-          <h1 data-s="heading" class="text-2xl sm:text-[26px] font-extrabold text-slate-900 mt-2.5">Hello, Student &amp; Family!</h1>
-          <p data-s="sub" class="text-xs sm:text-sm text-slate-500 mt-1">
+          <h1 data-s="heading" class="h3 fw-bold text-dark mt-3 mb-1">Hello, Student &amp; Family!</h1>
+          <p data-s="sub" class="small text-muted mb-0">
             Check grade reports, homework diary, notices, exam calendar, and PTM slots in one safe place.
           </p>
         </div>
-        <button id="fill-demo-btn" type="button"
-          class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-extrabold text-amber-900 cursor-pointer">
-          Demo Fill
+        <button id="fill-demo-btn" type="button" class="btn btn-warning btn-sm fw-bold text-nowrap">
+          <i class="bi bi-magic me-1"></i>Demo Fill
         </button>
       </div>
 
-            <!-- Dynamic School Branding Banner (Auto-populated on /{org_slug}/login/{role}) -->
-      <div id="slug-school-banner" class="hidden mb-4 p-3.5 rounded-2xl border border-slate-200 bg-slate-50 flex items-center gap-3">
-        <div id="slug-school-logo" class="w-11 h-11 rounded-xl text-white font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden shadow-xs bg-indigo-600">SL</div>
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span id="slug-school-name" class="font-extrabold text-sm text-slate-900 truncate"></span>
-          </div>
-          <div id="slug-school-sub" class="text-[11px] text-slate-500 truncate mt-0.5"></div>
+      <!-- Dynamic School Branding Banner (Auto-populated on /{org_slug}/login/student) -->
+      <div id="slug-school-banner" class="d-none p-3 rounded-4 border bg-light d-flex align-items-center gap-3">
+        <div id="slug-school-logo" class="sl-slug-logo">SL</div>
+        <div class="min-w-0 flex-grow-1">
+          <div id="slug-school-name" class="fw-bold small text-dark text-truncate"></div>
+          <div id="slug-school-sub" class="text-muted text-truncate" style="font-size: 0.74rem;"></div>
         </div>
       </div>
 
-      <form id="student-login-form" class="space-y-4" novalidate>
+      <form id="student-login-form" class="d-flex flex-column gap-3" novalidate>
         <div>
-          <label for="stu-email-user" data-s="emailUserLbl" class="block text-xs font-bold text-slate-600 mb-1.5">Student Username (Mapped to Email Address)</label>
-          <input id="stu-email-user" type="email" autocomplete="username" required placeholder="aarav.sharma.01@ghps-indiranagar.shikshalite.in"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-          <p class="text-[11px] text-slate-500 mt-1">No school selection needed — your email username automatically identifies your school and class.</p>
-        </div>
-
-        <div>
-          <div class="flex items-center justify-between mb-1.5">
-            <label for="stu-secret" data-s="secretLbl" class="block text-xs font-bold text-slate-600">Password (or DOB DDMMYYYY)</label>
-            <button id="open-forgot-btn" type="button" class="text-xs font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer">Forgot Password?</button>
+          <label for="stu-email-user" data-s="emailUserLbl" class="form-label small fw-bold text-secondary mb-1">Student Username (Mapped to Email Address)</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light text-warning-emphasis"><i class="bi bi-envelope"></i></span>
+            <input id="stu-email-user" type="email" autocomplete="username" required
+                   class="form-control font-monospace fw-semibold"
+                   placeholder="aarav.sharma.01@ghps-indiranagar.shikshalite.in" />
           </div>
-          <input id="stu-secret" type="password" autocomplete="current-password" required placeholder="Enter password or 8-digit DOB"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <div class="form-text" style="font-size: 0.74rem;">No school selection needed — your email username automatically identifies your school and class.</div>
         </div>
 
-        <div id="login-error" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-700"></div>
-        <div id="login-success" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-bold text-emerald-800"></div>
+        <div>
+          <div class="d-flex align-items-center justify-content-between mb-1">
+            <label for="stu-secret" data-s="secretLbl" class="form-label small fw-bold text-secondary mb-0">Password (or DOB DDMMYYYY)</label>
+            <div class="d-flex align-items-center gap-3">
+              <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none fw-bold">Forgot Password?</button>
+              <button id="toggle-pass-btn" type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none fw-semibold">Show</button>
+            </div>
+          </div>
+          <div class="input-group">
+            <span class="input-group-text bg-light text-warning-emphasis"><i class="bi bi-key"></i></span>
+            <input id="stu-secret" type="password" autocomplete="current-password" required
+                   class="form-control font-monospace fw-bold"
+                   placeholder="Enter password or 8-digit DOB" />
+          </div>
+        </div>
 
-        <button id="login-submit-btn" type="submit"
-          class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white text-sm font-extrabold shadow-md shadow-emerald-500/20 transition cursor-pointer disabled:opacity-60">
+        <div id="login-error" class="alert alert-danger py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
+        <div id="login-success" class="alert alert-success py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
+
+        <button id="login-submit-btn" type="submit" class="btn btn-student-primary py-2 px-4 rounded-3 shadow-sm">
           <span data-s="cta">View My Student Portal →</span>
         </button>
       </form>
 
-      <!-- Gentle Reassurance Strip -->
-      <div class="rounded-2xl bg-amber-50/80 border border-amber-200/80 p-3 text-[11.5px] text-amber-950 flex items-center gap-2.5">
-        <span class="text-base">⭐</span>
+      <!-- Reassurance Strip -->
+      <div class="alert alert-warning border-warning-subtle rounded-4 py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+        <i class="bi bi-star-fill text-warning fs-5"></i>
         <span data-s="feedbackNote">After exams, you can also share confidential teacher feedback directly with School Management.</span>
       </div>
 
-
+      <!-- Other Role Portals -->
+      <div class="pt-3 border-top">
+        <div class="text-center text-uppercase fw-bold text-muted mb-2" style="font-size: 0.68rem;">Other Role Portals</div>
+        <div class="row g-2">
+          <div class="col-6">
+            <a href="/login/management" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
+              <i class="bi bi-building me-1"></i>Management
+            </a>
+          </div>
+          <div class="col-6">
+            <a href="/login/teacher" class="btn btn-outline-info btn-sm w-100 fw-semibold text-dark">
+              <i class="bi bi-easel2 me-1 text-info"></i>Teacher
+            </a>
+          </div>
+        </div>
+      </div>
     </div>
   </main>
 
-  <footer class="relative z-10 py-4 text-center text-xs text-slate-400">
+  <footer class="py-3 text-center small text-muted">
     DPDP Act 2023 Compliant • Zero Ads • ShikshaLite Student Portal
   </footer>
 
-
-  <!-- Forgot Password Modal -->
-  <div id="forgot-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <div>
-          <h3 class="font-extrabold text-base">Student Password Reset</h3>
-          <p class="text-xs text-slate-500 mt-0.5">Reset using your Parent or Guardian's registered Mobile Number or Email Address</p>
+  <!-- Native Bootstrap 5.3 Forgot Password Modal -->
+  <div class="modal fade" id="forgot-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold mb-0"><i class="bi bi-key text-success me-2"></i>Student Password Reset</h5>
+            <div class="small text-muted">Reset using your Parent or Guardian's registered Mobile Number or Email Address</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <button id="fp-close-btn" type="button" class="px-2 py-1 rounded-lg text-xs font-bold hover:bg-slate-100 text-slate-500 cursor-pointer">✕</button>
-      </div>
-      <div class="p-5 space-y-4">
-        <form id="fp-request-form" class="space-y-3" novalidate>
-          <label class="block text-xs font-bold text-slate-700">Parent / Guardian Mobile Number or Email Address
-            <input id="fp-ident" type="text" required placeholder="9845011201 or parent@email.com" class="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </label>
-          <button id="fp-req-btn" type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
-            Send Verification Code →
-          </button>
-        </form>
+        <div class="modal-body d-flex flex-column gap-3">
+          <form id="fp-request-form" class="d-flex flex-column gap-3" novalidate>
+            <div>
+              <label for="fp-ident" class="form-label small fw-semibold mb-1">Parent / Guardian Mobile Number or Email Address</label>
+              <input id="fp-ident" type="text" required class="form-control form-control-sm" placeholder="9845011201 or parent@email.com" />
+            </div>
+            <button id="fp-req-btn" type="submit" class="btn btn-primary btn-sm fw-bold">
+              Send Verification Code <i class="bi bi-arrow-right ms-1"></i>
+            </button>
+          </form>
 
-        <form id="fp-reset-form" class="hidden space-y-3 pt-2 border-t border-slate-100" novalidate>
-          <div id="fp-account-banner" class="rounded-xl p-3 text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-900"></div>
-          <label class="block text-xs font-bold text-slate-700">6-Digit Verification Code
-            <input id="fp-otp" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit code" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </label>
-          <label class="block text-xs font-bold text-slate-700">New Password
-            <input id="fp-new-pass" type="password" required minlength="4" placeholder="Enter new password (min 4 chars)" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </label>
-          <label class="block text-xs font-bold text-slate-700">Confirm New Password
-            <input id="fp-confirm-pass" type="password" required minlength="4" placeholder="Re-enter new password" class="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          </label>
-          <button id="fp-reset-btn" type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer">
-            Reset Password ✓
-          </button>
-        </form>
+          <form id="fp-reset-form" class="d-none d-flex flex-column gap-3 pt-3 border-top" novalidate>
+            <div id="fp-account-banner" class="alert alert-success py-2 px-3 small mb-0"></div>
+            <div>
+              <label for="fp-otp" class="form-label small fw-semibold mb-1">6-Digit Verification Code</label>
+              <input id="fp-otp" type="text" inputmode="numeric" maxlength="6" required class="form-control form-control-sm font-monospace" style="letter-spacing: 0.25em;" placeholder="Enter 6-digit code" />
+            </div>
+            <div>
+              <label for="fp-new-pass" class="form-label small fw-semibold mb-1">New Password</label>
+              <input id="fp-new-pass" type="password" required minlength="4" class="form-control form-control-sm" placeholder="Enter new password (min 4 chars)" />
+            </div>
+            <div>
+              <label for="fp-confirm-pass" class="form-label small fw-semibold mb-1">Confirm New Password</label>
+              <input id="fp-confirm-pass" type="password" required minlength="4" class="form-control form-control-sm" placeholder="Re-enter new password" />
+            </div>
+            <button id="fp-reset-btn" type="submit" class="btn btn-success btn-sm fw-bold">
+              Reset Password <i class="bi bi-check2 ms-1"></i>
+            </button>
+          </form>
 
-        <div id="fp-error" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700"></div>
-        <div id="fp-success" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-800"></div>
+          <div id="fp-error" class="alert alert-danger py-2 px-3 small fw-semibold mb-0 d-none"></div>
+          <div id="fp-success" class="alert alert-success py-2 px-3 small fw-semibold mb-0 d-none"></div>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- Native Bootstrap 5.3 Multi-Organization Picker Modal -->
+  <div class="modal fade" id="org-picker-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content overflow-hidden">
+        <div class="modal-header bg-dark text-white">
+          <div>
+            <div class="small text-uppercase fw-bold text-warning" style="font-size: 0.7rem;">Multiple Organizations Linked</div>
+            <h5 class="modal-title fw-bold mb-0">Choose Your School Dashboard</h5>
+            <div id="org-picker-sub" class="small text-white-50 mt-1">Select the organization you want to open now.</div>
+          </div>
+        </div>
+        <div class="modal-body">
+          <div id="org-picker-list" class="d-grid gap-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local-first Bootstrap 5.3.9 JS Bundle (auto-falls back to jsDelivr CDN) -->
+  <script src="/static/vendor/bootstrap.bundle.min.js"
+          onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
   <script>
     (function () {
       'use strict';
@@ -168,7 +277,23 @@
       const _validSavedAppUrl = (_savedAppUrl && !_isStaleViteUrl) ? _savedAppUrl : '';
       const APP_BASE = IS_VITE ? window.location.origin : (_validSavedAppUrl || '/app');
 
-      // When opened directly via file:/// from File Explorer, rewrite relative links & auto-detect backend port (80 or 8000)
+      function showBsModal(id) {
+        const el = document.getElementById(id);
+        if (el && window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(el).show();
+      }
+      function hideBsModal(id) {
+        const el = document.getElementById(id);
+        if (el && window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(el).hide();
+      }
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
       if (!IS_HTTP) {
         const FILE_LINK_MAP = {
           '/': 'index.html',
@@ -209,7 +334,7 @@
         return API_BASE;
       }
       const apiReadyPromise = resolveLiveApiBase();
-      // Detect school Custom URL Slug from /{org_slug}/login/student (or ?school=slug)
+
       const slugMatch = String(window.location.pathname || '').match(/^\/([a-z0-9][a-z0-9-]*)\/login\/(management|teacher|student)\/?$/i);
       const PAGE_SCHOOL_SLUG = (slugMatch ? slugMatch[1] : (new URLSearchParams(window.location.search).get('school') || '')).trim().toLowerCase();
       let BOUND_SCHOOL = null;
@@ -225,7 +350,7 @@
           if (!res.ok) {
             if (errEl) {
               errEl.textContent = data.detail || `School "/${PAGE_SCHOOL_SLUG}" was not found.`;
-              errEl.classList.remove('hidden');
+              errEl.classList.remove('d-none');
             }
             if (submitBtn) submitBtn.disabled = true;
             return;
@@ -235,42 +360,36 @@
           const banner = document.getElementById('slug-school-banner');
           const logoEl = document.getElementById('slug-school-logo');
           const nameEl = document.getElementById('slug-school-name');
-          const pillEl = document.getElementById('slug-school-pill');
           const subEl = document.getElementById('slug-school-sub');
           if (banner && nameEl) {
-            const color = data.primary_color || '#4f46e5';
+            const color = data.primary_color || '#d97706';
             banner.style.borderColor = `${color}44`;
             banner.style.background = `${color}0d`;
             if (logoEl) {
               logoEl.style.background = color;
               logoEl.innerHTML = data.logo_url
-                ? `<img src="${data.logo_url}" alt="" class="w-full h-full object-cover">`
-                : (data.short_name || data.name || 'S').slice(0, 2).toUpperCase();
+                ? `<img src="${escapeHtml(data.logo_url)}" alt="">`
+                : escapeHtml((data.short_name || data.name || 'S').slice(0, 2).toUpperCase());
             }
             nameEl.textContent = data.name || data.short_name;
-
             if (subEl) {
               subEl.textContent = data.welcome_message || `${data.branch ? data.branch + ' • ' : ''}UDISE: ${data.udise}`;
             }
-            banner.classList.remove('hidden');
+            banner.classList.remove('d-none');
           }
-          // Update input placeholder to this school's actual domain
           const userInp = document.getElementById('stu-email-user');
           if (userInp && data.email_domain) {
             userInp.placeholder = `aarav.sharma.01@${data.email_domain}`;
           }
-          // Rewrite sibling role links on this page to keep the school's custom slug
           document.querySelectorAll('a[href^="/login/"]').forEach((a) => {
             const href = a.getAttribute('href') || '';
             const m = href.match(/^\/login\/(management|teacher|student)(\?.*)?$/i);
-            if (m) {
-              a.setAttribute('href', `/${data.slug}/login/${m[1].toLowerCase()}${m[2] || ''}`);
-            }
+            if (m) a.setAttribute('href', `/${data.slug}/login/${m[1].toLowerCase()}${m[2] || ''}`);
           });
           if ((data.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
             if (errEl) {
               errEl.textContent = `Access for ${data.short_name} is currently paused by the Main Admin Team.`;
-              errEl.classList.remove('hidden');
+              errEl.classList.remove('d-none');
             }
             if (submitBtn) submitBtn.disabled = true;
           }
@@ -280,45 +399,34 @@
 
       const DEFAULT_LAUNCH_TARGET = 'prototype';
 
-      let schoolsCache = [];
-
       const COPY = {
         en: {
           brandSub: 'Student & Parent Portal',
-          privacyPill: '🔒 Grade-Only Privacy Active',
+          privacyPill: 'Grade-Only Privacy Active',
           heading: 'Hello, Student & Family!',
           sub: 'Check grade reports, homework diary, notices, exam calendar, and PTM slots in one safe place.',
-          schoolLbl: 'School Name',
-          classLbl: 'Class & Section',
-          rollLbl: 'Roll Number',
-          secretLbl: 'Date of Birth (DDMMYYYY) or Parent Phone',
-          secretHint: 'Enter your 8-digit DOB (e.g. 14052016) or the last 4 / full 10 digits of Father or Mother’s registered phone.',
+          emailUserLbl: 'Student Username (Mapped to Email Address)',
+          secretLbl: 'Password (or DOB DDMMYYYY)',
           cta: 'View My Student Portal →',
           feedbackNote: 'After exams, you can also share confidential teacher feedback directly with School Management.',
         },
         hi: {
           brandSub: 'छात्र एवं अभिभावक पोर्टल',
-          privacyPill: '🔒 केवल ग्रेड गोपनीयता सक्रिय',
+          privacyPill: 'केवल ग्रेड गोपनीयता सक्रिय',
           heading: 'नमस्ते छात्र एवं अभिभावक!',
           sub: 'अपनी ग्रेड रिपोर्ट, गृहकार्य डायरी, सूचना पट्ट, परीक्षा कैलेंडर और पीटीएम समय एक सुरक्षित स्थान पर देखें।',
-          schoolLbl: 'विद्यालय का नाम',
-          classLbl: 'कक्षा व अनुभाग',
-          rollLbl: 'रोल नंबर',
-          secretLbl: 'जन्म तिथि (DDMMYYYY) या अभिभावक का फ़ोन',
-          secretHint: 'अपनी ८-अंकीय जन्म तिथि (जैसे 14052016) या माता-पिता के पंजीकृत फ़ोन के अंतिम ४ / पूरे १० अंक दर्ज करें।',
+          emailUserLbl: 'छात्र यूज़रनेम (ईमेल पता)',
+          secretLbl: 'पासवर्ड (या जन्म तिथि DDMMYYYY)',
           cta: 'मेरा छात्र पोर्टल खोलें →',
           feedbackNote: 'परीक्षा के बाद आप सीधे विद्यालय प्रबंधन को गोपनीय शिक्षक फ़ीडबैक भी भेज सकते हैं।',
         },
         kn: {
           brandSub: 'ವಿದ್ಯಾರ್ಥಿ ಮತ್ತು ಪೋಷಕರ ಪೋರ್ಟಲ್',
-          privacyPill: '🔒 ಗ್ರೇಡ್-ಮಾತ್ರ ಗೌಪ್ಯತೆ ಸಕ್ರಿಯವಾಗಿದೆ',
+          privacyPill: 'ಗ್ರೇಡ್-ಮಾತ್ರ ಗೌಪ್ಯತೆ ಸಕ್ರಿಯವಾಗಿದೆ',
           heading: 'ನಮಸ್ಕಾರ ವಿದ್ಯಾರ್ಥಿ ಮತ್ತು ಪೋಷಕರೇ!',
           sub: 'ಗ್ರೇಡ್ ವರದಿಗಳು, ಮನೆಕೆಲಸ ಡೈರಿ, ಸೂಚನಾ ಫಲಕ, ಪರೀಕ್ಷಾ ಕ್ಯಾಲೆಂಡರ್ ಮತ್ತು ಪಿಟಿಎಂ ಸಮಯವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ನೋಡಿ.',
-          schoolLbl: 'ಶಾಲೆಯ ಹೆಸರು',
-          classLbl: 'ತರಗತಿ ಮತ್ತು ವಿಭಾಗ',
-          rollLbl: 'ರೋಲ್ ಸಂಖ್ಯೆ',
-          secretLbl: 'ಜನ್ಮ ದಿನಾಂಕ (DDMMYYYY) ಅಥವಾ ಪೋಷಕರ ಫೋನ್',
-          secretHint: 'ನಿಮ್ಮ ೮-ಅಂಕಿಯ ಜನ್ಮ ದಿನಾಂಕ (ಉದಾ: 14052016) ಅಥವಾ ನೋಂದಾಯಿತ ತಂದೆ/ತಾಯಿಯ ಫೋನ್‌ನ ಕೊನೆಯ ೪ / ೧೦ ಅಂಕಿ ನಮೂದಿಸಿ.',
+          emailUserLbl: 'ವಿದ್ಯಾರ್ಥಿ ಯೂಸರ್‌ನೇಮ್ (ಇಮೇಲ್ ವಿಳಾಸ)',
+          secretLbl: 'ಪಾಸ್‌ವರ್ಡ್ (ಅಥವಾ ಜನ್ಮ ದಿನಾಂಕ DDMMYYYY)',
           cta: 'ನನ್ನ ವಿದ್ಯಾರ್ಥಿ ಪೋರ್ಟಲ್ ತೆರೆಯಿರಿ →',
           feedbackNote: 'ಪರೀಕ್ಷೆಯ ನಂತರ ನೀವು ಶಾಲಾ ಆಡಳಿತ ಮಂಡಳಿಗೆ ಗೌಪ್ಯ ಶಿಕ್ಷಕರ ಪ್ರತಿಕ್ರಿಯೆಯನ್ನು ಕಳುಹಿಸಬಹುದು.',
         },
@@ -328,13 +436,18 @@
         const d = COPY[l] || COPY.en;
         document.querySelectorAll('[data-s]').forEach((el) => {
           const k = el.getAttribute('data-s');
-          if (d[k]) el.textContent = d[k];
+          if (!d[k]) return;
+          if (k === 'privacyPill') {
+            el.innerHTML = `<i class="bi bi-shield-lock-fill me-1"></i>${escapeHtml(d[k])}`;
+          } else {
+            el.textContent = d[k];
+          }
         });
         document.querySelectorAll('.s-lang-btn').forEach((b) => {
           const on = b.getAttribute('data-lang') === l;
-          b.className = `s-lang-btn px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-            on ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-emerald-700'
-          }`;
+          b.classList.toggle('btn-success', on);
+          b.classList.toggle('text-white', on);
+          b.classList.toggle('btn-light', !on);
         });
       }
 
@@ -343,40 +456,11 @@
       });
       setLang('en');
 
-      function escapeHtml(str) {
-        return String(str ?? '')
-          .replaceAll('&', '&amp;')
-          .replaceAll('<', '&lt;')
-          .replaceAll('>', '&gt;')
-          .replaceAll('"', '&quot;')
-          .replaceAll("'", '&#39;');
-      }
-
-      function populateClassesForSchool(sid) {
-        const gradeSel = document.getElementById('stu-grade');
-        const sc = schoolsCache.find((x) => String(x.id) === String(sid));
-        const list = (sc && Array.isArray(sc.classes) && sc.classes.length) ? sc.classes : ['5-A'];
-        gradeSel.innerHTML = list.map((lbl) => `<option value="${escapeHtml(lbl)}">Class ${escapeHtml(lbl)}</option>`).join('');
-        if (list.includes('5-A')) gradeSel.value = '5-A';
-      }
-
-      async function loadSchools() {
-        const sel = document.getElementById('stu-school');
-        try {
-          const res = await fetch(`${API_BASE}/auth/schools`, { cache: 'no-store' });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          schoolsCache = await res.json();
-          sel.innerHTML = schoolsCache.map((s) =>
-            `<option value="${s.id}">${escapeHtml(s.short_name)} (UDISE: ${escapeHtml(s.udise)})</option>`
-          ).join('');
-          if (schoolsCache.length) populateClassesForSchool(schoolsCache[0].id);
-        } catch (err) {
-          sel.innerHTML = '<option value="">Backend offline — start FastAPI on port 8000</option>';
-        }
-      }
-
-      document.getElementById('stu-school')?.addEventListener('change', (e) => {
-        populateClassesForSchool(e.target.value);
+      document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
+        const inp = document.getElementById('stu-secret');
+        const show = inp.type !== 'text';
+        inp.type = show ? 'text' : 'password';
+        e.target.textContent = show ? 'Hide' : 'Show';
       });
 
       document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
@@ -385,56 +469,11 @@
         document.getElementById('stu-secret').value = '14052016';
       });
 
-      document.getElementById('student-login-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const errEl = document.getElementById('login-error');
-        const okEl = document.getElementById('login-success');
-        const btn = document.getElementById('login-submit-btn');
-        errEl.classList.add('hidden');
-        okEl.classList.add('hidden');
-
-        const identifier = (document.getElementById('stu-email-user')?.value || '').trim();
-        const password = (document.getElementById('stu-secret')?.value || '').trim();
-        const target = DEFAULT_LAUNCH_TARGET;
-
-        if (!identifier || !password) {
-          errEl.textContent = 'Enter your Student Username (Email Address) and Password.';
-          errEl.classList.remove('hidden');
-          return;
-        }
-
-        btn.disabled = true;
-        try {
-          await apiReadyPromise;
-          const res = await fetch(`${API_BASE}/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              role: 'student',
-              identifier,
-              password,
-              school_slug: PAGE_SCHOOL_SLUG || '',
-              school_id: BOUND_SCHOOL ? BOUND_SCHOOL.id : null,
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.detail || `Sign-in failed (HTTP ${res.status})`);
-
-          localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
-          routeAfterLogin(data, target, okEl);
-        } catch (ex) {
-          errEl.textContent = ex.message || 'Could not reach the server.';
-          errEl.classList.remove('hidden');
-          btn.disabled = false;
-        }
-      });
-
-      
       function buildSlugDest(data, target, overrideSlug = '') {
         const slug = (overrideSlug || data.school_slug || 'school').replace(/^\/+|\/+$/g, '');
         const baseApp = (APP_BASE || '/app').replace(/\/+$/, '');
         const appPath = data.redirect_app_path && !overrideSlug ? data.redirect_app_path : `/${slug}/dashboard`;
-        const q = data.redirect_app_query || `?role=${encodeURIComponent(data.role || 'management')}&auth_token=${encodeURIComponent(data.token || '')}`;
+        const q = data.redirect_app_query || `?role=${encodeURIComponent(data.role || 'student')}&auth_token=${encodeURIComponent(data.token || '')}`;
         if (target === 'app') {
           if (baseApp.endsWith('/app')) return `${baseApp.replace(/\/app$/, '')}/${slug}/app${q}`;
           return `${baseApp}${appPath}${q}`;
@@ -446,29 +485,27 @@
       function routeAfterLogin(data, target, okEl) {
         const assoc = Array.isArray(data.associated_schools) ? data.associated_schools : [];
         if (data.requires_org_picker && assoc.length > 1) {
-          const modal = document.getElementById('org-picker-modal');
           const listEl = document.getElementById('org-picker-list');
           const subEl = document.getElementById('org-picker-sub');
-          if (modal && listEl) {
+          if (listEl) {
             if (subEl) subEl.textContent = `Welcome, ${data.display_name}. Choose which organization to enter:`;
             listEl.innerHTML = assoc.map((sc) => {
-              const color = sc.primary_color || '#4f46e5';
+              const color = sc.primary_color || '#d97706';
               const slug = sc.slug || 'school';
               return `
-                <button type="button" data-pick-sid="${sc.id}" data-pick-slug="${slug}"
-                  class="org-pick-btn w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50 transition flex items-center gap-3 cursor-pointer">
-                  <div class="w-10 h-10 rounded-xl text-white font-extrabold text-sm flex items-center justify-center shrink-0 overflow-hidden" style="background:${color}">
-                    ${sc.logo_url ? `<img src="${sc.logo_url}" alt="" class="w-full h-full object-cover">` : (sc.short_name || 'S').slice(0, 2).toUpperCase()}
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="font-extrabold text-sm text-slate-900 truncate">${sc.short_name || sc.name}</div>
-                    <div class="text-[11px] text-slate-500 truncate">${sc.branch || sc.name || ''}</div>
-                  </div>
-                  <span class="text-indigo-600 font-bold text-sm">→</span>
-                </button>
-              `;
+                <button type="button" data-pick-sid="${sc.id}" data-pick-slug="${escapeHtml(slug)}"
+                  class="org-pick-btn sl-org-item btn text-start p-3 d-flex align-items-center gap-3 w-100 bg-white">
+                  <span class="sl-slug-logo" style="background:${escapeHtml(color)}">
+                    ${sc.logo_url ? `<img src="${escapeHtml(sc.logo_url)}" alt="">` : escapeHtml((sc.short_name || 'S').slice(0, 2).toUpperCase())}
+                  </span>
+                  <span class="min-w-0 flex-grow-1">
+                    <span class="d-block fw-bold small text-dark text-truncate">${escapeHtml(sc.short_name || sc.name)}</span>
+                    <span class="d-block text-muted text-truncate" style="font-size: 0.74rem;">${escapeHtml(sc.branch || sc.name || '')}</span>
+                  </span>
+                  <i class="bi bi-arrow-right text-warning fw-bold"></i>
+                </button>`;
             }).join('');
-            modal.classList.remove('hidden');
+            showBsModal('org-picker-modal');
             listEl.querySelectorAll('.org-pick-btn').forEach((b) => {
               b.addEventListener('click', async () => {
                 const chosenSid = Number(b.dataset.pickSid);
@@ -494,47 +531,85 @@
         }
         const dest = buildSlugDest(data, target);
         if (okEl) {
-          okEl.textContent = `Welcome, ${data.display_name}! Redirecting to your dashboard…`;
-          okEl.classList.remove('hidden');
+          okEl.textContent = `Welcome, ${data.display_name}! Opening your student portal…`;
+          okEl.classList.remove('d-none');
         }
         setTimeout(() => { window.location.href = dest; }, 350);
       }
 
+      document.getElementById('student-login-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById('login-error');
+        const okEl = document.getElementById('login-success');
+        const btn = document.getElementById('login-submit-btn');
+        errEl.classList.add('d-none');
+        okEl.classList.add('d-none');
+
+        const identifier = (document.getElementById('stu-email-user')?.value || '').trim();
+        const password = (document.getElementById('stu-secret')?.value || '').trim();
+        const target = DEFAULT_LAUNCH_TARGET;
+
+        if (!identifier || !password) {
+          errEl.textContent = 'Enter your Student Username (Email Address) and Password.';
+          errEl.classList.remove('d-none');
+          return;
+        }
+
+        btn.disabled = true;
+        try {
+          await apiReadyPromise;
+          const res = await fetch(`${API_BASE}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              role: 'student',
+              identifier,
+              password,
+              school_slug: PAGE_SCHOOL_SLUG || '',
+              school_id: BOUND_SCHOOL ? BOUND_SCHOOL.id : null,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `Sign-in failed (HTTP ${res.status})`);
+
+          localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
+          routeAfterLogin(data, target, okEl);
+        } catch (ex) {
+          errEl.textContent = ex.message || 'Could not reach the server.';
+          errEl.classList.remove('d-none');
+          btn.disabled = false;
+        }
+      });
+
       // Forgot Password flow (student)
       let fpResetToken = '';
-      const fpModal = document.getElementById('forgot-modal');
       const fpReqForm = document.getElementById('fp-request-form');
       const fpResetForm = document.getElementById('fp-reset-form');
       const fpErr = document.getElementById('fp-error');
       const fpOk = document.getElementById('fp-success');
       const fpBanner = document.getElementById('fp-account-banner');
 
-      function openForgotModal() {
+      document.getElementById('open-forgot-btn')?.addEventListener('click', () => {
         fpResetToken = '';
-        fpErr.classList.add('hidden');
-        fpOk.classList.add('hidden');
-        fpResetForm.classList.add('hidden');
-        fpReqForm.classList.remove('hidden');
+        fpErr.classList.add('d-none');
+        fpOk.classList.add('d-none');
+        fpResetForm.classList.add('d-none');
+        fpReqForm.classList.remove('d-none');
         const curIdent = (document.getElementById('stu-email-user')?.value || '').trim();
         const fpInp = document.getElementById('fp-ident');
         if (fpInp && curIdent) fpInp.value = curIdent;
-        fpModal?.classList.remove('hidden');
-        fpInp?.focus();
-      }
-      function closeForgotModal() { fpModal?.classList.add('hidden'); }
-
-      document.getElementById('open-forgot-btn')?.addEventListener('click', openForgotModal);
-      document.getElementById('fp-close-btn')?.addEventListener('click', closeForgotModal);
-      fpModal?.addEventListener('click', (e) => { if (e.target === fpModal) closeForgotModal(); });
+        showBsModal('forgot-modal');
+        setTimeout(() => fpInp?.focus(), 200);
+      });
 
       fpReqForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        fpErr.classList.add('hidden');
-        fpOk.classList.add('hidden');
+        fpErr.classList.add('d-none');
+        fpOk.classList.add('d-none');
         const identVal = (document.getElementById('fp-ident')?.value || '').trim();
         if (!identVal) {
           fpErr.textContent = 'Please enter your registered recovery detail.';
-          fpErr.classList.remove('hidden');
+          fpErr.classList.remove('d-none');
           return;
         }
         const reqBtn = document.getElementById('fp-req-btn');
@@ -549,13 +624,13 @@
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.detail || `Could not verify account (HTTP ${res.status})`);
           fpResetToken = data.reset_token;
-          fpBanner.innerHTML = `Verified account: <strong>${data.display_name}</strong> (${data.username} • ${data.school_name}).<br/>Verification Code (local): <span class="font-mono font-extrabold text-sm tracking-widest">${data.local_verification_code}</span>`;
+          fpBanner.innerHTML = `Verified account: <strong>${escapeHtml(data.display_name)}</strong> (${escapeHtml(data.username)} • ${escapeHtml(data.school_name)}).<br/>Verification Code (local): <span class="font-monospace fw-bold fs-6">${escapeHtml(data.local_verification_code)}</span>`;
           document.getElementById('fp-otp').value = data.local_verification_code || '';
-          fpResetForm.classList.remove('hidden');
+          fpResetForm.classList.remove('d-none');
           document.getElementById('fp-new-pass')?.focus();
         } catch (ex) {
           fpErr.textContent = ex.message || 'Could not reach server.';
-          fpErr.classList.remove('hidden');
+          fpErr.classList.remove('d-none');
         } finally {
           reqBtn.disabled = false;
         }
@@ -563,19 +638,19 @@
 
       fpResetForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        fpErr.classList.add('hidden');
-        fpOk.classList.add('hidden');
+        fpErr.classList.add('d-none');
+        fpOk.classList.add('d-none');
         const otp = (document.getElementById('fp-otp')?.value || '').trim();
         const np = document.getElementById('fp-new-pass')?.value || '';
         const cp = document.getElementById('fp-confirm-pass')?.value || '';
         if (!otp || np.length < 4) {
           fpErr.textContent = 'Enter the 6-digit code and a new password (min 4 characters).';
-          fpErr.classList.remove('hidden');
+          fpErr.classList.remove('d-none');
           return;
         }
         if (np !== cp) {
           fpErr.textContent = 'Passwords do not match.';
-          fpErr.classList.remove('hidden');
+          fpErr.classList.remove('d-none');
           return;
         }
         const rBtn = document.getElementById('fp-reset-btn');
@@ -589,32 +664,18 @@
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.detail || `Reset failed (HTTP ${res.status})`);
           fpOk.textContent = data.message || 'Password reset successfully! Sign in now.';
-          fpOk.classList.remove('hidden');
+          fpOk.classList.remove('d-none');
           const loginInp = document.getElementById('stu-email-user');
           if (loginInp && data.username) loginInp.value = data.username;
-          setTimeout(() => closeForgotModal(), 1500);
+          setTimeout(() => hideBsModal('forgot-modal'), 1400);
         } catch (ex) {
           fpErr.textContent = ex.message || 'Could not reset password.';
-          fpErr.classList.remove('hidden');
+          fpErr.classList.remove('d-none');
         } finally {
           rBtn.disabled = false;
         }
       });
-
     })();
   </script>
-
-  <!-- Multi-Organization Picker Modal (Shown ONLY if account is linked to >1 school) -->
-  <div id="org-picker-modal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
-      <div class="px-5 py-4 bg-slate-900 text-white">
-        <div class="text-xs font-bold uppercase tracking-wider text-emerald-300">Multiple Organizations Linked</div>
-        <h3 class="font-extrabold text-base mt-0.5">Choose Your School Dashboard</h3>
-        <p id="org-picker-sub" class="text-xs text-slate-300 mt-0.5">Select the organization you want to open now.</p>
-      </div>
-      <div id="org-picker-list" class="p-4 space-y-2.5 max-h-[60vh] overflow-y-auto"></div>
-    </div>
-  </div>
-
 </body>
 </html>
