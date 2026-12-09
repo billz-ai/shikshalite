@@ -1262,6 +1262,9 @@
             ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}${t.test_date ? ` (${esc(t.test_date)})` : ''}</option>`).join('') : '<option value="">No Tests Yet</option>'}
           </select>
           ${editable ? `
+            <button type="button" id="btn-open-bulk-marks" class="btn btn-primary btn-sm fw-semibold" ${activeTest ? '' : 'disabled'}>
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import Marks CSV
+            </button>
             <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addTestModal">
               <i class="bi bi-plus-lg me-1"></i>Test
             </button>
@@ -4134,6 +4137,91 @@
     showModal('bulkTeacherImportModal');
   }
 
+
+  function openBulkMarksImportModal() {
+    if (!canEditStaff()) return;
+    const rd = state.reportsData || {};
+    const tests = rd.tests || [];
+    const subjects = rd.subjects || [];
+    if (!tests.length) {
+      showToast('Create at least one Exam / Test before importing marks.', 'warning');
+      return;
+    }
+    document.getElementById('form-bulk-marks')?.reset();
+    document.getElementById('bmi-modal-subtitle').textContent = `Class ${state.activeGrade} • ${state.students.length} enrolled student(s) • ${subjects.length} configured subject(s)`;
+
+    const tSel = document.getElementById('bmi-test-id');
+    if (tSel) {
+      const curTid = rd.active_test?.id || state.activeTestId || tests[0]?.id;
+      tSel.innerHTML = tests.map((t) => `<option value="${t.id}" ${Number(t.id) === Number(curTid) ? 'selected' : ''}>${esc(t.name)}${t.test_date ? ` (${esc(t.test_date)})` : ''}</option>`).join('');
+    }
+    const hintEl = document.getElementById('bmi-subjects-hint');
+    if (hintEl) {
+      hintEl.innerHTML = subjects.length
+        ? subjects.map((s) => `<span class="badge text-bg-white border text-dark">${esc(s.name)} (${s.default_total_marks})</span>`).join('')
+        : '<span class="text-danger small">No subjects configured for this class yet.</span>';
+    }
+    document.getElementById('bmi-preview-box')?.classList.add('d-none');
+    document.getElementById('bmi-result-box')?.classList.add('d-none');
+    showModal('bulkMarksImportModal');
+  }
+
+  async function downloadMarksTemplateCsv() {
+    const qs = new URLSearchParams({ grade: state.activeGrade });
+    if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+    const tid = document.getElementById('bmi-test-id')?.value || state.activeTestId;
+    if (tid) qs.set('test_id', String(tid));
+    try {
+      const res = await fetch(`${API_BASE}/reports/import-template.csv?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error(`Template download failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `marks_template_${state.activeGrade.replace(/[^A-Za-z0-9_-]+/g, '_')}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Pre-filled class marks CSV template downloaded!');
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
+  function renderBulkMarksResult(res) {
+    const box = document.getElementById('bmi-result-box');
+    if (!box || !res) return;
+    const errs = Array.isArray(res.errors) ? res.errors : [];
+    const unmatched = Array.isArray(res.unmatched_columns) ? res.unmatched_columns : [];
+    const matched = Array.isArray(res.matched_subjects) ? res.matched_subjects : [];
+    const tone = res.students_updated > 0 ? (errs.length ? 'alert-warning' : 'alert-success') : 'alert-danger';
+    box.className = `alert ${tone} rounded-3 small mb-0`;
+    box.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="fw-bold"><i class="bi bi-check2-circle me-1"></i>${esc(res.test_name || 'Exam')} (Class ${esc(res.grade || state.activeGrade)}) — ${res.total_rows || 0} row(s) processed</div>
+        <div class="d-flex flex-wrap gap-1">
+          <span class="badge text-bg-success">${res.students_updated || 0} Students Updated</span>
+          <span class="badge text-bg-primary">${res.marks_saved || 0} Marks Saved</span>
+          ${res.marks_cleared ? `<span class="badge text-bg-secondary">${res.marks_cleared} Cleared</span>` : ''}
+          <span class="badge text-bg-warning">${res.skipped || 0} Skipped</span>
+          <span class="badge text-bg-danger">${res.error_count || 0} Issues</span>
+        </div>
+      </div>
+      ${matched.length ? `<div class="mb-1"><strong>Matched Subjects:</strong> ${matched.map((s) => `<span class="badge text-bg-light border text-dark me-1">${esc(s)}</span>`).join('')}</div>` : ''}
+      ${unmatched.length ? `<div class="text-warning-emphasis mb-2"><strong>Ignored Unrecognized Columns:</strong> ${unmatched.map((c) => `<code>${esc(c)}</code>`).join(', ')}</div>` : ''}
+      ${errs.length ? `
+        <div class="bg-white border rounded-2 p-2" style="max-height: 150px; overflow-y: auto;">
+          <div class="fw-bold text-danger mb-1">Row Issues:</div>
+          <ul class="mb-0 ps-3">
+            ${errs.map((e) => `<li><strong>Row ${e.row}</strong> (${esc(e.identifier)}): ${esc(e.error)}</li>`).join('')}
+          </ul>
+        </div>` : '<div>All exam marks imported cleanly and grades recalculated!</div>'}`;
+    box.classList.remove('d-none');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -4236,6 +4324,7 @@
       state.activeTestId = Number(e.target.value) || null;
       loadAllData();
     });
+    document.getElementById('btn-open-bulk-marks')?.addEventListener('click', openBulkMarksImportModal);
 
     document.querySelectorAll('.btn-open-marks').forEach((b) => {
       b.addEventListener('click', () => openEditMarksModal(b.dataset.stuId));
@@ -5072,6 +5161,57 @@
         });
         renderBulkImportResult('bti-result-box', res, 'Teachers');
         showToast(`Imported ${res.created || 0} added, ${res.updated || 0} updated`, (res.created + res.updated) > 0 ? 'success' : 'warning');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
+    });
+
+
+    // Bulk CSV Import: Exam Marks (Template download + File reader + preview + submit)
+    document.getElementById('btn-download-marks-template')?.addEventListener('click', downloadMarksTemplateCsv);
+    document.getElementById('bmi-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        document.getElementById('bmi-csv-text').value = text;
+        renderCsvPreview('bmi', text);
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('bmi-csv-text')?.addEventListener('input', (e) => {
+      renderCsvPreview('bmi', e.target.value);
+    });
+    document.getElementById('form-bulk-marks')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditStaff()) return;
+      const testId = Number(document.getElementById('bmi-test-id').value);
+      const csvText = document.getElementById('bmi-csv-text').value.trim();
+      if (!testId) { showToast('Select a target Exam / Test first.', 'warning'); return; }
+      if (!csvText) { showToast('Choose a marks CSV file or paste CSV rows first.', 'warning'); return; }
+      const btn = document.getElementById('btn-run-bulk-marks');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing Marks…';
+      try {
+        const res = await api('/reports/bulk-import', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            test_id: testId,
+            csv_text: csvText,
+            clear_blank_marks: document.getElementById('bmi-clear-blank').checked,
+          }),
+        });
+        state.activeTestId = testId;
+        renderBulkMarksResult(res);
+        showToast(`Saved ${res.marks_saved || 0} mark(s) across ${res.students_updated || 0} student(s)`, res.students_updated > 0 ? 'success' : 'warning');
         await loadAllData();
       } catch (err) {
         showToast(err.message, 'danger');

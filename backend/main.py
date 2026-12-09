@@ -3059,6 +3059,59 @@ def _ensure_class_for_grade_label(cur, school_id: int, grade_label: str):
         seed_default_tests_and_subjects(cur, school_id, label)
 
 
+class BulkMarksCsvImportPayload(BaseModel):
+    school_id: Optional[int] = None
+    grade: str = "5-A"
+    test_id: int
+    csv_text: str
+    clear_blank_marks: bool = False
+
+
+def _strip_subject_header_max(norm_header: str) -> tuple[str, Optional[float]]:
+    """
+    Extract base normalized subject name and optional max marks suffix from headers like:
+      'english_100' -> ('english', 100.0)
+      'mathematics_max_50' -> ('mathematics', 50.0)
+      'science' -> ('science', None)
+    """
+    m = re.match(r"^(.+?)(?:_max)?_(\d+(?:_\d+)?)$", norm_header)
+    if m:
+        base = m.group(1).strip("_")
+        num_str = m.group(2).replace("_", ".")
+        try:
+            val = float(num_str)
+            if 0 < val <= 10000 and base:
+                return base, val
+        except ValueError:
+            pass
+    return norm_header, None
+
+
+def _parse_mark_cell(raw_val: str, default_total: float) -> Optional[tuple[float, float]]:
+    """Parse a CSV mark cell ('85', '42.5', '42/50', or blank/'N/A'/'AB' -> None)."""
+    s = (raw_val or "").strip()
+    if not s or s.upper() in ("N/A", "NA", "-", "--", "AB", "ABSENT"):
+        return None
+    if "/" in s:
+        parts = s.split("/", 1)
+        try:
+            obt = float(parts[0].strip())
+            tot = float(parts[1].strip())
+        except ValueError:
+            raise ValueError(f"Invalid mark format '{s}' (use number or obtained/total like 42/50)")
+    else:
+        try:
+            obt = float(s)
+            tot = float(default_total)
+        except ValueError:
+            raise ValueError(f"Invalid numeric mark '{s}'")
+    if tot <= 0 or tot > 10000:
+        raise ValueError(f"Total marks ({tot}) must be between 1 and 10000")
+    if obt < 0 or obt > tot:
+        raise ValueError(f"Obtained marks ({obt}) must be between 0 and total marks ({tot})")
+    return round(obt, 2), round(tot, 2)
+
+
 class AuthLoginRequest(BaseModel):
     role: str  # admin | management | teacher | student
     school_id: Optional[int] = None
@@ -4932,6 +4985,304 @@ def list_class_reports(
             "active_test": selected_test,
             "subjects": subjects_rows,
             "reports": reports,
+        }
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/reports/import-template.csv")
+def download_marks_import_template(
+    school_id: Optional[int] = None,
+    grade: str = "5-A",
+    test_id: Optional[int] = None,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+):
+    """Download a pre-filled class roster & subjects CSV template for bulk exam marks import."""
+    scoped_sid = enforce_school_scope(session, school_id)
+    clean_grade = clean_text(grade or "5-A", 40) or "5-A"
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        seed_default_tests_and_subjects(cur, sid, clean_grade)
+
+        cur.execute(
+            "SELECT * FROM subjects WHERE school_id = %s AND grade = %s ORDER BY id ASC;",
+            (sid, clean_grade),
+        )
+        subjects = cur.fetchall()
+        cur.execute(
+            "SELECT * FROM tests WHERE school_id = %s AND grade = %s ORDER BY id ASC;",
+            (sid, clean_grade),
+        )
+        tests = cur.fetchall()
+        selected_test = next((t for t in tests if t["id"] == test_id), None) if test_id is not None else (tests[0] if tests else None)
+
+        cur.execute(
+            "SELECT * FROM students WHERE school_id = %s AND grade = %s AND COALESCE(erased, FALSE) = FALSE ORDER BY roll_no ASC;",
+            (sid, clean_grade),
+        )
+        students = cur.fetchall()
+
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+        sub_headers = []
+        for s in subjects:
+            tot = float(s["default_total_marks"])
+            tot_lbl = int(tot) if tot.is_integer() else tot
+            sub_headers.append(f"{s['name']} ({tot_lbl})")
+        writer.writerow(["roll_no", "full_name", *sub_headers, "remark"])
+
+        if students:
+            for stu in students:
+                marks_map = {}
+                remark_val = ""
+                if selected_test:
+                    cur.execute(
+                        "SELECT subject_id, obtained_marks, total_marks FROM student_marks WHERE student_id = %s AND test_id = %s;",
+                        (stu["id"], selected_test["id"]),
+                    )
+                    for m in cur.fetchall():
+                        obt = float(m["obtained_marks"])
+                        marks_map[m["subject_id"]] = int(obt) if obt.is_integer() else obt
+                    cur.execute(
+                        "SELECT remark FROM student_test_remarks WHERE student_id = %s AND test_id = %s;",
+                        (stu["id"], selected_test["id"]),
+                    )
+                    rr = cur.fetchone()
+                    if rr and rr.get("remark"):
+                        remark_val = rr["remark"]
+                writer.writerow([
+                    stu["roll_no"],
+                    stu["full_name"],
+                    *[marks_map.get(s["id"], "") for s in subjects],
+                    remark_val,
+                ])
+        else:
+            writer.writerow(["01", "Aarav Sharma", *["85" for _ in subjects], "Good progress"])
+            writer.writerow(["02", "Ananya Gowda", *["92" for _ in subjects], "Excellent work"])
+
+        buf.seek(0)
+        safe_grade = re.sub(r"[^A-Za-z0-9_-]+", "_", clean_grade)
+        safe_test = re.sub(r"[^A-Za-z0-9_-]+", "_", selected_test["name"]) if selected_test else "exam"
+        return StreamingResponse(
+            iter([buf.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=marks_template_{safe_grade}_{safe_test}.csv"},
+        )
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.post("/api/v1/reports/bulk-import")
+def bulk_import_exam_marks(
+    payload: BulkMarksCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """Bulk import class exam marks & remarks from CSV for a selected test with per-row SAVEPOINT validation."""
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    clean_grade = clean_text(payload.grade or "5-A", 40) or "5-A"
+    headers, rows = _parse_bulk_csv(payload.csv_text)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    students_updated = 0
+    marks_saved = 0
+    marks_cleared = 0
+    skipped = 0
+    errors = []
+
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=400, detail="School not found")
+
+        cur.execute(
+            "SELECT * FROM tests WHERE id = %s AND school_id = %s;",
+            (payload.test_id, sid),
+        )
+        test_row = cur.fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Selected exam/test not found for this school")
+        target_grade = test_row["grade"] or clean_grade
+
+        cur.execute(
+            "SELECT * FROM subjects WHERE school_id = %s AND grade = %s ORDER BY id ASC;",
+            (sid, target_grade),
+        )
+        subjects = cur.fetchall()
+        if not subjects:
+            raise HTTPException(status_code=400, detail=f"No subjects configured for Class {target_grade}")
+
+        sub_by_norm = {_normalize_csv_header(s["name"]): s for s in subjects}
+        meta_cols = {
+            "roll_no", "roll", "roll_number", "rollno",
+            "full_name", "student_name", "name",
+            "grade", "class", "class_section",
+            "remark", "remarks", "teacher_remark", "comment", "comments",
+        }
+        # Map each CSV column header to (subject_row, default_total_marks)
+        col_subject_map = {}
+        unmatched_columns = []
+        matched_subject_names = []
+        seen_sub_ids = set()
+        for h in headers:
+            if not h or h in meta_cols:
+                continue
+            matched_sub = sub_by_norm.get(h)
+            header_max = None
+            if not matched_sub:
+                base_h, parsed_max = _strip_subject_header_max(h)
+                matched_sub = sub_by_norm.get(base_h)
+                header_max = parsed_max
+            if matched_sub and matched_sub["id"] not in seen_sub_ids:
+                seen_sub_ids.add(matched_sub["id"])
+                eff_total = header_max if header_max is not None else float(matched_sub["default_total_marks"])
+                col_subject_map[h] = (matched_sub, eff_total)
+                matched_subject_names.append(matched_sub["name"])
+            elif not matched_sub:
+                unmatched_columns.append(h)
+
+        has_remark_col = any(h in ("remark", "remarks", "teacher_remark", "comment", "comments") for h in headers)
+        if not col_subject_map and not has_remark_col:
+            expected_list = ", ".join(s["name"] for s in subjects)
+            raise HTTPException(
+                status_code=400,
+                detail=f"No CSV columns matched Class {target_grade} subjects ({expected_list}). Download the class template CSV first.",
+            )
+
+        cur.execute(
+            "SELECT * FROM students WHERE school_id = %s AND grade = %s AND COALESCE(erased, FALSE) = FALSE;",
+            (sid, target_grade),
+        )
+        class_students = cur.fetchall()
+        stu_by_roll = {}
+        stu_by_roll_stripped = {}
+        for s in class_students:
+            rn = str(s["roll_no"] or "").strip().lower()
+            stu_by_roll[rn] = s
+            rn_stripped = rn.lstrip("0") or "0"
+            if rn_stripped not in stu_by_roll_stripped:
+                stu_by_roll_stripped[rn_stripped] = s
+
+        for row_num, r in rows:
+            roll_raw = _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno"))
+            name_hint = _pick_csv_val(r, ("full_name", "student_name", "name"))
+            if not roll_raw:
+                skipped += 1
+                errors.append({"row": row_num, "identifier": name_hint or f"Row {row_num}", "error": "Missing roll_no"})
+                continue
+
+            rn_key = roll_raw.strip().lower()
+            stu = stu_by_roll.get(rn_key) or stu_by_roll_stripped.get(rn_key.lstrip("0") or "0")
+            if not stu:
+                skipped += 1
+                errors.append({"row": row_num, "identifier": f"Roll #{roll_raw}" + (f" ({name_hint})" if name_hint else ""), "error": f"Student Roll #{roll_raw} not found in Class {target_grade}"})
+                continue
+
+            cur.execute("SAVEPOINT sp_marks_import;")
+            try:
+                row_saved = 0
+                row_cleared = 0
+                row_errors = []
+
+                for col_key, (sub_row, col_default_total) in col_subject_map.items():
+                    raw_cell = (r.get(col_key) or "").strip()
+                    try:
+                        parsed = _parse_mark_cell(raw_cell, col_default_total)
+                    except ValueError as ve:
+                        row_errors.append(f"{sub_row['name']}: {ve}")
+                        continue
+
+                    if parsed is None:
+                        if payload.clear_blank_marks:
+                            cur.execute(
+                                "DELETE FROM student_marks WHERE student_id = %s AND test_id = %s AND subject_id = %s;",
+                                (stu["id"], test_row["id"], sub_row["id"]),
+                            )
+                            if cur.rowcount > 0:
+                                row_cleared += 1
+                        continue
+
+                    obt_val, tot_val = parsed
+                    cur.execute(
+                        """
+                        INSERT INTO student_marks (student_id, test_id, subject_id, obtained_marks, total_marks)
+                        VALUES (%s, %s, %s, %s, %s)
+                        ON CONFLICT (student_id, test_id, subject_id)
+                        DO UPDATE SET obtained_marks = EXCLUDED.obtained_marks, total_marks = EXCLUDED.total_marks;
+                        """,
+                        (stu["id"], test_row["id"], sub_row["id"], obt_val, tot_val),
+                    )
+                    row_saved += 1
+
+                if row_errors:
+                    cur.execute("ROLLBACK TO SAVEPOINT sp_marks_import;")
+                    cur.execute("RELEASE SAVEPOINT sp_marks_import;")
+                    skipped += 1
+                    errors.append({
+                        "row": row_num,
+                        "identifier": f"Roll #{stu['roll_no']} ({stu['full_name']})",
+                        "error": "; ".join(row_errors),
+                    })
+                    continue
+
+                remark_updated = False
+                if has_remark_col:
+                    rem_val = _pick_csv_val(r, ("remark", "remarks", "teacher_remark", "comment", "comments"))[:2000]
+                    if rem_val or payload.clear_blank_marks:
+                        cur.execute(
+                            """
+                            INSERT INTO student_test_remarks (student_id, test_id, remark)
+                            VALUES (%s, %s, %s)
+                            ON CONFLICT (student_id, test_id)
+                            DO UPDATE SET remark = EXCLUDED.remark;
+                            """,
+                            (stu["id"], test_row["id"], rem_val),
+                        )
+                        cur.execute("UPDATE students SET remarks = %s WHERE id = %s;", (rem_val, stu["id"]))
+                        remark_updated = True
+
+                if row_saved > 0 or row_cleared > 0 or remark_updated:
+                    students_updated += 1
+                    marks_saved += row_saved
+                    marks_cleared += row_cleared
+                else:
+                    skipped += 1
+
+                cur.execute("RELEASE SAVEPOINT sp_marks_import;")
+            except Exception as exc:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_marks_import;")
+                cur.execute("RELEASE SAVEPOINT sp_marks_import;")
+                skipped += 1
+                errors.append({"row": row_num, "identifier": f"Roll #{stu['roll_no']} ({stu['full_name']})", "error": str(exc)[:180]})
+
+        if students_updated > 0:
+            record_activity_log(
+                cur, sid, session, "ENTRY", "Reports & Marks",
+                f"Bulk CSV marks import for '{test_row['name']}' (Class {target_grade}): {students_updated} student(s), {marks_saved} mark(s) saved",
+                grade=target_grade,
+                target_name=test_row["name"],
+                actor_view=x_actor_view,
+            )
+        conn.commit()
+        return {
+            "test_id": test_row["id"],
+            "test_name": test_row["name"],
+            "grade": target_grade,
+            "total_rows": len(rows),
+            "students_updated": students_updated,
+            "marks_saved": marks_saved,
+            "marks_cleared": marks_cleared,
+            "skipped": skipped,
+            "matched_subjects": matched_subject_names,
+            "unmatched_columns": unmatched_columns,
+            "error_count": len(errors),
+            "errors": errors[:100],
         }
     finally:
         cur.close()
