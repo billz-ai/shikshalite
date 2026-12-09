@@ -328,7 +328,15 @@
   "Good Night": "शुभ रात्रि",
   "Filter modules by name or category…": "नाम या श्रेणी से मॉड्यूल खोजें…",
   "No matching modules found": "कोई मिलता-जुलता मॉड्यूल नहीं मिला",
-  "Clear Search": "खोज साफ़ करें"
+  "Clear Search": "खोज साफ़ करें",
+  "Switch Workspace View": "कार्यक्षेत्र दृश्य बदलें",
+  "Interface Language": "इंटरफ़ेस भाषा",
+  "Select Active Class": "सक्रिय कक्षा चुनें",
+  "Management Portal": "प्रबंधन पोर्टल",
+  "Teacher Portal": "शिक्षक पोर्टल",
+  "Student Portal": "छात्र पोर्टल",
+  "Real-Time": "रीयल-टाइम",
+  "Portal:": "पोर्टल:"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -649,7 +657,15 @@
   "Good Night": "ಶುಭ ರಾತ್ರಿ",
   "Filter modules by name or category…": "ಹೆಸರು ಅಥವಾ ವರ್ಗದಿಂದ ಮಾಡ್ಯೂಲ್ ಹುಡುಕಿ…",
   "No matching modules found": "ಯಾವುದೇ ಹೊಂದಾಣಿಕೆಯ ಮಾಡ್ಯೂಲ್ ಕಂಡುಬಂದಿಲ್ಲ",
-  "Clear Search": "ಹುಡುಕಾಟ ತೆರವುಗೊಳಿಸಿ"
+  "Clear Search": "ಹುಡುಕಾಟ ತೆರವುಗೊಳಿಸಿ",
+  "Switch Workspace View": "ಕಾರ್ಯಕ್ಷೇತ್ರ ನೋಟ ಬದಲಾಯಿಸಿ",
+  "Interface Language": "ಇಂಟರ್‌ಫೇಸ್ ಭಾಷೆ",
+  "Select Active Class": "ಸಕ್ರಿಯ ತರಗತಿ ಆಯ್ಕೆಮಾಡಿ",
+  "Management Portal": "ಆಡಳಿತ ಪೋರ್ಟಲ್",
+  "Teacher Portal": "ಶಿಕ್ಷಕರ ಪೋರ್ಟಲ್",
+  "Student Portal": "ವಿದ್ಯಾರ್ಥಿ ಪೋರ್ಟಲ್",
+  "Real-Time": "ರಿಯಲ್-ಟೈಮ್",
+  "Portal:": "ಪೋರ್ಟಲ್:"
 },
   };
 
@@ -1015,12 +1031,22 @@
   }
 
   function syncSwitcherButtons() {
+    const langDisplayMap = { en: 'English', hi: 'हिन्दी', kn: 'ಕನ್ನಡ' };
+    const lblEl = document.getElementById('active-lang-label');
+    if (lblEl) lblEl.textContent = langDisplayMap[currentLang] || 'English';
+
     document.querySelectorAll('.sl-lang-btn').forEach((btn) => {
       const active = (btn.dataset.lang || '').toLowerCase() === currentLang;
-      const activeCls = btn.dataset.activeClass || 'btn-primary';
-      const inactiveCls = btn.dataset.inactiveClass || 'btn-outline-secondary';
-      activeCls.split(' ').forEach((c) => c && btn.classList.toggle(c, active));
-      inactiveCls.split(' ').forEach((c) => c && btn.classList.toggle(c, !active));
+      if (btn.classList.contains('dropdown-item')) {
+        btn.classList.toggle('active', active);
+        const chk = btn.querySelector('.sl-lang-check');
+        if (chk) chk.classList.toggle('d-none', !active);
+      } else {
+        const activeCls = btn.dataset.activeClass || 'btn-primary';
+        const inactiveCls = btn.dataset.inactiveClass || 'btn-outline-secondary';
+        activeCls.split(' ').forEach((c) => c && btn.classList.toggle(c, active));
+        inactiveCls.split(' ').forEach((c) => c && btn.classList.toggle(c, !active));
+      }
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
   }

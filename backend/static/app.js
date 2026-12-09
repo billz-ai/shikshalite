@@ -493,35 +493,58 @@
     const nameEl = document.getElementById('header-school-name');
     const udiseEl = document.getElementById('header-udise');
     const userEl = document.getElementById('header-user-name');
+    const userSchoolEl = document.getElementById('header-user-school');
     const roleEl = document.getElementById('header-user-role');
+    const menuUserFull = document.getElementById('menu-user-fullname');
+    const menuUserSub = document.getElementById('menu-user-sub');
     const adminLink = document.getElementById('menu-admin-link');
-    const protoLink = document.getElementById('menu-prototype-link');
-    const roleGroup = document.getElementById('role-switcher-group');
 
+    const portalWrap = document.getElementById('portal-switcher-wrap');
+    const portalIcon = document.getElementById('active-portal-icon');
+    const portalText = document.getElementById('active-portal-text');
     const personaBadge = document.getElementById('active-persona-badge');
-    const personaLabel = document.getElementById('active-persona-label');
-    if (personaBadge && personaLabel) {
-      personaBadge.innerHTML = `<i class="bi ${persona.icon}"></i><span>${esc(persona.pillLabel)}</span>`;
+
+    const roleTitles = { management: 'Management', teacher: 'Teacher', student: 'Student' };
+    const roleIcons = {
+      management: 'bi-building text-primary',
+      teacher: 'bi-easel2 text-info',
+      student: 'bi-mortarboard text-warning',
+    };
+    const canSwitch = Boolean(sess && (sess.role === 'admin' || sess.role === 'management'));
+
+    if (portalWrap) portalWrap.classList.toggle('d-none', !canSwitch);
+    if (personaBadge) {
+      personaBadge.classList.toggle('d-none', canSwitch);
+      personaBadge.innerHTML = `<i class="bi ${persona.icon}"></i><span>Portal: ${esc(roleTitles[activeRole] || 'Portal')}</span>`;
     }
+    if (portalIcon) portalIcon.className = `bi ${roleIcons[activeRole] || 'bi-building text-primary'}`;
+    if (portalText) portalText.innerHTML = `Portal: <strong>${esc(roleTitles[activeRole] || 'Management')}</strong>`;
+
+    document.querySelectorAll('#portal-switcher-menu .role-switch-btn').forEach((b) => {
+      const active = b.dataset.role === state.roleView;
+      b.classList.toggle('active', active);
+      const chk = b.querySelector('.role-check-icon');
+      if (chk) chk.classList.toggle('d-none', !active);
+    });
+
     refreshLiveGreetings();
 
-    if (nameEl && sc) nameEl.textContent = sc.short_name || sc.name || 'ShikshaLite';
+    const schoolLabel = sc ? (sc.short_name || sc.name || 'ShikshaLite') : 'ShikshaLite';
+    if (nameEl) nameEl.textContent = schoolLabel;
     if (udiseEl && sc) udiseEl.textContent = `UDISE: ${sc.udise || '—'}`;
-    if (userEl && sess) userEl.textContent = sess.display_name || sess.role;
+    if (userEl && sess) {
+      const rawName = (sess.display_name || sess.role || 'User').trim();
+      const shortDisplay = rawName.includes('—') ? rawName.split('—')[0].trim() : rawName;
+      userEl.textContent = shortDisplay || rawName;
+    }
+    if (userSchoolEl) userSchoolEl.textContent = schoolLabel;
     if (roleEl && sess) roleEl.textContent = sess.role;
+    if (menuUserFull && sess) menuUserFull.textContent = sess.display_name || sess.role;
+    if (menuUserSub && sess) menuUserSub.textContent = `${schoolLabel} • ${String(sess.role || '').toUpperCase()}`;
     if (adminLink) adminLink.classList.toggle('d-none', sess?.role !== 'admin');
-    if (protoLink && sc && sess) {
-      protoLink.href = `/${encodeURIComponent(sc.slug || 'school')}/dashboard?role=${encodeURIComponent(state.roleView)}&auth_token=${encodeURIComponent(sess.token)}`;
-    }
-    if (roleGroup) {
-      const canSwitch = sess && (sess.role === 'admin' || sess.role === 'management');
-      roleGroup.classList.toggle('d-none', !canSwitch);
-      roleGroup.querySelectorAll('.role-switch-btn').forEach((b) => {
-        const active = b.dataset.role === state.roleView;
-        b.classList.toggle('btn-primary', active);
-        b.classList.toggle('btn-outline-primary', !active);
-      });
-    }
+
+    const clsLabel = document.getElementById('active-class-label');
+    if (clsLabel) clsLabel.textContent = state.activeGrade || '5-A';
     const clsWrap = document.getElementById('class-selector-wrap');
     if (clsWrap) clsWrap.classList.toggle('d-none', state.roleView === 'student');
     const clsMgrBtn = document.getElementById('btn-open-class-manager');
@@ -593,6 +616,36 @@
     const sel = document.getElementById('active-class-select');
     if (sel) {
       sel.innerHTML = state.classes.map((c) => `<option value="${esc(c.label)}" ${c.label === state.activeGrade ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
+    }
+    const clsLabel = document.getElementById('active-class-label');
+    if (clsLabel) clsLabel.textContent = state.activeGrade || '5-A';
+    const clsMenu = document.getElementById('active-class-menu');
+    if (clsMenu) {
+      clsMenu.innerHTML = `
+        <li class="dropdown-header small text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">Select Active Class</li>
+        ${state.classes.map((c) => {
+          const isCur = c.label === state.activeGrade;
+          return `
+            <li>
+              <button type="button" class="dropdown-item d-flex align-items-center justify-content-between gap-3 class-pick-item ${isCur ? 'active' : ''}" data-grade="${esc(c.label)}">
+                <span>Class ${esc(c.label)}</span>
+                ${isCur ? '<i class="bi bi-check2 text-primary"></i>' : ''}
+              </button>
+            </li>
+          `;
+        }).join('')}
+      `;
+      clsMenu.querySelectorAll('.class-pick-item').forEach((itemBtn) => {
+        itemBtn.addEventListener('click', () => {
+          const nextGrade = itemBtn.dataset.grade;
+          if (!nextGrade || nextGrade === state.activeGrade) return;
+          state.activeGrade = nextGrade;
+          state.activeTestId = null;
+          if (sel) sel.value = nextGrade;
+          hydrateHeader();
+          loadAllData();
+        });
+      });
     }
     const sdGrade = document.getElementById('sd-grade');
     if (sdGrade) {

@@ -427,3 +427,102 @@ body {
   border-radius: 0.45rem 0.45rem 0 0;
   transition: height 0.25s ease;
 }
+
+/* Clean Executive Dropdown Chips & Profile Trigger */
+.sl-nav-chip {
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 0.65rem;
+  color: #1e293b;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.42rem 0.78rem;
+  line-height: 1.25;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sl-nav-chip:hover,
+.sl-nav-chip:focus,
+.sl-nav-chip.show {
+  background: #f8fafc;
+  border-color: color-mix(in srgb, var(--sl-brand) 45%, #cbd5e1);
+  color: #0f172a;
+  box-shadow: 0 3px 10px -4px rgba(15, 23, 42, 0.12);
+}
+
+.sl-nav-chip-portal {
+  background: var(--sl-brand-soft);
+  border-color: color-mix(in srgb, var(--sl-brand) 28%, transparent);
+  color: var(--sl-brand-ink);
+}
+
+.sl-nav-chip-portal:hover,
+.sl-nav-chip-portal:focus,
+.sl-nav-chip-portal.show {
+  background: color-mix(in srgb, var(--sl-brand) 14%, #ffffff);
+  border-color: var(--sl-brand);
+  color: var(--sl-brand-ink);
+}
+
+.sl-profile-chip {
+  background: #ffffff;
+  border: 1px solid #dbe2ea;
+  border-radius: 0.75rem;
+  padding: 0.32rem 0.72rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sl-profile-chip:hover,
+.sl-profile-chip:focus,
+.sl-profile-chip.show {
+  background: #f8fafc;
+  border-color: color-mix(in srgb, var(--sl-brand) 45%, #cbd5e1);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+}
+
+.sl-profile-avatar-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid #94a3b8;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.sl-role-badge {
+  background: var(--sl-brand-soft);
+  color: var(--sl-brand);
+  border: 1px solid color-mix(in srgb, var(--sl-brand) 22%, transparent);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 0.34rem 0.62rem;
+}
+
+.sl-dropdown-menu {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.85rem;
+  padding: 0.35rem;
+  min-width: 215px;
+  box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.18) !important;
+}
+
+.sl-dropdown-menu .dropdown-item {
+  border-radius: 0.55rem;
+  font-size: 0.83rem;
+  font-weight: 500;
+  padding: 0.48rem 0.72rem;
+}
+
+.sl-dropdown-menu .dropdown-item.active,
+.sl-dropdown-menu .dropdown-item:active {
+  background-color: var(--sl-brand-soft);
+  color: var(--sl-brand-ink);
+  font-weight: 700;
+}
