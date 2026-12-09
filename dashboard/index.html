@@ -289,7 +289,7 @@
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="form-add-subject">
         <div class="modal-header">
-          <h5 class="modal-title fw-bold"><i class="bi bi-book-half text-indigo me-2"></i>Add Subject</h5>
+          <h5 class="modal-title fw-bold"><i class="bi bi-book-half text-primary me-2"></i>Add Subject</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body row g-3">
@@ -980,6 +980,351 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
           <button type="submit" class="btn btn-success fw-semibold">Save Group Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- 19. Add Custom 4-Voice PARAKH Micro-Log Modal -->
+  <div class="modal fade" id="addMicroLogModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-add-microlog">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-stars text-primary me-2"></i>Add PARAKH Micro-Observation</h5>
+            <div class="small text-muted" id="ml-modal-subtitle">Record a 10-second NEP 2020 classroom observation</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Voice</label>
+            <select id="ml-voice" class="form-select">
+              <option value="TEACHER">Teacher Voice</option>
+              <option value="STUDENT">Student Self-Reflection</option>
+              <option value="PEER">Peer Feedback</option>
+              <option value="PARENT">Parent Home Input</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Domain</label>
+            <select id="ml-domain" class="form-select">
+              <option value="Cognitive">Cognitive</option>
+              <option value="Socio-Emotional">Socio-Emotional</option>
+              <option value="Physical & Art">Physical &amp; Art</option>
+              <option value="Language & Literacy">Language &amp; Literacy</option>
+              <option value="Numeracy">Numeracy</option>
+              <option value="Values & Teamwork">Values &amp; Teamwork</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Competency Level</label>
+            <select id="ml-level" class="form-select">
+              <option value="Beginning">Beginning</option>
+              <option value="Progressing">Progressing</option>
+              <option value="Proficient" selected>Proficient</option>
+              <option value="Exemplary">Exemplary</option>
+              <option value="Stream">Stream (Middle)</option>
+              <option value="Mountain">Mountain (Middle)</option>
+              <option value="Sky">Sky (Middle)</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Date</label>
+            <input type="date" class="form-control" id="ml-date" />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Observation Tag *</label>
+            <input type="text" class="form-control" id="ml-tag" required maxlength="100" placeholder="e.g. Strong Oral Reading / Led Group Project" />
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Short Note (Optional)</label>
+            <textarea class="form-control" id="ml-note" rows="2" maxlength="500" placeholder="Specific classroom example or context…"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Save Micro-Log</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 20. Update DPDP Act 2023 Parental Consent Modal -->
+  <div class="modal fade" id="dpdpConsentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-dpdp-consent">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="dpdp-consent-title"><i class="bi bi-shield-lock text-success me-2"></i>Update DPDP Consent</h5>
+            <div class="small text-muted" id="dpdp-consent-subtitle">Log verifiable parental consent under DPDP Act 2023</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <input type="hidden" id="dpdp-stu-id" value="" />
+          <div class="col-12">
+            <div class="list-group">
+              <label class="list-group-item d-flex justify-content-between align-items-center">
+                <div>
+                  <div class="fw-semibold small">Academic Records &amp; Reports</div>
+                  <div class="text-muted" style="font-size: 0.75rem;">Attendance, grades, PARAKH HPC &amp; statutory UDISE+ registers</div>
+                </div>
+                <input class="form-check-input m-0" type="checkbox" id="dpdp-chk-academic" checked />
+              </label>
+              <label class="list-group-item d-flex justify-content-between align-items-center">
+                <div>
+                  <div class="fw-semibold small">WhatsApp Alerts &amp; Class Groups</div>
+                  <div class="text-muted" style="font-size: 0.75rem;">Absence check-ins, PTM invites, and calendar reminders</div>
+                </div>
+                <input class="form-check-input m-0" type="checkbox" id="dpdp-chk-whatsapp" checked />
+              </label>
+              <label class="list-group-item d-flex justify-content-between align-items-center">
+                <div>
+                  <div class="fw-semibold small">Student Passport Photo &amp; Media</div>
+                  <div class="text-muted" style="font-size: 0.75rem;">ID card / student profile photo storage</div>
+                </div>
+                <input class="form-check-input m-0" type="checkbox" id="dpdp-chk-photos" />
+              </label>
+            </div>
+          </div>
+          <div class="col-7">
+            <label class="form-label small fw-semibold">Consenting Parent / Guardian Name</label>
+            <input type="text" class="form-control form-control-sm" id="dpdp-guardian-name" maxlength="120" placeholder="e.g. Rajesh Sharma" />
+          </div>
+          <div class="col-5">
+            <label class="form-label small fw-semibold">Consent Date</label>
+            <input type="date" class="form-control form-control-sm" id="dpdp-consented-on" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-success fw-semibold">Save Consent Log</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 21. DPDP Right-to-Erasure Modal (Management / Admin Only) -->
+  <div class="modal fade" id="dpdpEraseModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content border-danger" id="form-dpdp-erase">
+        <div class="modal-header bg-danger-subtle">
+          <div>
+            <h5 class="modal-title fw-bold text-danger-emphasis"><i class="bi bi-exclamation-triangle-fill me-2"></i>DPDP Right-to-Erasure</h5>
+            <div class="small text-danger-emphasis" id="dpdp-erase-subtitle">Irreversible anonymization of student personal data</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="dpdp-erase-stu-id" value="" />
+          <div class="alert alert-warning small">
+            This permanently erases the student’s name, DOB, address, parent/guardian names, phone numbers, and commute details while retaining anonymized statutory attendance and grade aggregates for school audits.
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Reason for Erasure *</label>
+            <input type="text" class="form-control" id="dpdp-erase-reason" required maxlength="200" value="Student withdrawn / graduated — DPDP Right to Erasure" />
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="dpdp-erase-confirm" required />
+            <label class="form-check-label small fw-semibold text-danger" for="dpdp-erase-confirm">
+              I confirm parental/guardian withdrawal request and understand this action cannot be undone.
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger fw-semibold">Anonymize &amp; Erase PII</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 22. Add / Edit Teacher Profile Modal (Management / Admin Only) -->
+  <div class="modal fade" id="teacherDetailsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-teacher-details">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="td-modal-title"><i class="bi bi-person-badge text-primary me-2"></i>Teacher Profile</h5>
+            <div class="small text-muted" id="td-modal-subtitle">Faculty credentials, class assignments &amp; login PIN</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="td-teacher-id" value="" />
+          <div class="row g-2 mb-3">
+            <div class="col-4 col-md-3">
+              <label class="form-label small fw-semibold mb-1">Emp Code</label>
+              <input type="text" class="form-control form-control-sm font-monospace" id="td-emp-code" maxlength="20" placeholder="Auto (T-05)" />
+            </div>
+            <div class="col-8 col-md-5">
+              <label class="form-label small fw-semibold mb-1">Full Name *</label>
+              <input type="text" class="form-control form-control-sm" id="td-full-name" required maxlength="120" placeholder="e.g. Meenakshi Rao" />
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Subject Specialization</label>
+              <input type="text" class="form-control form-control-sm" id="td-subject" maxlength="100" placeholder="Mathematics / Science" />
+            </div>
+
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Assigned Classes</label>
+              <input type="text" class="form-control form-control-sm" id="td-assigned-classes" maxlength="120" placeholder="4-A, 5-A, 6-A" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Primary Class Teacher</label>
+              <select class="form-select form-select-sm" id="td-primary-class"></select>
+            </div>
+            <div class="col-12 col-md-4 d-flex align-items-end gap-3 pb-1">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="td-is-primary" />
+                <label class="form-check-label small fw-semibold" for="td-is-primary">Class Teacher</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="td-is-subject" checked />
+                <label class="form-check-label small fw-semibold" for="td-is-subject">Subject Teacher</label>
+              </div>
+            </div>
+
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Phone</label>
+              <input type="tel" class="form-control form-control-sm" id="td-phone" maxlength="15" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Email</label>
+              <input type="email" class="form-control form-control-sm" id="td-email" maxlength="140" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Login PIN / Password</label>
+              <input type="text" class="form-control form-control-sm font-monospace" id="td-login-pin" maxlength="20" value="1234" />
+            </div>
+
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Education</label>
+              <input type="text" class="form-control form-control-sm" id="td-education" maxlength="160" placeholder="M.Sc., B.Ed" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Experience</label>
+              <input type="text" class="form-control form-control-sm" id="td-experience" maxlength="30" placeholder="6 Years" />
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Joining Date</label>
+              <input type="date" class="form-control form-control-sm" id="td-joining-date" />
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold mb-1">Address / Emergency Contact</label>
+              <input type="text" class="form-control form-control-sm" id="td-address" maxlength="500" placeholder="Residential address" />
+            </div>
+          </div>
+
+          <div id="td-photo-section" class="pt-2 border-top d-none">
+            <div class="small text-uppercase fw-bold text-primary mb-2">Teacher Passport Photo</div>
+            <div class="d-flex flex-wrap align-items-center gap-3 p-2 rounded-3 bg-light border">
+              <div id="td-photo-preview-wrap" class="small text-muted fw-semibold">No photo uploaded</div>
+              <div class="d-flex flex-wrap gap-2 ms-auto">
+                <input type="file" id="td-photo-file" accept="image/jpeg,image/png,image/webp" class="form-control form-control-sm" style="max-width: 230px;" />
+                <button type="button" id="btn-upload-teacher-photo" class="btn btn-outline-primary btn-sm fw-semibold">Upload Photo</button>
+                <button type="button" id="btn-remove-teacher-photo" class="btn btn-outline-danger btn-sm">Remove</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Save Teacher Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 23. Monthly Teacher Attendance Report Modal (Management / Admin Only) -->
+  <div class="modal fade" id="teacherAttReportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-bar-graph text-primary me-2"></i>Staff Attendance Report</h5>
+            <div class="small text-muted" id="tar-subtitle">Monthly summary across all faculty members</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <label class="small fw-semibold">Select Month:</label>
+            <input type="month" id="tar-month-input" class="form-control form-control-sm" style="width: 170px;" />
+            <button type="button" id="btn-refresh-tar" class="btn btn-primary btn-sm fw-semibold">Load Report</button>
+          </div>
+          <div class="table-responsive border rounded-3">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Code</th>
+                  <th>Teacher</th>
+                  <th class="text-center">Present</th>
+                  <th class="text-center">Half-Day</th>
+                  <th class="text-center">Absent</th>
+                  <th class="text-center">Leave</th>
+                  <th class="text-end">Rate</th>
+                </tr>
+              </thead>
+              <tbody id="tar-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 24. Submit Confidential Post-Exam Teacher Review Modal (Student View) -->
+  <div class="modal fade" id="submitReviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="form-submit-review">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-star-fill text-warning me-2"></i>Confidential Post-Exam Feedback</h5>
+            <div class="small text-muted">Shared strictly with School Management — never visible to teachers or peers</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Exam / Test *</label>
+            <select id="rev-test-id" class="form-select form-select-sm"></select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Teacher (Optional)</label>
+            <select id="rev-teacher-id" class="form-select form-select-sm"></select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Star Rating *</label>
+            <select id="rev-rating" class="form-select">
+              <option value="5">★★★★★ (5 — Excellent teaching &amp; clarity)</option>
+              <option value="4">★★★★☆ (4 — Very Good)</option>
+              <option value="3">★★★☆☆ (3 — Good / Average)</option>
+              <option value="2">★★☆☆☆ (2 — Needs Improvement)</option>
+              <option value="1">★☆☆☆☆ (1 — Unsatisfactory)</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Constructive Feedback</label>
+            <textarea class="form-control" id="rev-feedback" rows="3" maxlength="1500" placeholder="What went well and what could be explained better?"></textarea>
+          </div>
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="rev-anonymous" checked />
+              <label class="form-check-label small fw-semibold text-primary" for="rev-anonymous">
+                Submit anonymously (hide my name from School Management)
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Submit Confidential Review</button>
         </div>
       </form>
     </div>

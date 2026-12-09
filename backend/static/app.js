@@ -33,6 +33,17 @@
     calendarTypeFilter: 'ALL',
     waGroups: { active_group: null, groups: [] },
     showWaMembers: false,
+    hpcStudentId: null,
+    parakhData: { student_id: null, parakh_voices: null, micro_logs: [] },
+    quickLogVoice: 'TEACHER',
+    quickLogLevel: 'Proficient',
+    dpdpAudit: [],
+    teachers: [],
+    teacherAttDate: new Date().toISOString().slice(0, 10),
+    teacherSubTab: 'attendance', // attendance | reviews
+    teacherReviewsData: { reviews: [], teacher_summaries: [], total_reviews: 0 },
+    reviewFilterTeacherId: '',
+    submittedReviews: [],
   };
 
   let sseSource = null;
@@ -46,6 +57,9 @@
     { id: 'fees', label: 'Fees & UPI QR', icon: 'bi-qr-code-scan', color: 'text-success' },
     { id: 'certs', label: 'Official Certificates (QR)', icon: 'bi-patch-check-fill', color: 'text-primary' },
     { id: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history', color: 'text-primary' },
+    { id: 'hpc', label: '4-Voice PARAKH HPC', icon: 'bi-stars', color: 'text-primary' },
+    { id: 'dpdp', label: 'DPDP Consent Vault', icon: 'bi-shield-lock-fill', color: 'text-success' },
+    { id: 'teachers', label: 'Staff & Reviews', icon: 'bi-person-workspace', color: 'text-primary' },
     { id: 'calendar', label: 'Calendar & WhatsApp', icon: 'bi-calendar-event-fill', color: 'text-success' },
     { id: 'diary', label: 'Assignments & Diary', icon: 'bi-journal-text', color: 'text-warning' },
     { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
@@ -478,6 +492,10 @@
     if (calGrade) {
       calGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
     }
+    const tdPri = document.getElementById('td-primary-class');
+    if (tdPri) {
+      tdPri.innerHTML = `<option value="">None</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
+    }
   }
 
   async function loadAllData() {
@@ -494,9 +512,26 @@
     const allFeeParams = new URLSearchParams({ include_all: 'true' });
     if (sid != null) allFeeParams.set('school_id', String(sid));
 
+    const teacherParams = new URLSearchParams({ att_date: state.teacherAttDate || todayIso(), view: state.roleView });
+    if (sid != null) teacherParams.set('school_id', String(sid));
+
+    const dpdpParams = new URLSearchParams();
+    if (sid != null) dpdpParams.set('school_id', String(sid));
+
+    const revParams = new URLSearchParams({ view: state.roleView });
+    if (sid != null) revParams.set('school_id', String(sid));
+    if (state.reviewFilterTeacherId) revParams.set('teacher_id', String(state.reviewFilterTeacherId));
+
+    const isMgmt = canManageFees();
+    const stuSubParams = new URLSearchParams({ grade: state.activeGrade });
+    if (sid != null) stuSubParams.set('school_id', String(sid));
+    const sessStuId = state.session?.student_id || state.session?.meta?.student_id;
+    if (sessStuId) stuSubParams.set('student_id', String(sessStuId));
+
     const [
       students, reportsRes, feeHeads, allFeeHeads,
       certs, ptmSlots, calRes, waRes,
+      dpdpAudit, teachers, reviewsRes, submittedRevs,
       diary, notices, leavesRes, schedRes,
     ] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
@@ -507,6 +542,10 @@
       api(`/ptm-slots?${base.toString()}`).catch(() => []),
       api(`/calendar/events?${base.toString()}`).catch(() => ({ events: [], due_reminders: [], reminder_logs: [] })),
       api(`/whatsapp-groups?${base.toString()}`).catch(() => ({ active_group: null, groups: [] })),
+      api(`/dpdp/audit?${dpdpParams.toString()}`).catch(() => []),
+      api(`/teachers?${teacherParams.toString()}`).catch(() => []),
+      isMgmt ? api(`/teacher-reviews?${revParams.toString()}`).catch(() => ({ reviews: [], teacher_summaries: [], total_reviews: 0 })) : Promise.resolve({ reviews: [], teacher_summaries: [], total_reviews: 0 }),
+      state.roleView === 'student' ? api(`/teacher-reviews/submitted?${stuSubParams.toString()}`).catch(() => []) : Promise.resolve([]),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -522,11 +561,24 @@
     state.ptmSlots = Array.isArray(ptmSlots) ? ptmSlots : [];
     state.calendarData = calRes || { events: [], due_reminders: [], reminder_logs: [] };
     state.waGroups = waRes || { active_group: null, groups: [] };
+    state.dpdpAudit = Array.isArray(dpdpAudit) ? dpdpAudit : [];
+    state.teachers = Array.isArray(teachers) ? teachers : [];
+    state.teacherReviewsData = reviewsRes || { reviews: [], teacher_summaries: [], total_reviews: 0 };
+    state.submittedReviews = Array.isArray(submittedRevs) ? submittedRevs : [];
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
+
+    // Keep PARAKH active student synced
+    const validHpcStu = state.students.find((s) => Number(s.id) === Number(state.hpcStudentId)) || state.students[0] || null;
+    state.hpcStudentId = validHpcStu ? validHpcStu.id : null;
+    if (state.hpcStudentId) {
+      state.parakhData = await api(`/students/${state.hpcStudentId}/parakh`).catch(() => ({ student_id: state.hpcStudentId, parakh_voices: null, micro_logs: [] }));
+    } else {
+      state.parakhData = { student_id: null, parakh_voices: null, micro_logs: [] };
+    }
     renderView();
   }
 
@@ -569,6 +621,9 @@
     else if (state.activeTab === 'fees') root.innerHTML = viewFees();
     else if (state.activeTab === 'certs') root.innerHTML = viewCertificates();
     else if (state.activeTab === 'ptm') root.innerHTML = viewPtm();
+    else if (state.activeTab === 'hpc') root.innerHTML = viewParakhHpc();
+    else if (state.activeTab === 'dpdp') root.innerHTML = viewDpdpVault();
+    else if (state.activeTab === 'teachers') root.innerHTML = viewTeachersAndReviews();
     else if (state.activeTab === 'calendar') root.innerHTML = viewCalendar();
     else if (state.activeTab === 'diary') root.innerHTML = viewDiary();
     else if (state.activeTab === 'notices') root.innerHTML = viewNotices();
@@ -1365,6 +1420,520 @@
     `;
   }
 
+
+  const PARAKH_QUICK_CHIPS = [
+    { tag: 'Shows Curiosity', domain: 'Cognitive' },
+    { tag: 'Helps Classmates', domain: 'Socio-Emotional' },
+    { tag: 'Neat & Regular Work', domain: 'Values & Teamwork' },
+    { tag: 'Strong Oral Reading', domain: 'Language & Literacy' },
+    { tag: 'Active in Sports / Art', domain: 'Physical & Art' },
+    { tag: 'Needs Math Practice', domain: 'Numeracy' },
+  ];
+
+  function viewParakhHpc() {
+    const editable = canEditStaff();
+    const stu = state.students.find((s) => Number(s.id) === Number(state.hpcStudentId)) || state.students[0] || null;
+    const pData = state.parakhData || {};
+    const pv = pData.parakh_voices || stu?.parakh_voices || {
+      stage: 'PREPARATORY',
+      self_reflection: '',
+      peer_feedback: '',
+      parent_input: '',
+      domains: { cognitive: 'Proficient', socio_emotional: 'Proficient', physical_art: 'Proficient' },
+    };
+    const doms = pv.domains || { cognitive: 'Proficient', socio_emotional: 'Proficient', physical_art: 'Proficient' };
+    const logs = pData.micro_logs || [];
+    const levels = pv.stage === 'MIDDLE'
+      ? ['Stream', 'Mountain', 'Sky']
+      : ['Beginning', 'Progressing', 'Proficient', 'Exemplary'];
+
+    const voiceBadge = (v) => ({
+      TEACHER: 'text-bg-primary',
+      STUDENT: 'text-bg-success',
+      PEER: 'text-bg-info',
+      PARENT: 'text-bg-warning',
+    }[String(v || '').toUpperCase()] || 'text-bg-secondary');
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">4-Voice PARAKH Holistic Progress Card</h4>
+          <div class="small text-muted">NEP 2020 multi-voice reflections &amp; 10-second classroom micro-observations</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          ${state.students.length > 1 ? `
+            <select id="hpc-student-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 200px;">
+              ${state.students.map((s) => `<option value="${s.id}" ${stu && s.id === stu.id ? 'selected' : ''}>#${esc(s.roll_no)} — ${esc(s.full_name)}</option>`).join('')}
+            </select>` : ''}
+          ${stu ? `
+            <button type="button" id="btn-print-hpc" class="btn btn-outline-primary btn-sm fw-semibold">
+              <i class="bi bi-printer me-1"></i>Print A4 HPC
+            </button>` : ''}
+        </div>
+      </div>
+
+      ${!stu ? `
+        <div class="alert alert-light border text-center py-5 text-muted">Add a student in Class ${esc(state.activeGrade)} to record 4-Voice PARAKH HPC entries.</div>
+      ` : `
+        <div class="row g-4">
+          <!-- Left: 4-Voice Progress Card Form -->
+          <div class="col-lg-7">
+            <form id="form-parakh-voices" class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+                <div>
+                  <h6 class="fw-bold mb-0">${esc(stu.full_name)} <span class="text-muted font-monospace">(Roll #${esc(stu.roll_no)})</span></h6>
+                  <div class="small text-muted">Class ${esc(stu.grade)} • 4-Voice NEP 2020 Progress Card</div>
+                </div>
+                <select id="hpc-stage" class="form-select form-select-sm fw-semibold" style="width: auto;" ${editable ? '' : 'disabled'}>
+                  ${['FOUNDATIONAL', 'PREPARATORY', 'MIDDLE', 'SECONDARY'].map((st) => `<option value="${st}" ${pv.stage === st ? 'selected' : ''}>${st} Stage</option>`).join('')}
+                </select>
+              </div>
+              <div class="card-body">
+                <div class="small text-uppercase fw-bold text-primary mb-2">Holistic Domain Competencies</div>
+                <div class="row g-2 mb-3">
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Cognitive</label>
+                    <select id="hpc-dom-cog" class="form-select form-select-sm" ${editable ? '' : 'disabled'}>
+                      ${levels.map((lv) => `<option value="${lv}" ${doms.cognitive === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Socio-Emotional</label>
+                    <select id="hpc-dom-soc" class="form-select form-select-sm" ${editable ? '' : 'disabled'}>
+                      ${levels.map((lv) => `<option value="${lv}" ${doms.socio_emotional === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Physical &amp; Art</label>
+                    <select id="hpc-dom-phy" class="form-select form-select-sm" ${editable ? '' : 'disabled'}>
+                      ${levels.map((lv) => `<option value="${lv}" ${doms.physical_art === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold mb-1"><span class="badge text-bg-success me-1">Voice 2</span>Student Self-Reflection</label>
+                  <textarea id="hpc-self-ref" class="form-control form-control-sm" rows="2" maxlength="1200" placeholder="What I enjoyed learning and what I want to improve…" ${editable ? '' : 'readonly'}>${esc(pv.self_reflection || '')}</textarea>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold mb-1"><span class="badge text-bg-info me-1">Voice 3</span>Peer Feedback</label>
+                  <textarea id="hpc-peer-fb" class="form-control form-control-sm" rows="2" maxlength="1200" placeholder="Teamwork, collaboration &amp; classmate appreciation…" ${editable ? '' : 'readonly'}>${esc(pv.peer_feedback || '')}</textarea>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold mb-1"><span class="badge text-bg-warning me-1">Voice 4</span>Parent Home Input</label>
+                  <textarea id="hpc-parent-inp" class="form-control form-control-sm" rows="2" maxlength="1200" placeholder="Reading habits, curiosity, and interests observed at home…" ${editable ? '' : 'readonly'}>${esc(pv.parent_input || '')}</textarea>
+                </div>
+
+                ${editable ? `
+                  <div class="text-end">
+                    <button type="submit" class="btn btn-primary btn-sm fw-semibold">
+                      <i class="bi bi-save me-1"></i>Save 4-Voice Card
+                    </button>
+                  </div>` : ''}
+              </div>
+            </form>
+          </div>
+
+          <!-- Right: 10-Second Micro-Logs -->
+          <div class="col-lg-5">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                <div>
+                  <h6 class="fw-bold mb-0"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>10-Second Micro-Logs (${logs.length})</h6>
+                  <div class="small text-muted">Voice 1 &amp; quick classroom tags</div>
+                </div>
+                ${editable ? `
+                  <button type="button" id="btn-open-add-microlog" class="btn btn-outline-primary btn-sm fw-semibold">
+                    <i class="bi bi-plus-lg me-1"></i>Custom
+                  </button>` : ''}
+              </div>
+              <div class="card-body">
+                ${editable ? `
+                  <div class="p-2 rounded-3 bg-light border mb-3">
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                      <select id="hpc-quick-voice" class="form-select form-select-sm flex-fill">
+                        ${['TEACHER', 'STUDENT', 'PEER', 'PARENT'].map((v) => `<option value="${v}" ${state.quickLogVoice === v ? 'selected' : ''}>Voice: ${v}</option>`).join('')}
+                      </select>
+                      <select id="hpc-quick-level" class="form-select form-select-sm flex-fill">
+                        ${levels.map((lv) => `<option value="${lv}" ${state.quickLogLevel === lv ? 'selected' : ''}>${lv}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div class="small fw-semibold text-muted mb-1">1-Tap Observation Chips:</div>
+                    <div class="d-flex flex-wrap gap-1">
+                      ${PARAKH_QUICK_CHIPS.map((c) => `
+                        <button type="button" class="btn btn-outline-primary btn-sm sl-chip-btn btn-quick-chip" data-tag="${esc(c.tag)}" data-domain="${esc(c.domain)}">
+                          + ${esc(c.tag)}
+                        </button>`).join('')}
+                    </div>
+                  </div>` : ''}
+
+                <div class="d-flex flex-column gap-2" style="max-height: 360px; overflow-y: auto;">
+                  ${logs.length === 0 ? `
+                    <div class="text-center text-muted small py-4">No micro-observations logged yet.</div>
+                  ` : logs.map((lg) => `
+                    <div class="p-2 rounded-3 border bg-white">
+                      <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                          <span class="badge ${voiceBadge(lg.voice)} me-1">${esc(lg.voice)}</span>
+                          <span class="badge text-bg-light border text-dark me-1">${esc(lg.domain)}</span>
+                          <span class="badge text-bg-secondary-subtle text-secondary-emphasis">${esc(lg.level)}</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                          <span class="small font-monospace text-muted">${esc(lg.logged_date || '')}</span>
+                          ${editable ? `<button type="button" class="btn-close btn-del-microlog" style="font-size: 0.6rem;" data-log-id="${lg.id}" aria-label="Delete"></button>` : ''}
+                        </div>
+                      </div>
+                      <div class="fw-semibold small mt-1">${esc(lg.tag)}</div>
+                      ${lg.note ? `<div class="small text-muted">${esc(lg.note)}</div>` : ''}
+                    </div>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `}
+    `;
+  }
+
+  function viewDpdpVault() {
+    const editable = canEditStaff();
+    const mgmt = canManageFees();
+    const activeStus = state.students.filter((s) => !s.erased);
+    const erasedCount = state.students.filter((s) => s.erased).length;
+    const waOn = activeStus.filter((s) => s.dpdp_consent?.whatsapp !== false).length;
+    const photoOn = activeStus.filter((s) => Boolean(s.dpdp_consent?.photos)).length;
+    const dated = activeStus.filter((s) => Boolean(s.dpdp_consent?.consented_on)).length;
+
+    const pill = (on) => on
+      ? '<span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">ON</span>'
+      : '<span class="badge text-bg-secondary-subtle text-secondary-emphasis">OFF</span>';
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">DPDP Act 2023 Consent &amp; Erasure Vault</h4>
+          <div class="small text-muted">Verifiable parental consent toggles, Right-to-Erasure anonymization &amp; audit trail</div>
+        </div>
+        <span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle px-3 py-2">
+          <i class="bi bi-shield-check me-1"></i>Class ${esc(state.activeGrade)} Privacy Ledger
+        </span>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Consents Logged</div>
+            <div class="fs-4 fw-bold text-success">${dated}/${activeStus.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">WhatsApp Consent</div>
+            <div class="fs-4 fw-bold text-primary">${waOn}/${activeStus.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Photo Consent</div>
+            <div class="fs-4 fw-bold text-info">${photoOn}/${activeStus.length}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Erased / Anonymized</div>
+            <div class="fs-4 fw-bold text-danger">${erasedCount}</div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-4">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Roll</th>
+                <th>Student</th>
+                <th class="text-center">Academic</th>
+                <th class="text-center">WhatsApp</th>
+                <th class="text-center">Photos</th>
+                <th>Guardian &amp; Date</th>
+                ${editable ? '<th class="text-end">Actions</th>' : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${state.students.length === 0 ? `
+                <tr><td colspan="${editable ? 7 : 6}" class="text-center py-5 text-muted">No students in Class ${esc(state.activeGrade)}.</td></tr>
+              ` : state.students.map((s) => {
+                const c = s.dpdp_consent || { academic: true, whatsapp: true, photos: false, guardian_name: '', consented_on: '' };
+                return `
+                  <tr class="${s.erased ? 'table-secondary' : ''}">
+                    <td class="fw-bold font-monospace">${esc(s.roll_no)}</td>
+                    <td>
+                      <div class="fw-semibold">${esc(s.full_name)}</div>
+                      ${s.erased ? `<span class="badge text-bg-danger">ERASED ${esc(s.erased_at || '')}</span>` : ''}
+                    </td>
+                    <td class="text-center">${pill(c.academic !== false)}</td>
+                    <td class="text-center">${pill(c.whatsapp !== false)}</td>
+                    <td class="text-center">${pill(Boolean(c.photos))}</td>
+                    <td class="small">
+                      <div class="fw-semibold">${esc(c.guardian_name || '—')}</div>
+                      <div class="text-muted font-monospace">${esc(c.consented_on || 'Not dated')}</div>
+                    </td>
+                    ${editable ? `
+                      <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                          <button type="button" class="btn btn-outline-success btn-edit-dpdp" data-stu-id="${s.id}" ${s.erased ? 'disabled' : ''}>
+                            <i class="bi bi-shield-check me-1"></i>Consent
+                          </button>
+                          ${mgmt ? `
+                            <button type="button" class="btn btn-outline-danger btn-erase-dpdp" data-stu-id="${s.id}" ${s.erased ? 'disabled' : ''} title="Right to Erasure">
+                              <i class="bi bi-eraser-fill"></i>
+                            </button>` : ''}
+                        </div>
+                      </td>` : ''}
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="card-header bg-white fw-bold small text-uppercase text-muted">
+          <i class="bi bi-journal-check me-1 text-success"></i>DPDP Consent &amp; Erasure Audit Trail (${state.dpdpAudit.length})
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0 small">
+            <thead class="table-light">
+              <tr><th>Timestamp</th><th>Action</th><th>Actor</th><th>Summary</th></tr>
+            </thead>
+            <tbody>
+              ${state.dpdpAudit.length === 0 ? `
+                <tr><td colspan="4" class="text-center py-4 text-muted">No DPDP audit entries logged yet.</td></tr>
+              ` : state.dpdpAudit.slice(0, 25).map((a) => `
+                <tr>
+                  <td class="font-monospace text-muted">${esc(a.created_at)}</td>
+                  <td><span class="badge ${a.action === 'DATA_ERASED' ? 'text-bg-danger' : 'text-bg-success-subtle text-success-emphasis'}">${esc(a.action)}</span></td>
+                  <td class="fw-semibold">${esc(a.actor)}</td>
+                  <td>${esc(a.summary)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderStars(n) {
+    const k = Math.max(0, Math.min(5, Math.round(Number(n || 0))));
+    return `<span class="sl-star">${'★'.repeat(k)}${'☆'.repeat(5 - k)}</span>`;
+  }
+
+  function viewTeachersAndReviews() {
+    const mgmt = canManageFees();
+    const isStudent = state.roleView === 'student';
+
+    // Student View: Confidential Post-Exam Feedback Submission Only
+    if (isStudent) {
+      const tests = state.reportsData?.tests || [];
+      const submitted = state.submittedReviews || [];
+      return `
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <h4 class="fw-bold mb-0">Confidential Post-Exam Feedback</h4>
+            <div class="small text-muted">Share honest feedback after exams — visible strictly to School Management</div>
+          </div>
+          <button type="button" id="btn-open-submit-review" class="btn btn-primary btn-sm fw-semibold">
+            <i class="bi bi-star-fill me-1"></i>Submit Exam Feedback
+          </button>
+        </div>
+
+        <div class="alert alert-info border-info-subtle rounded-4 small">
+          <i class="bi bi-lock-fill me-1"></i><strong>100% Confidential:</strong> Your ratings and comments go directly to School Management and are never shown to teachers or other students. You may also choose to submit anonymously.
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4">
+          <div class="card-header bg-white fw-bold small text-uppercase text-muted">Your Submitted Exam Feedback (${submitted.length})</div>
+          <div class="card-body">
+            ${submitted.length === 0 ? `
+              <div class="text-center py-4 text-muted small">You haven’t submitted post-exam feedback yet. Click <strong>Submit Exam Feedback</strong> above.</div>
+            ` : `<div class="d-flex flex-wrap gap-2">
+              ${submitted.map((r) => `
+                <span class="badge rounded-pill text-bg-success-subtle text-success-emphasis border border-success-subtle px-3 py-2">
+                  <i class="bi bi-check-circle-fill me-1"></i>${esc(r.test_name || 'Exam')} — Submitted
+                </span>`).join('')}
+            </div>`}
+          </div>
+        </div>
+
+        ${tests.length === 0 ? '<div class="small text-muted mt-3">No exams found for your class yet.</div>' : ''}
+      `;
+    }
+
+    // Management / Admin / Teacher View
+    const activeSub = mgmt ? state.teacherSubTab : 'attendance';
+    const teachers = state.teachers || [];
+    const presentCnt = teachers.filter((t) => (t.date_status || t.status || '').toUpperCase() === 'PRESENT').length;
+    const revData = state.teacherReviewsData || { reviews: [], teacher_summaries: [], total_reviews: 0 };
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Faculty Attendance &amp; Confidential Reviews</h4>
+          <div class="small text-muted">
+            ${mgmt ? 'Daily teacher attendance, faculty profiles, and Management-only post-exam student reviews' : 'Faculty directory (Post-exam reviews are strictly locked to School Management)'}
+          </div>
+        </div>
+        ${mgmt ? `
+          <ul class="nav nav-pills bg-white p-1 rounded-3 border">
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-teacher-subtab ${activeSub === 'attendance' ? 'active' : ''}" data-subtab="attendance">
+                <i class="bi bi-person-check me-1"></i>Staff Attendance (${presentCnt}/${teachers.length})
+              </button>
+            </li>
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-teacher-subtab ${activeSub === 'reviews' ? 'active' : ''}" data-subtab="reviews">
+                <i class="bi bi-shield-lock me-1"></i>Confidential Reviews (${revData.total_reviews || 0})
+              </button>
+            </li>
+          </ul>` : ''}
+      </div>
+
+      ${activeSub === 'attendance' ? `
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <label class="small fw-semibold text-muted">Attendance Date:</label>
+            <input type="date" id="teacher-att-date" class="form-control form-control-sm" style="width: 155px;" value="${esc(state.teacherAttDate || todayIso())}" />
+          </div>
+          ${mgmt ? `
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" id="btn-mark-all-teachers" class="btn btn-success btn-sm fw-semibold">
+                <i class="bi bi-check2-all me-1"></i>Mark All Present
+              </button>
+              <button type="button" id="btn-open-tar" class="btn btn-outline-primary btn-sm fw-semibold">
+                <i class="bi bi-file-earmark-bar-graph me-1"></i>Monthly Report
+              </button>
+              <button type="button" id="btn-open-add-teacher" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-person-plus me-1"></i>Add Teacher
+              </button>
+            </div>` : ''}
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Code</th>
+                  <th>Faculty Member</th>
+                  <th>Classes &amp; Contact</th>
+                  <th>Daily Status</th>
+                  ${mgmt ? '<th class="text-end">Actions</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${teachers.length === 0 ? `
+                  <tr><td colspan="${mgmt ? 5 : 4}" class="text-center py-5 text-muted">No teachers configured yet.</td></tr>
+                ` : teachers.map((t) => {
+                  const st = String(t.date_status || t.status || 'PRESENT').toUpperCase();
+                  return `
+                    <tr>
+                      <td class="fw-bold font-monospace small">${esc(t.emp_code)}</td>
+                      <td>
+                        <div class="d-flex align-items-center gap-2">
+                          ${t.photo_data ? `<img src="${esc(t.photo_data)}" alt="" class="sl-avatar" />` : `<div class="sl-brand-mark" style="width:36px;height:36px;font-size:0.8rem;">${esc((t.full_name || 'T').slice(0, 2).toUpperCase())}</div>`}
+                          <div>
+                            <div class="fw-semibold">${esc(t.full_name)}</div>
+                            <div class="small text-muted">${esc(t.subject || 'Faculty')}${t.is_primary_teacher && t.primary_class_section ? ` • <span class="text-primary fw-semibold">Class Teacher ${esc(t.primary_class_section)}</span>` : ''}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="small">
+                        <div>${esc(t.assigned_classes || 'All')}</div>
+                        <div class="text-muted font-monospace">${esc(t.phone || t.login_username || '')}</div>
+                      </td>
+                      <td>
+                        <div class="btn-group btn-group-sm" role="group">
+                          ${['PRESENT', 'HALF-DAY', 'ABSENT', 'LEAVE'].map((opt) => {
+                            const active = st === opt;
+                            const color = opt === 'PRESENT' ? 'success' : opt === 'HALF-DAY' ? 'warning' : opt === 'LEAVE' ? 'info' : 'danger';
+                            return `<button type="button" class="btn ${active ? `btn-${color}` : 'btn-outline-secondary'} btn-teacher-att"
+                                      data-teacher-id="${t.id}" data-status="${opt}" ${mgmt ? '' : 'disabled'}>${opt}</button>`;
+                          }).join('')}
+                        </div>
+                      </td>
+                      ${mgmt ? `
+                        <td class="text-end">
+                          <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-primary btn-edit-teacher" data-teacher-id="${t.id}"><i class="bi bi-pencil"></i></button>
+                            <button type="button" class="btn btn-outline-danger btn-del-teacher" data-teacher-id="${t.id}" data-name="${esc(t.full_name)}"><i class="bi bi-trash"></i></button>
+                          </div>
+                        </td>` : ''}
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : `
+        <!-- Confidential Reviews (Management / Admin Only) -->
+        <div class="row g-3 mb-4">
+          ${(revData.teacher_summaries || []).map((sm) => `
+            <div class="col-6 col-md-4 col-lg-3">
+              <div class="card sl-kpi-card h-100"><div class="card-body py-3">
+                <div class="fw-bold text-truncate">${esc(sm.teacher_name)}</div>
+                <div class="small text-muted text-truncate mb-1">${esc(sm.subject || 'Faculty')}</div>
+                <div>${sm.avg_rating ? `${renderStars(sm.avg_rating)} <strong class="small ms-1">${sm.avg_rating}</strong>` : '<span class="small text-muted">No ratings yet</span>'}</div>
+                <div class="small text-muted">${sm.review_count} review(s)</div>
+              </div></div>
+            </div>`).join('')}
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <span class="badge text-bg-dark px-3 py-2"><i class="bi bi-lock-fill text-warning me-1"></i>Management-Only Confidential Feedback</span>
+          <select id="rev-filter-teacher" class="form-select form-select-sm" style="width: auto; min-width: 200px;">
+            <option value="">All Teachers &amp; General</option>
+            ${teachers.map((t) => `<option value="${t.id}" ${String(state.reviewFilterTeacherId) === String(t.id) ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Date</th>
+                  <th>Exam &amp; Class</th>
+                  <th>Teacher</th>
+                  <th>Student</th>
+                  <th>Rating</th>
+                  <th>Feedback</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(revData.reviews || []).length === 0 ? `
+                  <tr><td colspan="7" class="text-center py-5 text-muted">No post-exam reviews submitted yet.</td></tr>
+                ` : revData.reviews.map((r) => `
+                  <tr>
+                    <td class="font-monospace text-muted">${esc(r.created_at)}</td>
+                    <td><div class="fw-semibold">${esc(r.test_name)}</div><span class="badge text-bg-light border text-dark">Class ${esc(r.grade)}</span></td>
+                    <td class="fw-semibold">${esc(r.teacher_name)}</td>
+                    <td>${r.is_anonymous ? '<span class="badge text-bg-secondary">Anonymous</span>' : esc(r.display_student)}</td>
+                    <td>${renderStars(r.rating)} <strong class="ms-1">${r.rating}/5</strong></td>
+                    <td style="max-width: 260px;">${esc(r.feedback || '—')}</td>
+                    <td class="text-end">
+                      <button type="button" class="btn btn-outline-danger btn-sm btn-del-review" data-review-id="${r.id}"><i class="bi bi-trash"></i></button>
+                    </td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+    `;
+  }
+
   function viewDiary() {
     const editable = canEditStaff();
     return `
@@ -1974,6 +2543,145 @@
     showModal('waGroupModal');
   }
 
+
+  function printParakhHpcCard() {
+    const stu = state.students.find((s) => Number(s.id) === Number(state.hpcStudentId));
+    if (!stu) return;
+    const sc = state.school || {};
+    const pv = state.parakhData?.parakh_voices || stu.parakh_voices || {};
+    const doms = pv.domains || {};
+    const logs = state.parakhData?.micro_logs || [];
+    const w = window.open('', '_blank', 'width=840,height=780');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>PARAKH HPC - ${esc(stu.full_name)}</title>
+      <link rel="stylesheet" href="/static/vendor/bootstrap.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
+      <style>body{background:#fff;padding:28px;color:#0f172a;}</style></head>
+      <body>
+        <div class="border rounded-4 p-4">
+          <div class="d-flex justify-content-between border-bottom pb-3 mb-3">
+            <div><div class="small text-uppercase fw-bold text-primary">NEP 2020 • 4-Voice PARAKH Holistic Progress Card</div>
+              <h4 class="fw-bold mb-0">${esc(sc.name || 'School')}</h4>
+              <div class="small text-muted">UDISE: ${esc(sc.udise || '')}</div></div>
+            <div class="text-end small"><strong>${esc(stu.full_name)}</strong><div>Roll #${esc(stu.roll_no)} • Class ${esc(stu.grade)}</div><div>Stage: ${esc(pv.stage || 'PREPARATORY')}</div></div>
+          </div>
+          <div class="row g-2 mb-3 text-center">
+            <div class="col-4"><div class="p-2 border rounded-3"><div class="small text-muted">Cognitive</div><strong>${esc(doms.cognitive || 'Proficient')}</strong></div></div>
+            <div class="col-4"><div class="p-2 border rounded-3"><div class="small text-muted">Socio-Emotional</div><strong>${esc(doms.socio_emotional || 'Proficient')}</strong></div></div>
+            <div class="col-4"><div class="p-2 border rounded-3"><div class="small text-muted">Physical &amp; Art</div><strong>${esc(doms.physical_art || 'Proficient')}</strong></div></div>
+          </div>
+          <div class="mb-2"><strong>Student Self-Reflection:</strong> ${esc(pv.self_reflection || '—')}</div>
+          <div class="mb-2"><strong>Peer Feedback:</strong> ${esc(pv.peer_feedback || '—')}</div>
+          <div class="mb-3"><strong>Parent Home Input:</strong> ${esc(pv.parent_input || '—')}</div>
+          <h6 class="fw-bold border-top pt-3">Classroom Micro-Observations (${logs.length})</h6>
+          <ul class="small">${logs.slice(0, 12).map((l) => `<li><strong>[${esc(l.voice)} • ${esc(l.domain)} • ${esc(l.level)}]</strong> ${esc(l.tag)}${l.note ? ` — ${esc(l.note)}` : ''} (${esc(l.logged_date || '')})</li>`).join('') || '<li>No micro-logs recorded</li>'}</ul>
+        </div>
+        <script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script>
+      </body></html>`);
+    w.document.close();
+  }
+
+  function openDpdpConsentModal(studentId) {
+    const stu = state.students.find((s) => Number(s.id) === Number(studentId));
+    if (!stu) return;
+    const c = stu.dpdp_consent || { academic: true, whatsapp: true, photos: false, guardian_name: '', consented_on: '' };
+    document.getElementById('dpdp-stu-id').value = String(stu.id);
+    document.getElementById('dpdp-consent-title').innerHTML = `<i class="bi bi-shield-lock text-success me-2"></i>DPDP Consent — ${esc(stu.full_name)}`;
+    document.getElementById('dpdp-consent-subtitle').textContent = `Roll #${stu.roll_no} • Class ${stu.grade}`;
+    document.getElementById('dpdp-chk-academic').checked = c.academic !== false;
+    document.getElementById('dpdp-chk-whatsapp').checked = c.whatsapp !== false;
+    document.getElementById('dpdp-chk-photos').checked = Boolean(c.photos);
+    document.getElementById('dpdp-guardian-name').value = c.guardian_name || stu.father_name || stu.mother_name || stu.guardian_name || '';
+    document.getElementById('dpdp-consented-on').value = c.consented_on || todayIso();
+    showModal('dpdpConsentModal');
+  }
+
+  function openDpdpEraseModal(studentId) {
+    const stu = state.students.find((s) => Number(s.id) === Number(studentId));
+    if (!stu) return;
+    document.getElementById('dpdp-erase-stu-id').value = String(stu.id);
+    document.getElementById('dpdp-erase-subtitle').textContent = `${stu.full_name} (Roll #${stu.roll_no}, Class ${stu.grade})`;
+    document.getElementById('dpdp-erase-reason').value = 'Student withdrawn / graduated — DPDP Right to Erasure';
+    document.getElementById('dpdp-erase-confirm').checked = false;
+    showModal('dpdpEraseModal');
+  }
+
+  function openTeacherDetailsModal(t = null) {
+    const isEdit = Boolean(t);
+    document.getElementById('td-teacher-id').value = isEdit ? String(t.id) : '';
+    document.getElementById('td-modal-title').innerHTML = `<i class="bi bi-person-badge text-primary me-2"></i>${isEdit ? 'Edit Teacher Profile' : 'Add New Teacher'}`;
+    document.getElementById('td-modal-subtitle').textContent = isEdit ? `${t.emp_code} • ${t.login_username || ''}` : 'Auto-provisions teacher timetable & domain login';
+    const sv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
+    sv('td-emp-code', isEdit ? t.emp_code : '');
+    sv('td-full-name', isEdit ? t.full_name : '');
+    sv('td-subject', isEdit ? t.subject : '');
+    sv('td-assigned-classes', isEdit ? t.assigned_classes : state.activeGrade);
+    sv('td-primary-class', isEdit ? t.primary_class_section : '');
+    document.getElementById('td-is-primary').checked = isEdit ? Boolean(t.is_primary_teacher) : false;
+    document.getElementById('td-is-subject').checked = isEdit ? (t.is_subject_teacher !== false) : true;
+    sv('td-phone', isEdit ? t.phone : '');
+    sv('td-email', isEdit ? t.email : '');
+    sv('td-login-pin', isEdit ? (t.login_pin || '1234') : '1234');
+    sv('td-education', isEdit ? t.education : '');
+    sv('td-experience', isEdit ? t.experience_years : '');
+    sv('td-joining-date', isEdit ? t.joining_date : todayIso());
+    sv('td-address', isEdit ? t.address : '');
+
+    const pSec = document.getElementById('td-photo-section');
+    const pWrap = document.getElementById('td-photo-preview-wrap');
+    if (isEdit) {
+      pSec.classList.remove('d-none');
+      document.getElementById('td-photo-file').value = '';
+      pWrap.innerHTML = t.has_photo
+        ? '<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Passport photo on file (visible in Teacher View)</span>'
+        : '<span class="text-muted">No passport photo uploaded yet</span>';
+    } else {
+      pSec.classList.add('d-none');
+    }
+    showModal('teacherDetailsModal');
+  }
+
+  async function loadTeacherAttendanceReportModal() {
+    const monthEl = document.getElementById('tar-month-input');
+    const monthVal = monthEl.value || todayIso().slice(0, 7);
+    monthEl.value = monthVal;
+    const qs = new URLSearchParams({ month: monthVal });
+    if (state.school?.id) qs.set('school_id', String(state.school.id));
+    const tbody = document.getElementById('tar-tbody');
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-3 text-muted">Loading…</td></tr>';
+    try {
+      const res = await api(`/teachers/attendance-reports?${qs.toString()}`);
+      document.getElementById('tar-subtitle').textContent = `Period: ${res.start_date} to ${res.end_date} • ${res.total_teachers} Faculty`;
+      const recs = res.records || [];
+      tbody.innerHTML = recs.length ? recs.map((r) => `
+        <tr>
+          <td class="font-monospace fw-bold">${esc(r.emp_code)}</td>
+          <td><div class="fw-semibold">${esc(r.full_name)}</div><div class="text-muted">${esc(r.subject || '')}</div></td>
+          <td class="text-center text-success fw-bold">${r.present_days}</td>
+          <td class="text-center text-warning fw-bold">${r.half_days}</td>
+          <td class="text-center text-danger fw-bold">${r.absent_days}</td>
+          <td class="text-center text-info fw-bold">${r.leave_days}</td>
+          <td class="text-end fw-bold">${r.attendance_pct}%</td>
+        </tr>`).join('') : '<tr><td colspan="7" class="text-center py-4 text-muted">No records in this month.</td></tr>';
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-3">${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  function openSubmitReviewModal() {
+    const tests = state.reportsData?.tests || [];
+    const tSel = document.getElementById('rev-test-id');
+    tSel.innerHTML = tests.length
+      ? tests.map((t) => `<option value="${t.id}" data-name="${esc(t.name)}">${esc(t.name)}</option>`).join('')
+      : '<option value="" data-name="General Exam">General Exam</option>';
+    const trSel = document.getElementById('rev-teacher-id');
+    trSel.innerHTML = '<option value="">General Exam Feedback</option>' +
+      (state.teachers || []).map((t) => `<option value="${t.id}">${esc(t.full_name)}${t.subject ? ` (${esc(t.subject)})` : ''}</option>`).join('');
+    document.getElementById('rev-rating').value = '5';
+    document.getElementById('rev-feedback').value = '';
+    document.getElementById('rev-anonymous').checked = true;
+    showModal('submitReviewModal');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -2062,6 +2770,156 @@
     document.querySelectorAll('.btn-open-stu-fee').forEach((b) => {
       b.addEventListener('click', () => openStudentFeeModal(b.dataset.stuId));
     });
+
+
+    // PARAKH HPC bindings
+    document.getElementById('hpc-student-select')?.addEventListener('change', async (e) => {
+      state.hpcStudentId = Number(e.target.value) || null;
+      if (state.hpcStudentId) {
+        state.parakhData = await api(`/students/${state.hpcStudentId}/parakh`).catch(() => ({ student_id: state.hpcStudentId, parakh_voices: null, micro_logs: [] }));
+      }
+      renderView();
+    });
+    document.getElementById('btn-print-hpc')?.addEventListener('click', printParakhHpcCard);
+    document.getElementById('btn-open-add-microlog')?.addEventListener('click', () => {
+      const stu = state.students.find((s) => Number(s.id) === Number(state.hpcStudentId));
+      document.getElementById('ml-modal-subtitle').textContent = stu ? `${stu.full_name} (Roll #${stu.roll_no}, Class ${stu.grade})` : '';
+      document.getElementById('form-add-microlog')?.reset();
+      document.getElementById('ml-date').value = todayIso();
+      showModal('addMicroLogModal');
+    });
+    document.getElementById('hpc-quick-voice')?.addEventListener('change', (e) => { state.quickLogVoice = e.target.value; });
+    document.getElementById('hpc-quick-level')?.addEventListener('change', (e) => { state.quickLogLevel = e.target.value; });
+    document.querySelectorAll('.btn-quick-chip').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!state.hpcStudentId) return;
+        try {
+          await api(`/students/${state.hpcStudentId}/micro-logs`, {
+            method: 'POST',
+            body: JSON.stringify({
+              voice: state.quickLogVoice || 'TEACHER',
+              domain: b.dataset.domain || 'Cognitive',
+              level: state.quickLogLevel || 'Proficient',
+              tag: b.dataset.tag,
+              note: '',
+              logged_date: todayIso(),
+            }),
+          });
+          showToast(`Logged "${b.dataset.tag}"`);
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.querySelectorAll('.btn-del-microlog').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/micro-logs/${b.dataset.logId}`, { method: 'DELETE' });
+          showToast('Micro-log removed', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.getElementById('form-parakh-voices')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!state.hpcStudentId) return;
+      try {
+        await api(`/students/${state.hpcStudentId}/parakh`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            stage: document.getElementById('hpc-stage').value,
+            self_reflection: document.getElementById('hpc-self-ref').value.trim(),
+            peer_feedback: document.getElementById('hpc-peer-fb').value.trim(),
+            parent_input: document.getElementById('hpc-parent-inp').value.trim(),
+            domains: {
+              cognitive: document.getElementById('hpc-dom-cog').value,
+              socio_emotional: document.getElementById('hpc-dom-soc').value,
+              physical_art: document.getElementById('hpc-dom-phy').value,
+            },
+          }),
+        });
+        showToast('4-Voice PARAKH HPC saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // DPDP Vault bindings
+    document.querySelectorAll('.btn-edit-dpdp').forEach((b) => {
+      b.addEventListener('click', () => openDpdpConsentModal(b.dataset.stuId));
+    });
+    document.querySelectorAll('.btn-erase-dpdp').forEach((b) => {
+      b.addEventListener('click', () => openDpdpEraseModal(b.dataset.stuId));
+    });
+
+    // Teachers & Reviews bindings
+    document.querySelectorAll('.btn-teacher-subtab').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.teacherSubTab = b.dataset.subtab || 'attendance';
+        renderView();
+      });
+    });
+    document.getElementById('teacher-att-date')?.addEventListener('change', (e) => {
+      state.teacherAttDate = e.target.value || todayIso();
+      loadAllData();
+    });
+    document.getElementById('btn-open-add-teacher')?.addEventListener('click', () => openTeacherDetailsModal(null));
+    document.getElementById('btn-open-tar')?.addEventListener('click', () => {
+      document.getElementById('tar-month-input').value = todayIso().slice(0, 7);
+      showModal('teacherAttReportModal');
+      loadTeacherAttendanceReportModal();
+    });
+    document.getElementById('btn-mark-all-teachers')?.addEventListener('click', async () => {
+      try {
+        await api('/teachers/mark-all-present', {
+          method: 'POST',
+          body: JSON.stringify({ school_id: state.school?.id, att_date: state.teacherAttDate || todayIso() }),
+        });
+        showToast('All teachers marked PRESENT');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.querySelectorAll('.btn-teacher-att').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/teachers/${b.dataset.teacherId}/attendance`, {
+            method: 'POST',
+            body: JSON.stringify({ att_date: state.teacherAttDate || todayIso(), status: b.dataset.status, note: '' }),
+          });
+          showToast(`Teacher marked ${b.dataset.status}`);
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.querySelectorAll('.btn-edit-teacher').forEach((b) => {
+      b.addEventListener('click', () => {
+        const t = state.teachers.find((x) => Number(x.id) === Number(b.dataset.teacherId));
+        if (t) openTeacherDetailsModal(t);
+      });
+    });
+    document.querySelectorAll('.btn-del-teacher').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Delete teacher "${b.dataset.name}"?`)) return;
+        try {
+          await api(`/teachers/${b.dataset.teacherId}`, { method: 'DELETE' });
+          showToast('Teacher removed', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.getElementById('rev-filter-teacher')?.addEventListener('change', (e) => {
+      state.reviewFilterTeacherId = e.target.value || '';
+      loadAllData();
+    });
+    document.querySelectorAll('.btn-del-review').forEach((b) => {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Delete this confidential review?')) return;
+        try {
+          await api(`/teacher-reviews/${b.dataset.reviewId}`, { method: 'DELETE' });
+          showToast('Review deleted', 'warning');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.getElementById('btn-open-submit-review')?.addEventListener('click', openSubmitReviewModal);
 
     // Certificates bindings
     document.getElementById('btn-open-issue-cert')?.addEventListener('click', openIssueCertModal);
@@ -2526,6 +3384,163 @@
       } catch (err) { showToast(err.message, 'danger'); }
     });
 
+
+
+    // Add Custom PARAKH Micro-Log
+    document.getElementById('form-add-microlog')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!state.hpcStudentId) return;
+      try {
+        await api(`/students/${state.hpcStudentId}/micro-logs`, {
+          method: 'POST',
+          body: JSON.stringify({
+            voice: document.getElementById('ml-voice').value,
+            domain: document.getElementById('ml-domain').value,
+            level: document.getElementById('ml-level').value,
+            tag: document.getElementById('ml-tag').value.trim(),
+            note: document.getElementById('ml-note').value.trim(),
+            logged_date: document.getElementById('ml-date').value || todayIso(),
+          }),
+        });
+        hideModal('addMicroLogModal');
+        showToast('Micro-observation logged!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save DPDP Consent
+    document.getElementById('form-dpdp-consent')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const stuId = document.getElementById('dpdp-stu-id').value;
+      if (!stuId) return;
+      try {
+        await api(`/students/${stuId}/dpdp-consent`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            academic: document.getElementById('dpdp-chk-academic').checked,
+            whatsapp: document.getElementById('dpdp-chk-whatsapp').checked,
+            photos: document.getElementById('dpdp-chk-photos').checked,
+            guardian_name: document.getElementById('dpdp-guardian-name').value.trim(),
+            consented_on: document.getElementById('dpdp-consented-on').value || todayIso(),
+          }),
+        });
+        hideModal('dpdpConsentModal');
+        showToast('DPDP parental consent updated!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Execute DPDP Right-to-Erasure
+    document.getElementById('form-dpdp-erase')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const stuId = document.getElementById('dpdp-erase-stu-id').value;
+      if (!stuId) return;
+      try {
+        await api(`/students/${stuId}/dpdp-erase`, {
+          method: 'POST',
+          body: JSON.stringify({
+            reason: document.getElementById('dpdp-erase-reason').value.trim(),
+            actor: state.session?.display_name || 'School Management',
+          }),
+        });
+        hideModal('dpdpEraseModal');
+        showToast('Student PII permanently erased & audit logged', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Save Teacher Profile (Add or Edit)
+    document.getElementById('form-teacher-details')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const tid = document.getElementById('td-teacher-id').value.trim();
+      const payload = {
+        school_id: state.school?.id,
+        emp_code: document.getElementById('td-emp-code').value.trim(),
+        full_name: document.getElementById('td-full-name').value.trim(),
+        subject: document.getElementById('td-subject').value.trim(),
+        assigned_classes: document.getElementById('td-assigned-classes').value.trim(),
+        primary_class_section: document.getElementById('td-primary-class').value,
+        is_primary_teacher: document.getElementById('td-is-primary').checked,
+        is_subject_teacher: document.getElementById('td-is-subject').checked,
+        phone: document.getElementById('td-phone').value.trim(),
+        email: document.getElementById('td-email').value.trim(),
+        login_pin: document.getElementById('td-login-pin').value.trim() || '1234',
+        education: document.getElementById('td-education').value.trim(),
+        experience_years: document.getElementById('td-experience').value.trim(),
+        joining_date: document.getElementById('td-joining-date').value,
+        address: document.getElementById('td-address').value.trim(),
+      };
+      try {
+        if (tid) {
+          delete payload.school_id;
+          await api(`/teachers/${tid}`, { method: 'PATCH', body: JSON.stringify(payload) });
+          showToast('Teacher profile updated!');
+        } else {
+          await api('/teachers', { method: 'POST', body: JSON.stringify(payload) });
+          showToast('Teacher added!');
+        }
+        hideModal('teacherDetailsModal');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Teacher Passport Photo Upload / Remove
+    document.getElementById('btn-upload-teacher-photo')?.addEventListener('click', async () => {
+      const tid = document.getElementById('td-teacher-id').value.trim();
+      const file = document.getElementById('td-photo-file').files?.[0];
+      if (!tid || !file) { showToast('Choose a JPEG, PNG, or WebP photo first.', 'warning'); return; }
+      try {
+        const dataUrl = await compressImageToDataUrl(file);
+        await api(`/teachers/${tid}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: dataUrl }) });
+        document.getElementById('td-photo-preview-wrap').innerHTML = '<span class="badge text-bg-success"><i class="bi bi-check-circle me-1"></i>Passport photo uploaded</span>';
+        showToast('Teacher photo saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-remove-teacher-photo')?.addEventListener('click', async () => {
+      const tid = document.getElementById('td-teacher-id').value.trim();
+      if (!tid) return;
+      try {
+        await api(`/teachers/${tid}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
+        document.getElementById('td-photo-preview-wrap').innerHTML = '<span class="text-muted">Photo removed</span>';
+        showToast('Teacher photo removed', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    document.getElementById('btn-refresh-tar')?.addEventListener('click', loadTeacherAttendanceReportModal);
+
+    // Submit Confidential Student Post-Exam Review
+    document.getElementById('form-submit-review')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const testSel = document.getElementById('rev-test-id');
+      const opt = testSel.options[testSel.selectedIndex];
+      const testId = testSel.value ? Number(testSel.value) : null;
+      const testName = opt?.dataset?.name || opt?.textContent || 'Exam';
+      const teacherVal = document.getElementById('rev-teacher-id').value;
+      const stuId = state.session?.student_id || state.session?.meta?.student_id || (state.students[0]?.id ?? null);
+      try {
+        await api('/teacher-reviews', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            test_id: testId,
+            test_name: testName,
+            teacher_id: teacherVal ? Number(teacherVal) : null,
+            student_id: stuId,
+            student_name: state.session?.display_name || '',
+            is_anonymous: document.getElementById('rev-anonymous').checked,
+            rating: Number(document.getElementById('rev-rating').value || 5),
+            feedback: document.getElementById('rev-feedback').value.trim(),
+          }),
+        });
+        hideModal('submitReviewModal');
+        showToast('Confidential feedback submitted to School Management!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
 
     // Issue Official Certificate
     document.getElementById('form-issue-cert')?.addEventListener('submit', async (e) => {

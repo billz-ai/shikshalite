@@ -134,3 +134,14 @@ body {
   height: 100%;
   image-rendering: pixelated;
 }
+
+.sl-star {
+  color: #f59e0b;
+  letter-spacing: 0.06em;
+}
+
+.sl-chip-btn {
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
