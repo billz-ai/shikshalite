@@ -12,32 +12,64 @@
   <style>
     body {
       min-height: 100vh;
-      background: linear-gradient(135deg, #f0f9ff 0%, #ffffff 50%, #f0fdfa 100%);
+      background: linear-gradient(145deg, #f0f9ff 0%, #f8fafc 50%, #f0fdfa 100%);
       color: #0f172a;
       display: flex;
       flex-direction: column;
     }
     .sl-teacher-mark {
-      width: 40px;
-      height: 40px;
-      border-radius: 0.8rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 0.75rem;
       background: linear-gradient(135deg, #0284c7, #0d9488);
       color: #ffffff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.15rem;
-      box-shadow: 0 6px 16px -6px rgba(13, 148, 136, 0.55);
+      font-size: 1.1rem;
+      box-shadow: 0 6px 16px -6px rgba(13, 148, 136, 0.5);
+    }
+    .sl-nav-chip {
+      background: #ffffff;
+      border: 1px solid #dbe2ea;
+      border-radius: 0.65rem;
+      color: #1e293b;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.4rem 0.78rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .sl-nav-chip:hover, .sl-nav-chip:focus, .sl-nav-chip.show {
+      background: #f8fafc;
+      border-color: #0d9488;
+      color: #0f172a;
+    }
+    .sl-dropdown-menu {
+      border: 1px solid #e2e8f0;
+      border-radius: 0.85rem;
+      padding: 0.35rem;
+      min-width: 195px;
+      box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.16) !important;
+    }
+    .sl-dropdown-menu .dropdown-item {
+      border-radius: 0.55rem;
+      font-size: 0.83rem;
+      padding: 0.46rem 0.72rem;
+    }
+    .sl-dropdown-menu .dropdown-item.active {
+      background: #f0fdfa;
+      color: #115e59;
+      font-weight: 700;
     }
     .sl-teacher-card {
       background: #ffffff;
-      border: 1px solid #ccfbf1;
+      border: 1px solid #e2e8f0;
       border-radius: 1.5rem;
       overflow: hidden;
-      box-shadow: 0 20px 50px -20px rgba(13, 148, 136, 0.22);
+      box-shadow: 0 22px 50px -24px rgba(13, 148, 136, 0.22);
     }
     .sl-teacher-banner {
-      background: linear-gradient(135deg, #0f766e 0%, #0d9488 50%, #0284c7 100%);
+      background: linear-gradient(135deg, #115e59 0%, #0d9488 55%, #0284c7 100%);
       color: #ffffff;
     }
     .sl-slug-logo {
@@ -54,11 +86,7 @@
       overflow: hidden;
       flex-shrink: 0;
     }
-    .sl-slug-logo img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
+    .sl-slug-logo img { width: 100%; height: 100%; object-fit: cover; }
     .btn-teacher-primary {
       background: linear-gradient(90deg, #0d9488, #0284c7);
       border: 0;
@@ -82,41 +110,64 @@
 </head>
 <body>
 
-  <!-- Clean Classroom Top Bar -->
-  <header class="container py-3" style="max-width: 980px;">
+  <!-- Clean Top Header -->
+  <header class="container py-3" style="max-width: 960px;">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2">
         <span class="sl-teacher-mark"><i class="bi bi-easel2-fill"></i></span>
         <div class="lh-sm">
-          <div class="fw-bold text-dark">ShikshaLite <span class="badge bg-info-subtle text-info-emphasis text-uppercase ms-1" style="font-size: 0.62rem;">by Rabsen</span></div>
-          <div data-t="brandSub" class="small fw-semibold" style="color: #0f766e;">Teacher Classroom Portal</div>
+          <div class="fw-bold text-dark">ShikshaLite <span class="fw-normal text-muted">by Rabsen</span></div>
+          <div class="small fw-semibold" style="color: #0f766e; font-size: 0.74rem;">Teacher Classroom Portal</div>
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-2">
-        <div class="btn-group btn-group-sm bg-white p-1 rounded-3 border shadow-sm" role="group" aria-label="Language">
-          <button type="button" data-lang="en" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">EN</button>
-          <button type="button" data-lang="hi" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">हिन्दी</button>
-          <button type="button" data-lang="kn" data-active-class="btn-info text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">ಕನ್ನಡ</button>
-        </div>
+      <!-- Language Dropdown -->
+      <div class="dropdown">
+        <button id="btn-lang-dropdown" class="btn sl-nav-chip dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Language">
+          <i class="bi bi-globe2 text-secondary"></i>
+          <span id="active-lang-label" data-no-i18n>English</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end sl-dropdown-menu">
+          <li class="dropdown-header small text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">Interface Language</li>
+          <li>
+            <button type="button" data-lang="en" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn active">
+              <span data-no-i18n>English</span>
+              <i class="bi bi-check2 text-primary sl-lang-check"></i>
+            </button>
+          </li>
+          <li>
+            <button type="button" data-lang="hi" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+              <span data-no-i18n>हिन्दी (Hindi)</span>
+              <i class="bi bi-check2 text-primary sl-lang-check d-none"></i>
+            </button>
+          </li>
+          <li>
+            <button type="button" data-lang="kn" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+              <span data-no-i18n>ಕನ್ನಡ (Kannada)</span>
+              <i class="bi bi-check2 text-primary sl-lang-check d-none"></i>
+            </button>
+          </li>
+        </ul>
       </div>
     </div>
   </header>
 
   <!-- Main Teacher Sign-In Card -->
   <main class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-4">
-    <div class="sl-teacher-card w-100" style="max-width: 460px;">
+    <div class="sl-teacher-card w-100" style="max-width: 440px;">
 
-      <!-- Teal & Sky Banner -->
+      <!-- Clean Teal & Sky Banner -->
       <div class="sl-teacher-banner p-4">
         <div class="d-flex align-items-center justify-content-between gap-2">
-          <span data-t="badge" class="badge rounded-pill bg-white bg-opacity-25 text-white px-3 py-2">Fast 2-Tap Teacher Sign In</span>
-          <button id="fill-demo-btn" type="button" class="btn btn-light btn-sm fw-bold">
-            <i class="bi bi-magic me-1"></i>Demo: T-01
+          <span class="badge rounded-pill bg-white bg-opacity-25 text-white px-3 py-2">
+            <i class="bi bi-easel2 me-1"></i>Faculty Sign In
+          </span>
+          <button id="fill-demo-btn" type="button" class="btn btn-light btn-sm fw-semibold">
+            <i class="bi bi-magic me-1"></i>Demo Fill
           </button>
         </div>
-        <h1 data-t="heading" class="h3 fw-bold mt-3 mb-1">Welcome Back, Teacher!</h1>
-        <p data-t="sub" class="small mb-0 opacity-75">Sign in with your school-domain Username &amp; Password — your school is detected automatically.</p>
+        <h1 class="h3 fw-bold mt-3 mb-1">Welcome Back, Teacher</h1>
+        <p class="small mb-0 opacity-75">Sign in with your school-domain username and password.</p>
       </div>
 
       <form id="teacher-login-form" class="p-4 d-flex flex-column gap-3" novalidate>
@@ -130,49 +181,42 @@
         </div>
 
         <div>
-          <label for="teacher-ident" data-t="identLbl" class="form-label small fw-bold text-secondary mb-1">Teacher Username (Mapped to School Domain)</label>
+          <label for="teacher-ident" class="form-label small fw-semibold text-dark mb-1">School-Domain Username</label>
           <div class="input-group">
             <span class="input-group-text bg-light text-info"><i class="bi bi-person-badge"></i></span>
             <input id="teacher-ident" type="text" autocomplete="username" required
-                   class="form-control font-monospace fw-semibold"
+                   class="form-control"
                    placeholder="t-01@ghps-indiranagar.shikshalite.in" />
           </div>
-          <div class="form-text" style="font-size: 0.74rem;">No school selection needed — your school domain automatically routes you to the right school (multi-school supported).</div>
         </div>
 
         <div>
           <div class="d-flex align-items-center justify-content-between mb-1">
-            <label for="teacher-pin" data-t="pinLbl" class="form-label small fw-bold text-secondary mb-0">Password / Classroom PIN</label>
-            <div class="d-flex align-items-center gap-3">
-              <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold" style="color: #0f766e;">Forgot Password?</button>
-              <button id="toggle-pass-btn" type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none fw-semibold">Show</button>
-            </div>
+            <label for="teacher-pin" class="form-label small fw-semibold text-dark mb-0">Password / PIN</label>
+            <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="color: #0f766e;">Forgot Password?</button>
           </div>
           <div class="input-group">
             <span class="input-group-text bg-light text-info"><i class="bi bi-key"></i></span>
             <input id="teacher-pin" type="password" autocomplete="current-password" required
-                   class="form-control font-monospace fw-bold" placeholder="••••" />
-          </div>
-          <div class="d-flex align-items-center justify-content-between mt-1 small text-muted" style="font-size: 0.75rem;">
-            <span data-t="pinHint">Default starter PIN: <code class="text-dark fw-bold">1234</code></span>
-            <button id="clear-pin-btn" type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold" style="color: #0f766e;">Clear</button>
+                   class="form-control" placeholder="Enter password or PIN" />
+            <button id="toggle-pass-btn" type="button" class="btn btn-outline-secondary" title="Show or hide password" aria-label="Show or hide password">
+              <i class="bi bi-eye"></i>
+            </button>
           </div>
         </div>
 
         <div id="login-error" class="alert alert-danger py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
         <div id="login-success" class="alert alert-success py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
 
-        <button id="login-submit-btn" type="submit" class="btn btn-teacher-primary py-2 px-4 rounded-3 shadow-sm">
-          <span data-t="cta">Open Classroom Dashboard →</span>
+        <button id="login-submit-btn" type="submit" class="btn btn-teacher-primary py-2 px-4 rounded-3 shadow-sm mt-1">
+          Sign In <i class="bi bi-arrow-right ms-1"></i>
         </button>
-
-
       </form>
     </div>
   </main>
 
   <footer class="py-3 text-center small text-muted">
-    Works offline inside classrooms • ShikshaLite Teacher Portal
+    ShikshaLite by Rabsen • Classroom Portal
   </footer>
 
   <!-- Native Bootstrap 5.3 Forgot Password Modal -->
@@ -241,7 +285,7 @@
     </div>
   </div>
 
-  <!-- Local-first Bootstrap 5.3.9 JS Bundle (auto-falls back to jsDelivr CDN) -->
+  <!-- Local-first Bootstrap 5.3.9 JS Bundle & Localization Engine -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
   <script src="/static/i18n.js"></script>
@@ -276,20 +320,6 @@
           .replaceAll('>', '&gt;')
           .replaceAll('"', '&quot;')
           .replaceAll("'", '&#39;');
-      }
-
-      if (!IS_HTTP) {
-        const FILE_LINK_MAP = {
-          '/': 'index.html',
-          '/login/admin': 'login_admin.html',
-          '/login/management': 'login_management.html',
-          '/login/teacher': 'login_teacher.html',
-          '/login/student': 'login_student.html',
-        };
-        document.querySelectorAll('a[href]').forEach((a) => {
-          const raw = (a.getAttribute('href') || '').split('?')[0].replace(/\/+$/, '') || '/';
-          if (FILE_LINK_MAP[raw]) a.setAttribute('href', FILE_LINK_MAP[raw]);
-        });
       }
 
       async function resolveLiveApiBase() {
@@ -365,11 +395,6 @@
           if (userInp && data.email_domain) {
             userInp.placeholder = `t-01@${data.email_domain}`;
           }
-          document.querySelectorAll('a[href^="/login/"]').forEach((a) => {
-            const href = a.getAttribute('href') || '';
-            const m = href.match(/^\/login\/(management|teacher|student)(\?.*)?$/i);
-            if (m) a.setAttribute('href', `/${data.slug}/login/${m[1].toLowerCase()}${m[2] || ''}`);
-          });
           if ((data.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
             if (errEl) {
               errEl.textContent = `Access for ${data.short_name} is currently paused by the Main Admin Team.`;
@@ -383,24 +408,18 @@
 
       const DEFAULT_LAUNCH_TARGET = 'prototype';
 
-      // Full-page EN/HI/KN translation & localized digits managed by /static/i18n.js
-
-      document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
+      document.getElementById('toggle-pass-btn')?.addEventListener('click', () => {
         const inp = document.getElementById('teacher-pin');
+        const btn = document.getElementById('toggle-pass-btn');
         const show = inp.type !== 'text';
         inp.type = show ? 'text' : 'password';
-        e.target.textContent = show ? 'Hide' : 'Show';
+        if (btn) btn.innerHTML = show ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
       });
 
       document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
         const dom = BOUND_SCHOOL?.email_domain || 'ghps-indiranagar.shikshalite.in';
         document.getElementById('teacher-ident').value = `t-01@${dom}`;
         document.getElementById('teacher-pin').value = '1234';
-      });
-
-      document.getElementById('clear-pin-btn')?.addEventListener('click', () => {
-        document.getElementById('teacher-pin').value = '';
-        document.getElementById('teacher-pin').focus();
       });
 
       function buildSlugDest(data, target, overrideSlug = '') {
@@ -490,6 +509,7 @@
         }
 
         btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Signing in…';
         try {
           await apiReadyPromise;
           const res = await fetch(`${API_BASE}/auth/login`, {
@@ -512,6 +532,7 @@
           errEl.textContent = ex.message || 'Could not reach the server.';
           errEl.classList.remove('d-none');
           btn.disabled = false;
+          btn.innerHTML = 'Sign In <i class="bi bi-arrow-right ms-1"></i>';
         }
       });
 

@@ -3,72 +3,101 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Rabsen • ShikshaLite — Main Admin Control Center Login</title>
+  <title>ShikshaLite by Rabsen — System Admin Login</title>
   <!-- Local-first Bootstrap 5.3.9 & Bootstrap Icons 1.13.2 (100% offline with /static/vendor; auto-falls back to jsDelivr CDN) -->
   <link id="bs-css" rel="stylesheet" href="/static/vendor/bootstrap.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
   <style>
-    :root {
-      --sl-admin-bg: #060b16;
-      --sl-admin-card: #0b1324;
-      --sl-admin-panel: #0e1930;
-      --sl-admin-border: #1e293b;
-      --sl-admin-emerald: #10b981;
-    }
     body {
       min-height: 100vh;
-      background-color: var(--sl-admin-bg);
-      background-image:
-        linear-gradient(to right, rgba(99, 102, 241, 0.08) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(16, 185, 129, 0.07) 1px, transparent 1px);
-      background-size: 36px 36px;
+      background: radial-gradient(circle at 15% 15%, #111c38 0%, #070d1b 55%, #050914 100%);
       color: #f1f5f9;
       display: flex;
       flex-direction: column;
     }
     .sl-topbar {
-      background: rgba(8, 15, 31, 0.92);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--sl-admin-border);
+      background: rgba(9, 16, 32, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
     }
     .sl-brand-mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 0.65rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 0.75rem;
       background: linear-gradient(135deg, #6366f1, #10b981);
       color: #020617;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       font-weight: 800;
-      font-size: 0.9rem;
+      font-size: 0.92rem;
       flex-shrink: 0;
     }
-    .sl-console-card {
-      background-color: var(--sl-admin-card);
-      border: 1px solid var(--sl-admin-border);
+    .sl-nav-chip {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 0.65rem;
+      color: #e2e8f0;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.4rem 0.78rem;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .sl-nav-chip:hover, .sl-nav-chip:focus, .sl-nav-chip.show {
+      background: rgba(30, 41, 59, 0.95);
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #ffffff;
+    }
+    .sl-dropdown-menu {
+      background: #0d162b;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 0.85rem;
+      padding: 0.35rem;
+      min-width: 210px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+    }
+    .sl-dropdown-menu .dropdown-item {
+      border-radius: 0.55rem;
+      font-size: 0.83rem;
+      padding: 0.48rem 0.72rem;
+      color: #e2e8f0;
+    }
+    .sl-dropdown-menu .dropdown-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #ffffff;
+    }
+    .sl-dropdown-menu .dropdown-item.active {
+      background: rgba(16, 185, 129, 0.16);
+      color: #6ee7b7;
+      font-weight: 700;
+    }
+    .sl-auth-card {
+      background: #0b1324;
+      border: 1px solid rgba(148, 163, 184, 0.16);
       border-radius: 1.5rem;
       overflow: hidden;
-      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
     }
-    .sl-telemetry-col {
-      background: linear-gradient(180deg, #0e1930 0%, #081020 100%);
-      border-bottom: 1px solid var(--sl-admin-border);
+    .sl-info-pane {
+      background: linear-gradient(160deg, #0f1b36 0%, #091122 100%);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
     }
     @media (min-width: 992px) {
-      .sl-telemetry-col {
+      .sl-info-pane {
         border-bottom: 0;
-        border-right: 1px solid var(--sl-admin-border);
+        border-right: 1px solid rgba(148, 163, 184, 0.14);
       }
     }
-    .sl-metric-row {
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid var(--sl-admin-border);
-      border-radius: 0.8rem;
-      padding: 0.7rem 0.95rem;
-      font-size: 0.78rem;
+    .sl-feature-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 0.85rem;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(148, 163, 184, 0.1);
     }
     .sl-dot {
       width: 8px;
@@ -76,31 +105,23 @@
       border-radius: 50%;
       display: inline-block;
     }
-    .sl-dot.pulse {
-      animation: slPulse 1.8s infinite;
-    }
+    .sl-dot.pulse { animation: slPulse 1.8s infinite; }
     @keyframes slPulse {
-      0% { opacity: 1; }
+      0%, 100% { opacity: 1; }
       50% { opacity: 0.35; }
-      100% { opacity: 1; }
     }
-    .sl-target-tile {
-      border: 1px solid var(--sl-admin-border);
-      background: rgba(15, 23, 42, 0.75);
-      border-radius: 0.75rem;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background-color 0.15s ease;
+    .form-control, .input-group-text {
+      border-color: rgba(148, 163, 184, 0.22);
     }
-    .sl-target-tile:has(input:checked) {
-      border-color: rgba(16, 185, 129, 0.6);
-      background: rgba(16, 185, 129, 0.12);
-      color: #a7f3d0;
+    .form-control:focus {
+      border-color: #10b981;
+      box-shadow: 0 0 0 0.2rem rgba(16, 185, 129, 0.18);
     }
     .btn-admin-submit {
       background: linear-gradient(90deg, #10b981, #2dd4bf);
       border: 0;
       color: #020617;
-      font-weight: 800;
+      font-weight: 700;
     }
     .btn-admin-submit:hover {
       background: linear-gradient(90deg, #34d399, #5eead4);
@@ -110,176 +131,181 @@
 </head>
 <body>
 
-  <!-- Top Console Strip -->
-  <header class="sl-topbar py-2 px-3 px-md-4">
+  <!-- Clean Top Header -->
+  <header class="sl-topbar py-2 px-3 px-lg-4">
     <div class="container-fluid d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2 text-white">
         <span class="sl-brand-mark" data-no-i18n>SL</span>
-        <span class="lh-sm">
-          <span class="d-block fw-bold small">Rabsen · ShikshaLite <span class="text-success font-monospace" data-no-i18n>/ROOT</span></span>
-          <span class="d-block text-secondary" style="font-size: 0.72rem;">Central Infrastructure &amp; Multi-School Provisioning</span>
-        </span>
+        <div class="lh-sm">
+          <div class="fw-bold small text-white">ShikshaLite <span class="text-secondary fw-normal">by Rabsen</span></div>
+          <div class="text-secondary" style="font-size: 0.72rem;">Central Administration</div>
+        </div>
       </div>
-      <div class="d-flex flex-wrap align-items-center gap-2 small">
-        <span id="db-live-pill" class="badge rounded-pill text-bg-dark border border-secondary-subtle px-3 py-2 font-monospace d-inline-flex align-items-center gap-2">
+
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <!-- Live Database Status -->
+        <span id="db-live-pill" class="badge rounded-pill text-bg-dark border border-secondary-subtle px-3 py-2 d-inline-flex align-items-center gap-2">
           <span class="sl-dot bg-warning pulse"></span>
           <span>Checking PostgreSQL…</span>
         </span>
-        <div class="btn-group btn-group-sm bg-dark p-1 rounded-3 border border-secondary-subtle" role="group" aria-label="Language">
-          <button type="button" data-lang="en" data-active-class="btn-success text-dark" data-inactive-class="btn-dark text-secondary" class="btn btn-sm fw-bold sl-lang-btn">EN</button>
-          <button type="button" data-lang="hi" data-active-class="btn-success text-dark" data-inactive-class="btn-dark text-secondary" class="btn btn-sm fw-bold sl-lang-btn">हिन्दी</button>
-          <button type="button" data-lang="kn" data-active-class="btn-success text-dark" data-inactive-class="btn-dark text-secondary" class="btn btn-sm fw-bold sl-lang-btn">ಕನ್ನಡ</button>
+
+        <!-- Cross-Role Portals Dropdown -->
+        <div class="dropdown">
+          <button class="btn sl-nav-chip dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-grid text-success"></i>
+            <span>Portals</span>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end sl-dropdown-menu">
+            <li class="dropdown-header small text-uppercase fw-bold text-secondary" style="font-size: 0.68rem;">School Login Portals</li>
+            <li><a class="dropdown-item" href="/login/management"><i class="bi bi-building text-primary me-2"></i>Management Portal</a></li>
+            <li><a class="dropdown-item" href="/login/teacher"><i class="bi bi-easel2 text-info me-2"></i>Teacher Portal</a></li>
+            <li><a class="dropdown-item" href="/login/student"><i class="bi bi-mortarboard text-warning me-2"></i>Student Portal</a></li>
+          </ul>
+        </div>
+
+        <!-- Language Dropdown -->
+        <div class="dropdown">
+          <button id="btn-lang-dropdown" class="btn sl-nav-chip dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Language">
+            <i class="bi bi-globe2 text-secondary"></i>
+            <span id="active-lang-label" data-no-i18n>English</span>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end sl-dropdown-menu">
+            <li class="dropdown-header small text-uppercase fw-bold text-secondary" style="font-size: 0.68rem;">Interface Language</li>
+            <li>
+              <button type="button" data-lang="en" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn active">
+                <span data-no-i18n>English</span>
+                <i class="bi bi-check2 text-success sl-lang-check"></i>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-lang="hi" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+                <span data-no-i18n>हिन्दी (Hindi)</span>
+                <i class="bi bi-check2 text-success sl-lang-check d-none"></i>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-lang="kn" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+                <span data-no-i18n>ಕನ್ನಡ (Kannada)</span>
+                <i class="bi bi-check2 text-success sl-lang-check d-none"></i>
+              </button>
+            </li>
+          </ul>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- Main Centered Console Panel -->
-  <main class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-5">
-    <div class="container" style="max-width: 960px;">
-      <div class="sl-console-card">
+  <!-- Centered Admin Sign-In Card -->
+  <main class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-4 py-md-5">
+    <div class="container" style="max-width: 900px;">
+      <div class="sl-auth-card">
         <div class="row g-0">
 
-          <!-- Left: System Telemetry & Security Brief -->
-          <div class="col-lg-5 sl-telemetry-col p-4 p-md-5 d-flex flex-column justify-content-between gap-4">
+          <!-- Left: Concise Governance Overview -->
+          <div class="col-lg-5 sl-info-pane p-4 p-md-5 d-flex flex-column justify-content-between gap-4">
             <div class="d-flex flex-column gap-4">
               <div>
-                <span class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle font-monospace text-uppercase px-3 py-2">
+                <span class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle px-3 py-2">
                   <i class="bi bi-shield-lock-fill me-1"></i>Main Admin Team Only
                 </span>
               </div>
 
               <div>
-                <h1 class="h3 fw-bold text-white mb-2">System Control Access</h1>
+                <h1 class="h3 fw-bold text-white mb-2">System Control Center</h1>
                 <p class="small text-secondary mb-0 lh-base">
-                  Restricted portal for the ShikshaLite core administration team. Provision schools, manage tenant isolation, and govern platform-wide access grants.
+                  Manage multi-school provisioning, role governance, and platform security from one unified console.
                 </p>
               </div>
 
-              <div class="d-flex flex-column gap-2 font-monospace">
-                <div class="sl-metric-row d-flex align-items-center justify-content-between">
-                  <span class="text-secondary">AUTH_ENGINE</span>
-                  <span class="text-success fw-bold">PBKDF2-SHA256</span>
+              <div class="d-flex flex-column gap-2 small">
+                <div class="sl-feature-item">
+                  <i class="bi bi-buildings text-success fs-5"></i>
+                  <div>
+                    <div class="fw-semibold text-white">Multi-School Provisioning</div>
+                    <div class="text-secondary" style="font-size: 0.76rem;">Active Schools: <strong id="telemetry-schools" class="text-light">—</strong></div>
+                  </div>
                 </div>
-                <div class="sl-metric-row d-flex align-items-center justify-content-between">
-                  <span class="text-secondary">DATABASE_TENANTS</span>
-                  <span id="telemetry-schools" class="text-info fw-bold">—</span>
-                </div>
-                <div class="sl-metric-row d-flex align-items-center justify-content-between">
-                  <span class="text-secondary">AUDIT_SCOPE</span>
-                  <span class="text-warning fw-bold">22 PG TABLES</span>
+                <div class="sl-feature-item">
+                  <i class="bi bi-shield-check text-info fs-5"></i>
+                  <div>
+                    <div class="fw-semibold text-white">Tenant Isolation &amp; Audits</div>
+                    <div class="text-secondary" style="font-size: 0.76rem;">Encrypted sessions &amp; full activity audit trails</div>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div class="pt-3 border-top border-secondary-subtle text-secondary" style="font-size: 0.74rem;">
-              All admin sign-ins create 7-day revocable tokens in <code class="text-light">auth_sessions</code>. Never share master credentials with school staff.
+              <i class="bi bi-info-circle me-1"></i>Restricted to authorized ShikshaLite administrators.
             </div>
           </div>
 
-          <!-- Right: Admin Credentials Form -->
+          <!-- Right: Clean Sign-In Form -->
           <div class="col-lg-7 p-4 p-md-5">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-4">
               <div>
-                <h2 class="h4 fw-bold text-white mb-0">Authenticate Operator</h2>
-                <div class="small text-secondary mt-1">Sign in to open <code class="text-success">/admin</code></div>
+                <h2 class="h4 fw-bold text-white mb-1">Admin Sign In</h2>
+                <div class="small text-secondary">Enter your administrator credentials to continue</div>
               </div>
-              <button id="fill-demo-btn" type="button" class="btn btn-outline-success btn-sm font-monospace fw-semibold">
-                <i class="bi bi-magic me-1"></i>Fill Local Default
+              <button id="fill-demo-btn" type="button" class="btn btn-outline-success btn-sm fw-semibold text-nowrap">
+                <i class="bi bi-magic me-1"></i>Demo Fill
               </button>
             </div>
 
             <form id="admin-login-form" class="d-flex flex-column gap-3" novalidate>
               <div>
-                <label for="admin-email" class="form-label small fw-bold text-uppercase text-secondary mb-1">Admin Username, Email, or Mobile</label>
+                <label for="admin-email" class="form-label small fw-semibold text-light mb-1">Username, Email, or Mobile</label>
                 <div class="input-group">
-                  <span class="input-group-text bg-body-tertiary border-secondary-subtle text-secondary"><i class="bi bi-person-badge"></i></span>
+                  <span class="input-group-text bg-body-tertiary text-secondary"><i class="bi bi-person"></i></span>
                   <input id="admin-email" type="text" autocomplete="username" required
-                         class="form-control font-monospace bg-body-tertiary border-secondary-subtle text-white"
-                         placeholder="admin or admin@shikshalite.in" />
+                         class="form-control bg-body-tertiary text-white"
+                         placeholder="admin@shikshalite.in" />
                 </div>
               </div>
 
               <div>
                 <div class="d-flex align-items-center justify-content-between mb-1">
-                  <label for="admin-password" class="form-label small fw-bold text-uppercase text-secondary mb-0">Master Password</label>
-                  <div class="d-flex align-items-center gap-3">
-                    <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none fw-semibold">Forgot Password?</button>
-                    <button id="toggle-pass-btn" type="button" class="btn btn-link btn-sm p-0 text-info text-decoration-none fw-semibold">Show</button>
-                  </div>
+                  <label for="admin-password" class="form-label small fw-semibold text-light mb-0">Password</label>
+                  <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none fw-semibold">Forgot Password?</button>
                 </div>
                 <div class="input-group">
-                  <span class="input-group-text bg-body-tertiary border-secondary-subtle text-secondary"><i class="bi bi-key"></i></span>
+                  <span class="input-group-text bg-body-tertiary text-secondary"><i class="bi bi-lock"></i></span>
                   <input id="admin-password" type="password" autocomplete="current-password" required
-                         class="form-control font-monospace bg-body-tertiary border-secondary-subtle text-white"
-                         placeholder="••••••••••••" />
+                         class="form-control bg-body-tertiary text-white"
+                         placeholder="Enter password" />
+                  <button id="toggle-pass-btn" type="button" class="btn btn-outline-secondary" title="Show or hide password" aria-label="Show or hide password">
+                    <i class="bi bi-eye"></i>
+                  </button>
                 </div>
               </div>
 
-              <div>
-                <label for="admin-pin" class="form-label small fw-bold text-uppercase text-secondary mb-1">4-Digit Security PIN</label>
-                <div class="input-group">
-                  <span class="input-group-text bg-body-tertiary border-secondary-subtle text-secondary"><i class="bi bi-shield-check"></i></span>
-                  <input id="admin-pin" type="password" inputmode="numeric" maxlength="6"
-                         class="form-control font-monospace bg-body-tertiary border-secondary-subtle text-white"
-                         style="letter-spacing: 0.35em;" placeholder="2026" />
+              <div class="row g-3">
+                <div class="col-sm-5">
+                  <label for="admin-pin" class="form-label small fw-semibold text-light mb-1">Security PIN</label>
+                  <div class="input-group">
+                    <span class="input-group-text bg-body-tertiary text-secondary"><i class="bi bi-key"></i></span>
+                    <input id="admin-pin" type="password" inputmode="numeric" maxlength="6"
+                           class="form-control font-monospace bg-body-tertiary text-white"
+                           placeholder="2026" />
+                  </div>
                 </div>
-              </div>
-
-              <!-- Workspace Launch Target Selector -->
-              <div>
-                <div class="small fw-bold text-uppercase text-secondary mb-2">Launch Workspace</div>
-                <div class="row g-2">
-                  <div class="col-4">
-                    <label class="sl-target-tile p-2 d-flex align-items-center justify-content-center gap-1 small fw-bold text-center w-100">
-                      <input type="radio" name="launch_target" value="admin" checked class="form-check-input m-0" />
-                      <span>Admin Portal</span>
-                    </label>
-                  </div>
-                  <div class="col-4">
-                    <label class="sl-target-tile p-2 d-flex align-items-center justify-content-center gap-1 small fw-bold text-center w-100">
-                      <input type="radio" name="launch_target" value="prototype" class="form-check-input m-0" />
-                      <span>Dashboard</span>
-                    </label>
-                  </div>
-                  <div class="col-4">
-                    <label class="sl-target-tile p-2 d-flex align-items-center justify-content-center gap-1 small fw-bold text-center w-100">
-                      <input type="radio" name="launch_target" value="app" class="form-check-input m-0" />
-                      <span>Web App</span>
-                    </label>
-                  </div>
+                <div class="col-sm-7">
+                  <label for="admin-target-select" class="form-label small fw-semibold text-light mb-1">Open Workspace</label>
+                  <select id="admin-target-select" class="form-select bg-body-tertiary text-white">
+                    <option value="admin" selected>Main Admin Portal</option>
+                    <option value="prototype">School Dashboard</option>
+                    <option value="app">Web App</option>
+                  </select>
                 </div>
               </div>
 
               <div id="login-error" class="alert alert-danger py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
               <div id="login-success" class="alert alert-success py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
 
-              <button id="login-submit-btn" type="submit" class="btn btn-admin-submit py-2 px-4 rounded-3 shadow-sm mt-1">
-                Verify &amp; Enter Main Admin Portal <i class="bi bi-arrow-right ms-1"></i>
+              <button id="login-submit-btn" type="submit" class="btn btn-admin-submit py-2 px-4 rounded-3 shadow-sm mt-2">
+                Sign In <i class="bi bi-arrow-right ms-1"></i>
               </button>
             </form>
-
-            <!-- Cross-Role Links -->
-            <div class="mt-4 pt-3 border-top border-secondary-subtle">
-              <div class="small fw-bold text-uppercase text-secondary mb-2" style="font-size: 0.7rem;">Switch Login Portal</div>
-              <div class="row g-2 text-center">
-                <div class="col-4">
-                  <a href="/login/management" class="btn btn-outline-secondary btn-sm w-100 fw-semibold text-light">
-                    <i class="bi bi-building me-1"></i>Management
-                  </a>
-                </div>
-                <div class="col-4">
-                  <a href="/login/teacher" class="btn btn-outline-secondary btn-sm w-100 fw-semibold text-light">
-                    <i class="bi bi-easel2 me-1"></i>Teacher
-                  </a>
-                </div>
-                <div class="col-4">
-                  <a href="/login/student" class="btn btn-outline-secondary btn-sm w-100 fw-semibold text-light">
-                    <i class="bi bi-mortarboard me-1"></i>Student
-                  </a>
-                </div>
-              </div>
-            </div>
           </div>
 
         </div>
@@ -287,8 +313,8 @@
     </div>
   </main>
 
-  <footer class="py-3 px-3 text-center text-secondary font-monospace border-top border-secondary-subtle" style="font-size: 0.74rem;">
-    ShikshaLite Main Admin Console • Local Default: admin@shikshalite.in / Admin@123 / PIN 2026
+  <footer class="py-3 px-3 text-center small text-secondary">
+    ShikshaLite by Rabsen • Main Admin Console
   </footer>
 
   <!-- Native Bootstrap 5.3 Forgot Password Modal -->
@@ -339,7 +365,7 @@
     </div>
   </div>
 
-  <!-- Local-first Bootstrap 5.3.9 JS Bundle (auto-falls back to jsDelivr CDN) -->
+  <!-- Local-first Bootstrap 5.3.9 JS Bundle & Localization Engine -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
   <script src="/static/i18n.js"></script>
@@ -370,7 +396,6 @@
 
       if (!IS_HTTP) {
         const FILE_LINK_MAP = {
-          '/': 'index.html',
           '/login/admin': 'login_admin.html',
           '/login/management': 'login_management.html',
           '/login/teacher': 'login_teacher.html',
@@ -410,9 +435,9 @@
       const apiReadyPromise = resolveLiveApiBase();
 
       const urlTarget = (new URLSearchParams(window.location.search).get('target') || '').trim().toLowerCase();
-      if (['admin', 'prototype', 'app'].includes(urlTarget)) {
-        const radio = document.querySelector(`input[name="launch_target"][value="${urlTarget}"]`);
-        if (radio) radio.checked = true;
+      const targetSel = document.getElementById('admin-target-select');
+      if (targetSel && ['admin', 'prototype', 'app'].includes(urlTarget)) {
+        targetSel.value = urlTarget;
       }
 
       async function checkHealth() {
@@ -423,19 +448,22 @@
           const res = await fetch(`${API_BASE}/admin/overview`, { cache: 'no-store' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
-          pill.innerHTML = `<span class="sl-dot bg-success"></span><span>PG ONLINE • ${data.school_count} SCHOOL(S)</span>`;
-          if (tel) tel.textContent = `${data.active_schools}/${data.school_count} ACTIVE`;
+          pill.innerHTML = `<span class="sl-dot bg-success"></span><span>PostgreSQL Online • ${data.school_count} School(s)</span>`;
+          if (tel) tel.textContent = `${data.active_schools} / ${data.school_count} Active`;
+          window.SL_I18N?.apply(document.body);
         } catch (_) {
-          pill.innerHTML = `<span class="sl-dot bg-danger"></span><span>BACKEND OFFLINE</span>`;
-          if (tel) tel.textContent = 'UNREACHABLE';
+          pill.innerHTML = `<span class="sl-dot bg-danger"></span><span>Backend Offline</span>`;
+          if (tel) tel.textContent = 'Unreachable';
+          window.SL_I18N?.apply(document.body);
         }
       }
 
-      document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
+      document.getElementById('toggle-pass-btn')?.addEventListener('click', () => {
         const inp = document.getElementById('admin-password');
+        const btn = document.getElementById('toggle-pass-btn');
         const showing = inp.type === 'text';
         inp.type = showing ? 'password' : 'text';
-        e.target.textContent = showing ? 'Show' : 'Hide';
+        if (btn) btn.innerHTML = showing ? '<i class="bi bi-eye"></i>' : '<i class="bi bi-eye-slash"></i>';
       });
 
       document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
@@ -463,7 +491,7 @@
         }
 
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Authenticating…';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Signing in…';
         try {
           await apiReadyPromise;
           const res = await fetch(`${API_BASE}/auth/login`, {
@@ -475,7 +503,7 @@
           if (!res.ok) throw new Error(data.detail || `Login failed (HTTP ${res.status})`);
 
           localStorage.setItem('shikshalite_auth_session', JSON.stringify(data));
-          const target = document.querySelector('input[name="launch_target"]:checked')?.value || 'admin';
+          const target = document.getElementById('admin-target-select')?.value || 'admin';
           const tokQuery = `role=management&auth_token=${encodeURIComponent(data.token || '')}`;
           const webOrigin = IS_HTTP ? '' : (BACKEND_ORIGIN || 'http://localhost');
           let dest = IS_HTTP ? (data.redirect_url || '/admin') : `${webOrigin}/admin?auth_token=${encodeURIComponent(data.token || '')}`;
@@ -487,19 +515,19 @@
             dest = baseApp.endsWith('/app')
               ? `${baseApp.replace(/\/app$/, '')}/${slug}/app${appQ}`
               : `${baseApp}/${slug}/dashboard${appQ}`;
-            destLabel = baseApp.endsWith('/app') ? `Web App (/${slug}/app)` : `Web App (/${slug}/dashboard)`;
+            destLabel = 'Web App';
           } else if (target === 'prototype') {
             dest = `${webOrigin}/${slug}/dashboard?${tokQuery}`;
-            destLabel = `School Dashboard (/${slug}/dashboard)`;
+            destLabel = 'School Dashboard';
           }
-          okEl.textContent = `Authenticated as ${data.display_name}. Opening ${destLabel}…`;
+          okEl.textContent = `Welcome, ${data.display_name}. Opening ${destLabel}…`;
           okEl.classList.remove('d-none');
-          setTimeout(() => { window.location.href = dest; }, 450);
+          setTimeout(() => { window.location.href = dest; }, 400);
         } catch (ex) {
           errEl.textContent = ex.message || 'Could not reach the authentication server.';
           errEl.classList.remove('d-none');
           btn.disabled = false;
-          btn.innerHTML = 'Verify &amp; Enter Main Admin Portal <i class="bi bi-arrow-right ms-1"></i>';
+          btn.innerHTML = 'Sign In <i class="bi bi-arrow-right ms-1"></i>';
         }
       });
 

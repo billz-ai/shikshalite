@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ShikshaLite by Rabsen — Student &amp; Parent Portal Login</title>
+  <title>ShikshaLite by Rabsen — Student &amp; Parent Login</title>
   <!-- Local-first Bootstrap 5.3.9 & Bootstrap Icons 1.13.2 (100% offline with /static/vendor; auto-falls back to jsDelivr CDN) -->
   <link id="bs-css" rel="stylesheet" href="/static/vendor/bootstrap.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
@@ -12,28 +12,65 @@
   <style>
     body {
       min-height: 100vh;
-      background: linear-gradient(135deg, #fffbeb 0%, #ffffff 48%, #ecfdf5 100%);
+      background: linear-gradient(145deg, #fffbeb 0%, #f8fafc 48%, #ecfdf5 100%);
       color: #0f172a;
       display: flex;
       flex-direction: column;
     }
     .sl-student-mark {
-      width: 42px;
-      height: 42px;
-      border-radius: 0.9rem;
+      width: 38px;
+      height: 38px;
+      border-radius: 0.75rem;
       background: linear-gradient(135deg, #d97706, #10b981);
       color: #ffffff;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.2rem;
-      box-shadow: 0 8px 18px -8px rgba(217, 119, 6, 0.55);
+      font-size: 1.1rem;
+      box-shadow: 0 6px 16px -6px rgba(217, 119, 6, 0.5);
+    }
+    .sl-nav-chip {
+      background: #ffffff;
+      border: 1px solid #dbe2ea;
+      border-radius: 0.65rem;
+      color: #1e293b;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.4rem 0.78rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .sl-nav-chip:hover, .sl-nav-chip:focus, .sl-nav-chip.show {
+      background: #f8fafc;
+      border-color: #d97706;
+      color: #0f172a;
+    }
+    .sl-dropdown-menu {
+      border: 1px solid #e2e8f0;
+      border-radius: 0.85rem;
+      padding: 0.35rem;
+      min-width: 195px;
+      box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.16) !important;
+    }
+    .sl-dropdown-menu .dropdown-item {
+      border-radius: 0.55rem;
+      font-size: 0.83rem;
+      padding: 0.46rem 0.72rem;
+    }
+    .sl-dropdown-menu .dropdown-item.active {
+      background: #fffbeb;
+      color: #92400e;
+      font-weight: 700;
     }
     .sl-student-card {
       background: #ffffff;
-      border: 1px solid #fde68a;
-      border-radius: 1.6rem;
-      box-shadow: 0 22px 52px -22px rgba(217, 119, 6, 0.2);
+      border: 1px solid #e2e8f0;
+      border-radius: 1.5rem;
+      overflow: hidden;
+      box-shadow: 0 22px 50px -24px rgba(217, 119, 6, 0.22);
+    }
+    .sl-student-banner {
+      background: linear-gradient(135deg, #92400e 0%, #d97706 55%, #059669 100%);
+      color: #ffffff;
     }
     .sl-slug-logo {
       width: 44px;
@@ -49,11 +86,7 @@
       overflow: hidden;
       flex-shrink: 0;
     }
-    .sl-slug-logo img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
+    .sl-slug-logo img { width: 100%; height: 100%; object-fit: cover; }
     .btn-student-primary {
       background: linear-gradient(90deg, #d97706, #059669);
       border: 0;
@@ -77,104 +110,114 @@
 </head>
 <body>
 
-  <!-- Top Bar -->
-  <header class="container py-3" style="max-width: 980px;">
+  <!-- Clean Top Header -->
+  <header class="container py-3" style="max-width: 960px;">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
       <div class="d-flex align-items-center gap-2">
         <span class="sl-student-mark"><i class="bi bi-mortarboard-fill"></i></span>
         <div class="lh-sm">
-          <div class="fw-bold text-dark">ShikshaLite <span class="badge bg-warning-subtle text-warning-emphasis text-uppercase ms-1" style="font-size: 0.62rem;">by Rabsen</span></div>
-          <div data-s="brandSub" class="small fw-semibold text-success">Student &amp; Parent Portal</div>
+          <div class="fw-bold text-dark">ShikshaLite <span class="fw-normal text-muted">by Rabsen</span></div>
+          <div class="small fw-semibold text-success" style="font-size: 0.74rem;">Student &amp; Parent Portal</div>
         </div>
       </div>
 
-      <div class="d-flex align-items-center gap-2">
-        <div class="btn-group btn-group-sm bg-white p-1 rounded-3 border shadow-sm" role="group" aria-label="Language">
-          <button type="button" data-lang="en" data-active-class="btn-success text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">EN</button>
-          <button type="button" data-lang="hi" data-active-class="btn-success text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">हिन्दी</button>
-          <button type="button" data-lang="kn" data-active-class="btn-success text-white" data-inactive-class="btn-light text-dark" class="btn btn-sm fw-bold sl-lang-btn">ಕನ್ನಡ</button>
-        </div>
+      <!-- Language Dropdown -->
+      <div class="dropdown">
+        <button id="btn-lang-dropdown" class="btn sl-nav-chip dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Language">
+          <i class="bi bi-globe2 text-secondary"></i>
+          <span id="active-lang-label" data-no-i18n>English</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end sl-dropdown-menu">
+          <li class="dropdown-header small text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">Interface Language</li>
+          <li>
+            <button type="button" data-lang="en" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn active">
+              <span data-no-i18n>English</span>
+              <i class="bi bi-check2 text-primary sl-lang-check"></i>
+            </button>
+          </li>
+          <li>
+            <button type="button" data-lang="hi" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+              <span data-no-i18n>हिन्दी (Hindi)</span>
+              <i class="bi bi-check2 text-primary sl-lang-check d-none"></i>
+            </button>
+          </li>
+          <li>
+            <button type="button" data-lang="kn" class="dropdown-item d-flex align-items-center justify-content-between gap-3 sl-lang-btn">
+              <span data-no-i18n>ಕನ್ನಡ (Kannada)</span>
+              <i class="bi bi-check2 text-primary sl-lang-check d-none"></i>
+            </button>
+          </li>
+        </ul>
       </div>
     </div>
   </header>
 
   <!-- Main Student / Parent Card -->
   <main class="flex-grow-1 d-flex align-items-center justify-content-center px-3 py-4">
-    <div class="sl-student-card w-100 p-4 p-md-5 d-flex flex-column gap-3" style="max-width: 500px;">
+    <div class="sl-student-card w-100" style="max-width: 450px;">
 
-      <!-- Welcome Header -->
-      <div class="d-flex align-items-start justify-content-between gap-3">
-        <div>
-          <span data-s="privacyPill" class="badge rounded-pill bg-success-subtle text-success-emphasis border border-success-subtle px-3 py-2">
+      <!-- Warm Amber & Emerald Banner -->
+      <div class="sl-student-banner p-4">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <span class="badge rounded-pill bg-white bg-opacity-25 text-white px-3 py-2">
             <i class="bi bi-shield-lock-fill me-1"></i>Grade-Only Privacy Active
           </span>
-          <h1 data-s="heading" class="h3 fw-bold text-dark mt-3 mb-1">Hello, Student &amp; Family!</h1>
-          <p data-s="sub" class="small text-muted mb-0">
-            Check grade reports, homework diary, notices, exam calendar, and PTM slots in one safe place.
-          </p>
+          <button id="fill-demo-btn" type="button" class="btn btn-light btn-sm fw-semibold">
+            <i class="bi bi-magic me-1"></i>Demo Fill
+          </button>
         </div>
-        <button id="fill-demo-btn" type="button" class="btn btn-warning btn-sm fw-bold text-nowrap">
-          <i class="bi bi-magic me-1"></i>Demo Fill
-        </button>
+        <h1 class="h3 fw-bold mt-3 mb-1">Hello, Student &amp; Family</h1>
+        <p class="small mb-0 opacity-75">Access grade reports, homework diary, notices, and PTM slots.</p>
       </div>
 
-      <!-- Dynamic School Branding Banner (Auto-populated on /{org_slug}/login/student) -->
-      <div id="slug-school-banner" class="d-none p-3 rounded-4 border bg-light d-flex align-items-center gap-3">
-        <div id="slug-school-logo" class="sl-slug-logo">SL</div>
-        <div class="min-w-0 flex-grow-1">
-          <div id="slug-school-name" class="fw-bold small text-dark text-truncate"></div>
-          <div id="slug-school-sub" class="text-muted text-truncate" style="font-size: 0.74rem;"></div>
+      <form id="student-login-form" class="p-4 d-flex flex-column gap-3" novalidate>
+        <!-- Dynamic School Branding Banner (Auto-populated on /{org_slug}/login/student) -->
+        <div id="slug-school-banner" class="d-none p-3 rounded-4 border bg-light d-flex align-items-center gap-3">
+          <div id="slug-school-logo" class="sl-slug-logo">SL</div>
+          <div class="min-w-0 flex-grow-1">
+            <div id="slug-school-name" class="fw-bold small text-dark text-truncate"></div>
+            <div id="slug-school-sub" class="text-muted text-truncate" style="font-size: 0.74rem;"></div>
+          </div>
         </div>
-      </div>
 
-      <form id="student-login-form" class="d-flex flex-column gap-3" novalidate>
         <div>
-          <label for="stu-email-user" data-s="emailUserLbl" class="form-label small fw-bold text-secondary mb-1">Student Username (Mapped to Email Address)</label>
+          <label for="stu-email-user" class="form-label small fw-semibold text-dark mb-1">Student Email Username</label>
           <div class="input-group">
             <span class="input-group-text bg-light text-warning-emphasis"><i class="bi bi-envelope"></i></span>
             <input id="stu-email-user" type="email" autocomplete="username" required
-                   class="form-control font-monospace fw-semibold"
+                   class="form-control"
                    placeholder="aarav.sharma.01@ghps-indiranagar.shikshalite.in" />
           </div>
-          <div class="form-text" style="font-size: 0.74rem;">No school selection needed — your email username automatically identifies your school and class.</div>
         </div>
 
         <div>
           <div class="d-flex align-items-center justify-content-between mb-1">
-            <label for="stu-secret" data-s="secretLbl" class="form-label small fw-bold text-secondary mb-0">Password (or DOB DDMMYYYY)</label>
-            <div class="d-flex align-items-center gap-3">
-              <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none fw-bold">Forgot Password?</button>
-              <button id="toggle-pass-btn" type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none fw-semibold">Show</button>
-            </div>
+            <label for="stu-secret" class="form-label small fw-semibold text-dark mb-0">Password or DOB (DDMMYYYY)</label>
+            <button id="open-forgot-btn" type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none fw-semibold">Forgot Password?</button>
           </div>
           <div class="input-group">
             <span class="input-group-text bg-light text-warning-emphasis"><i class="bi bi-key"></i></span>
             <input id="stu-secret" type="password" autocomplete="current-password" required
-                   class="form-control font-monospace fw-bold"
+                   class="form-control"
                    placeholder="Enter password or 8-digit DOB" />
+            <button id="toggle-pass-btn" type="button" class="btn btn-outline-secondary" title="Show or hide password" aria-label="Show or hide password">
+              <i class="bi bi-eye"></i>
+            </button>
           </div>
         </div>
 
         <div id="login-error" class="alert alert-danger py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
         <div id="login-success" class="alert alert-success py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
 
-        <button id="login-submit-btn" type="submit" class="btn btn-student-primary py-2 px-4 rounded-3 shadow-sm">
-          <span data-s="cta">View My Student Portal →</span>
+        <button id="login-submit-btn" type="submit" class="btn btn-student-primary py-2 px-4 rounded-3 shadow-sm mt-1">
+          Sign In <i class="bi bi-arrow-right ms-1"></i>
         </button>
       </form>
-
-      <!-- Reassurance Strip -->
-      <div class="alert alert-warning border-warning-subtle rounded-4 py-2 px-3 small mb-0 d-flex align-items-center gap-2">
-        <i class="bi bi-star-fill text-warning fs-5"></i>
-        <span data-s="feedbackNote">After exams, you can also share confidential teacher feedback directly with School Management.</span>
-      </div>
-
-
     </div>
   </main>
 
   <footer class="py-3 text-center small text-muted">
-    DPDP Act 2023 Compliant • Zero Ads • ShikshaLite Student Portal
+    DPDP Act 2023 Compliant • ShikshaLite Student Portal
   </footer>
 
   <!-- Native Bootstrap 5.3 Forgot Password Modal -->
@@ -243,7 +286,7 @@
     </div>
   </div>
 
-  <!-- Local-first Bootstrap 5.3.9 JS Bundle (auto-falls back to jsDelivr CDN) -->
+  <!-- Local-first Bootstrap 5.3.9 JS Bundle & Localization Engine -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
   <script src="/static/i18n.js"></script>
@@ -278,20 +321,6 @@
           .replaceAll('>', '&gt;')
           .replaceAll('"', '&quot;')
           .replaceAll("'", '&#39;');
-      }
-
-      if (!IS_HTTP) {
-        const FILE_LINK_MAP = {
-          '/': 'index.html',
-          '/login/admin': 'login_admin.html',
-          '/login/management': 'login_management.html',
-          '/login/teacher': 'login_teacher.html',
-          '/login/student': 'login_student.html',
-        };
-        document.querySelectorAll('a[href]').forEach((a) => {
-          const raw = (a.getAttribute('href') || '').split('?')[0].replace(/\/+$/, '') || '/';
-          if (FILE_LINK_MAP[raw]) a.setAttribute('href', FILE_LINK_MAP[raw]);
-        });
       }
 
       async function resolveLiveApiBase() {
@@ -367,11 +396,6 @@
           if (userInp && data.email_domain) {
             userInp.placeholder = `aarav.sharma.01@${data.email_domain}`;
           }
-          document.querySelectorAll('a[href^="/login/"]').forEach((a) => {
-            const href = a.getAttribute('href') || '';
-            const m = href.match(/^\/login\/(management|teacher|student)(\?.*)?$/i);
-            if (m) a.setAttribute('href', `/${data.slug}/login/${m[1].toLowerCase()}${m[2] || ''}`);
-          });
           if ((data.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') {
             if (errEl) {
               errEl.textContent = `Access for ${data.short_name} is currently paused by the Main Admin Team.`;
@@ -385,13 +409,12 @@
 
       const DEFAULT_LAUNCH_TARGET = 'prototype';
 
-      // Full-page EN/HI/KN translation & localized digits managed by /static/i18n.js
-
-      document.getElementById('toggle-pass-btn')?.addEventListener('click', (e) => {
+      document.getElementById('toggle-pass-btn')?.addEventListener('click', () => {
         const inp = document.getElementById('stu-secret');
+        const btn = document.getElementById('toggle-pass-btn');
         const show = inp.type !== 'text';
         inp.type = show ? 'text' : 'password';
-        e.target.textContent = show ? 'Hide' : 'Show';
+        if (btn) btn.innerHTML = show ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
       });
 
       document.getElementById('fill-demo-btn')?.addEventListener('click', () => {
@@ -487,6 +510,7 @@
         }
 
         btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Signing in…';
         try {
           await apiReadyPromise;
           const res = await fetch(`${API_BASE}/auth/login`, {
@@ -509,6 +533,7 @@
           errEl.textContent = ex.message || 'Could not reach the server.';
           errEl.classList.remove('d-none');
           btn.disabled = false;
+          btn.innerHTML = 'Sign In <i class="bi bi-arrow-right ms-1"></i>';
         }
       });
 
