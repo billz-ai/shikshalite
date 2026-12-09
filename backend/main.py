@@ -8718,11 +8718,12 @@ def list_dpdp_audit_logs(school_id: Optional[int] = None):
 def list_management_details(
     school_id: Optional[int] = None,
     view: str = "management",
-    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    session: dict = Depends(require_roles("admin", "management")),
 ):
     school_id = enforce_school_scope(session, school_id)
     effective_view = resolve_effective_view(view, session)
-    is_teacher_ro = (session["role"] == "teacher" or effective_view == "teacher")
+    if effective_view != "management":
+        return []
     conn = get_conn()
     cur = conn.cursor()
     try:
@@ -8740,17 +8741,9 @@ def list_management_details(
             d = dict(r)
             raw_photo = (d.get("photo_data") or "").strip()
             d["has_photo"] = bool(raw_photo)
-            if is_teacher_ro:
-                d["dob"] = ""
-                d["address"] = ""
-                d["emergency_contact"] = ""
-                d["alt_phone"] = ""
-                d["photo_data"] = ""
-                d["login_username"] = ""
-            else:
-                cur.execute("SELECT username FROM auth_users WHERE role = 'management' AND school_id = %s AND subject_id = %s LIMIT 1;", (sid, d["id"]))
-                au = cur.fetchone()
-                d["login_username"] = (au["username"] if au and au.get("username") else build_domain_username(d.get("email") or d.get("emp_code") or d["full_name"], sc_row, f"mgmt{d['id']}"))
+            cur.execute("SELECT username FROM auth_users WHERE role = 'management' AND school_id = %s AND subject_id = %s LIMIT 1;", (sid, d["id"]))
+            au = cur.fetchone()
+            d["login_username"] = (au["username"] if au and au.get("username") else build_domain_username(d.get("email") or d.get("emp_code") or d["full_name"], sc_row, f"mgmt{d['id']}"))
             out.append(d)
         return out
     finally:
@@ -8946,11 +8939,28 @@ def list_teachers(
         if sid is not None:
             seed_default_teachers(cur, sid)
             conn.commit()
-        cur.execute(
-            "SELECT * FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC;",
-            (sid,),
-        )
-        teachers = cur.fetchall()
+        if session and session.get("role") == "teacher":
+            my_tid = session.get("subject_id") or (session.get("meta") or {}).get("teacher_id")
+            if my_tid:
+                cur.execute(
+                    "SELECT * FROM teachers WHERE school_id = %s AND id = %s LIMIT 1;",
+                    (sid, int(my_tid)),
+                )
+                teachers = cur.fetchall()
+            else:
+                teachers = []
+        elif effective_view == "teacher":
+            cur.execute(
+                "SELECT * FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC LIMIT 1;",
+                (sid,),
+            )
+            teachers = cur.fetchall()
+        else:
+            cur.execute(
+                "SELECT * FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC;",
+                (sid,),
+            )
+            teachers = cur.fetchall()
         out = []
         for t in teachers:
             is_own_teacher = bool(session and session.get("role") == "teacher" and session.get("subject_id") and int(session["subject_id"]) == int(t["id"]))

@@ -65,7 +65,7 @@
 
   const NAV_ITEMS = [
     { id: 'overview', label: 'Dashboard Hub', icon: 'bi-grid-1x2-fill', color: 'text-primary' },
-    { id: 'management_details', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', staffOnly: true },
+    { id: 'management_details', label: 'Management Details', icon: 'bi-building-fill-gear', color: 'text-primary', mgmtOnly: true },
     { id: 'teacher_details', label: 'Teacher Details', icon: 'bi-person-badge-fill', color: 'text-info', staffOnly: true },
     { id: 'students', label: 'Student Details', icon: 'bi-person-vcard-fill', color: 'text-primary' },
     { id: 'attendance', label: 'Daily Attendance', icon: 'bi-person-check-fill', color: 'text-success' },
@@ -623,7 +623,7 @@
       api(`/calendar/events?${base.toString()}`).catch(() => ({ events: [], due_reminders: [], reminder_logs: [] })),
       api(`/whatsapp-groups?${base.toString()}`).catch(() => ({ active_group: null, groups: [] })),
       api(`/dpdp/audit?${dpdpParams.toString()}`).catch(() => []),
-      canEditStaff() ? api(`/management-details?${mgmtParams.toString()}`).catch(() => []) : Promise.resolve([]),
+      isMgmt ? api(`/management-details?${mgmtParams.toString()}`).catch(() => []) : Promise.resolve([]),
       api(`/teachers?${teacherParams.toString()}`).catch(() => []),
       isMgmt ? api(`/teacher-reviews?${revParams.toString()}`).catch(() => ({ reviews: [], teacher_summaries: [], total_reviews: 0 })) : Promise.resolve({ reviews: [], teacher_summaries: [], total_reviews: 0 }),
       state.roleView === 'student' ? api(`/teacher-reviews/submitted?${stuSubParams.toString()}`).catch(() => []) : Promise.resolve([]),
@@ -833,8 +833,8 @@
 
 
   function viewManagementDetails() {
-    if (!canEditStaff()) {
-      return '<div class="alert alert-warning rounded-4">Management Details are only available in Admin, Management, and Teacher views.</div>';
+    if (!canEditAdminOrMgmt()) {
+      return '<div class="alert alert-warning rounded-4">Management Details are only available in Admin and Management views.</div>';
     }
     const canEdit = canEditAdminOrMgmt();
     const list = state.managementMembers || [];
@@ -958,6 +958,93 @@
     }
     const canEdit = canEditAdminOrMgmt();
     const list = state.teachers || [];
+
+    // In Teacher View, show ONLY the logged-in teacher's own profile (never other teachers)
+    if (!canEdit) {
+      const myTid = state.session?.role === 'teacher'
+        ? (state.session?.subject_id || state.session?.meta?.teacher_id)
+        : null;
+      const ownTeacher = myTid
+        ? list.find((t) => Number(t.id) === Number(myTid))
+        : list[0];
+
+      if (!ownTeacher) {
+        return '<div class="alert alert-info rounded-4">Your teacher profile could not be found. Please contact School Management.</div>';
+      }
+
+      const st = String(ownTeacher.date_status || ownTeacher.status || 'PRESENT').toUpperCase();
+      const stBadge = st === 'PRESENT' ? 'text-bg-success' : st === 'HALF-DAY' ? 'text-bg-warning' : st === 'LEAVE' ? 'text-bg-info' : 'text-bg-danger';
+
+      return `
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <h4 class="fw-bold mb-0">My Teacher Profile</h4>
+            <div class="small text-muted">Your personal faculty record, class assignments &amp; login credentials (Read-Only)</div>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge text-bg-light border text-secondary px-3 py-2">
+              <i class="bi bi-lock-fill me-1"></i>Personal Profile Only
+            </span>
+            <button type="button" class="btn btn-outline-primary btn-sm fw-semibold btn-edit-teacher" data-teacher-id="${ownTeacher.id}">
+              <i class="bi bi-eye me-1"></i>Full Profile Modal
+            </button>
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="card-body p-4">
+            <div class="d-flex flex-wrap align-items-center gap-3 pb-3 mb-3 border-bottom">
+              ${ownTeacher.photo_data
+                ? `<img src="${esc(ownTeacher.photo_data)}" alt="${esc(ownTeacher.full_name)}" class="rounded-4 border object-fit-cover" style="width:76px;height:76px;" />`
+                : `<div class="sl-brand-mark rounded-4" style="width:76px;height:76px;font-size:1.4rem;">${esc((ownTeacher.full_name || 'T').slice(0, 2).toUpperCase())}</div>`}
+              <div class="flex-grow-1">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <h5 class="fw-bold mb-0">${esc(ownTeacher.full_name)}</h5>
+                  <span class="badge text-bg-light border text-dark font-monospace">${esc(ownTeacher.emp_code || '—')}</span>
+                  <span class="badge ${stBadge}">${esc(st)}</span>
+                </div>
+                <div class="text-muted small mt-1">${esc(ownTeacher.subject || 'Faculty Member')}</div>
+                <div class="d-flex flex-wrap gap-1 mt-2">
+                  ${ownTeacher.is_primary_teacher ? `<span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">Class Teacher${ownTeacher.primary_class_section ? ` (${esc(ownTeacher.primary_class_section)})` : ''}</span>` : ''}
+                  ${ownTeacher.is_subject_teacher !== false ? '<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle">Subject Teacher</span>' : ''}
+                  ${ownTeacher.login_username ? `<span class="badge text-bg-primary-subtle text-primary-emphasis font-monospace"><i class="bi bi-person-badge me-1"></i>${esc(ownTeacher.login_username)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+
+            <div class="row g-3 small">
+              <div class="col-md-6 col-lg-4">
+                <div class="p-3 rounded-3 bg-light border h-100">
+                  <div class="text-muted fw-semibold mb-1"><i class="bi bi-mortarboard me-1 text-primary"></i>Academic &amp; Classes</div>
+                  <div><strong>Assigned Classes:</strong> ${esc(ownTeacher.assigned_classes || '—')}</div>
+                  <div><strong>Primary Class:</strong> ${esc(ownTeacher.primary_class_section || '—')}</div>
+                  <div><strong>Education:</strong> ${esc(ownTeacher.education || '—')}</div>
+                  <div><strong>Experience:</strong> ${esc(ownTeacher.experience_years || '—')}</div>
+                </div>
+              </div>
+              <div class="col-md-6 col-lg-4">
+                <div class="p-3 rounded-3 bg-light border h-100">
+                  <div class="text-muted fw-semibold mb-1"><i class="bi bi-telephone me-1 text-success"></i>Contact Information</div>
+                  <div><strong>Phone:</strong> <span class="font-monospace">${esc(ownTeacher.phone || '—')}</span></div>
+                  <div><strong>Alt. Phone:</strong> <span class="font-monospace">${esc(ownTeacher.alt_phone || '—')}</span></div>
+                  <div><strong>Email:</strong> ${esc(ownTeacher.email || '—')}</div>
+                  <div><strong>Emergency Contact:</strong> ${esc(ownTeacher.emergency_contact || '—')}</div>
+                </div>
+              </div>
+              <div class="col-md-12 col-lg-4">
+                <div class="p-3 rounded-3 bg-light border h-100">
+                  <div class="text-muted fw-semibold mb-1"><i class="bi bi-calendar3 me-1 text-info"></i>Service &amp; Personal</div>
+                  <div><strong>Joining Date:</strong> ${esc(ownTeacher.joining_date || '—')}</div>
+                  <div><strong>Date of Birth:</strong> ${esc(ownTeacher.dob || '—')}</div>
+                  <div><strong>Attendance Logged:</strong> ${ownTeacher.present_days || 0}/${ownTeacher.logged_days || 0} days present</div>
+                  <div><strong>Address:</strong> ${esc(ownTeacher.address || '—')}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
     const q = (state.teacherSearch || '').trim().toLowerCase();
     const filtered = list.filter((t) => {
       if (!q) return true;
