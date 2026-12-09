@@ -1330,6 +1330,42 @@
     </div>
   </div>
 
+
+  <!-- 25. Reset Role Permissions Confirmation Modal -->
+  <div class="modal fade" id="resetPermsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header bg-warning-subtle">
+          <h5 class="modal-title fw-bold text-warning-emphasis"><i class="bi bi-arrow-counterclockwise me-2"></i>Reset Role Permissions?</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small">
+          This restores both <strong>Teacher View</strong> and <strong>Student View</strong> section levels, Student Details field visibility, and Grade-Only Privacy settings back to ShikshaLite’s recommended defaults.
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" id="btn-confirm-reset-perms" class="btn btn-warning fw-semibold">Reset to Defaults</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 26. Activity Log Entry Detail Modal -->
+  <div class="modal fade" id="activityDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Activity Log Detail</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body small" id="activity-detail-body"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Native Bootstrap Toast Container -->
   <div id="toast-stack" class="toast-container position-fixed bottom-0 end-0 p-3 no-print" style="z-index: 1090;"></div>
 

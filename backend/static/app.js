@@ -44,6 +44,13 @@
     teacherReviewsData: { reviews: [], teacher_summaries: [], total_reviews: 0 },
     reviewFilterTeacherId: '',
     submittedReviews: [],
+    rolePermissions: null,
+    permsDraft: null,
+    permsRoleTab: 'teacher',
+    udiseScope: 'grade', // grade | all
+    udiseData: { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] },
+    activityData: { logs: [], summary: {}, modules: [] },
+    activityFilters: { actor_role: '', action_type: '', module: 'ALL', search: '', start_date: '', end_date: '' },
   };
 
   let sseSource = null;
@@ -65,6 +72,9 @@
     { id: 'notices', label: 'Notice Board', icon: 'bi-megaphone-fill', color: 'text-danger' },
     { id: 'leaves', label: 'Leave Management', icon: 'bi-calendar2-check-fill', color: 'text-info' },
     { id: 'schedule', label: 'Weekly Schedule', icon: 'bi-table', color: 'text-secondary' },
+    { id: 'udise', label: 'UDISE+ Validator', icon: 'bi-patch-check', color: 'text-success', staffOnly: true },
+    { id: 'permissions', label: 'Role Permissions', icon: 'bi-sliders', color: 'text-primary', mgmtOnly: true },
+    { id: 'activity', label: 'Activity Logs', icon: 'bi-activity', color: 'text-danger', mgmtOnly: true },
   ];
 
   // ---------- Pure-JS Offline ISO/IEC 18004 QR Code Generator (Versions 1..10, ECC L) ----------
@@ -442,8 +452,30 @@
     if (clsWrap) clsWrap.classList.toggle('d-none', state.roleView === 'student');
   }
 
+  function isNavItemVisible(item) {
+    const isMgmt = canManageFees();
+    const isStaff = canEditStaff();
+    if (item.mgmtOnly && !isMgmt) return false;
+    if (item.staffOnly && !isStaff) return false;
+    if (!isMgmt && state.rolePermissions && (state.roleView === 'teacher' || state.roleView === 'student')) {
+      const secMap = state.rolePermissions[state.roleView]?.sections || {};
+      const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule' };
+      const pKey = permKeyMap[item.id];
+      if (pKey && secMap[pKey] === 'none') return false;
+      if (item.id === 'udise' && state.roleView === 'teacher') {
+        const feats = state.rolePermissions.teacher?.features || {};
+        if (feats.export_udise === false) return false;
+      }
+    }
+    return true;
+  }
+
   function renderNav() {
-    const buildLinks = (isMobile) => NAV_ITEMS.map((item) => {
+    const visibleItems = NAV_ITEMS.filter(isNavItemVisible);
+    if (!visibleItems.some((i) => i.id === state.activeTab)) {
+      state.activeTab = 'overview';
+    }
+    const buildLinks = (isMobile) => visibleItems.map((item) => {
       const active = item.id === state.activeTab ? 'active' : '';
       const dismiss = isMobile ? 'data-bs-dismiss="offcanvas"' : '';
       return `
@@ -528,10 +560,25 @@
     const sessStuId = state.session?.student_id || state.session?.meta?.student_id;
     if (sessStuId) stuSubParams.set('student_id', String(sessStuId));
 
+    const udiseParams = new URLSearchParams();
+    if (sid != null) udiseParams.set('school_id', String(sid));
+    if (state.udiseScope === 'grade') udiseParams.set('grade', state.activeGrade);
+
+    const actParams = new URLSearchParams();
+    if (sid != null) actParams.set('school_id', String(sid));
+    const af = state.activityFilters || {};
+    if (af.actor_role) actParams.set('actor_role', af.actor_role);
+    if (af.action_type) actParams.set('action_type', af.action_type);
+    if (af.module && af.module !== 'ALL') actParams.set('module', af.module);
+    if (af.search) actParams.set('search', af.search);
+    if (af.start_date) actParams.set('start_date', af.start_date);
+    if (af.end_date) actParams.set('end_date', af.end_date);
+
     const [
       students, reportsRes, feeHeads, allFeeHeads,
       certs, ptmSlots, calRes, waRes,
       dpdpAudit, teachers, reviewsRes, submittedRevs,
+      permsRes, udiseRes, activityRes,
       diary, notices, leavesRes, schedRes,
     ] = await Promise.all([
       api(`/students?${base.toString()}`).catch(() => []),
@@ -546,6 +593,9 @@
       api(`/teachers?${teacherParams.toString()}`).catch(() => []),
       isMgmt ? api(`/teacher-reviews?${revParams.toString()}`).catch(() => ({ reviews: [], teacher_summaries: [], total_reviews: 0 })) : Promise.resolve({ reviews: [], teacher_summaries: [], total_reviews: 0 }),
       state.roleView === 'student' ? api(`/teacher-reviews/submitted?${stuSubParams.toString()}`).catch(() => []) : Promise.resolve([]),
+      sid != null ? api(`/schools/${sid}/permissions`).catch(() => null) : Promise.resolve(null),
+      canEditStaff() ? api(`/export/udise/validate?${udiseParams.toString()}`).catch(() => ({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] })) : Promise.resolve({ total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] }),
+      isMgmt ? api(`/activity-logs?${actParams.toString()}`).catch(() => ({ logs: [], summary: {}, modules: [] })) : Promise.resolve({ logs: [], summary: {}, modules: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
       api(`/notices?${base.toString()}`).catch(() => []),
       api(`/leaves?${base.toString()}`).catch(() => ({ leaves: [], summary: {} })),
@@ -565,11 +615,18 @@
     state.teachers = Array.isArray(teachers) ? teachers : [];
     state.teacherReviewsData = reviewsRes || { reviews: [], teacher_summaries: [], total_reviews: 0 };
     state.submittedReviews = Array.isArray(submittedRevs) ? submittedRevs : [];
+    if (permsRes && permsRes.role_permissions) {
+      state.rolePermissions = permsRes.role_permissions;
+      state.permsDraft = JSON.parse(JSON.stringify(permsRes.role_permissions));
+    }
+    state.udiseData = udiseRes || { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] };
+    state.activityData = activityRes || { logs: [], summary: {}, modules: [] };
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     state.leaveSummary = leavesRes?.summary || {};
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
+    renderNav();
 
     // Keep PARAKH active student synced
     const validHpcStu = state.students.find((s) => Number(s.id) === Number(state.hpcStudentId)) || state.students[0] || null;
@@ -629,6 +686,9 @@
     else if (state.activeTab === 'notices') root.innerHTML = viewNotices();
     else if (state.activeTab === 'leaves') root.innerHTML = viewLeaves();
     else if (state.activeTab === 'schedule') root.innerHTML = viewSchedule();
+    else if (state.activeTab === 'udise') root.innerHTML = viewUdiseValidator();
+    else if (state.activeTab === 'permissions') root.innerHTML = viewRolePermissions();
+    else if (state.activeTab === 'activity') root.innerHTML = viewActivityLogs();
     else root.innerHTML = viewOverview();
     bindViewEvents();
   }
@@ -704,7 +764,7 @@
       </div>
 
       <div class="row g-3">
-        ${NAV_ITEMS.filter((n) => n.id !== 'overview').map((n) => `
+        ${NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n)).map((n) => `
           <div class="col-12 col-sm-6 col-lg-3">
             <div class="card sl-kpi-card h-100">
               <div class="card-body d-flex flex-column justify-content-between">
@@ -1934,6 +1994,463 @@
     `;
   }
 
+
+  const PERM_SECTIONS_META = [
+    { key: 'details', label: 'Student Details', desc: 'Admission, parent, address & commute records' },
+    { key: 'attendance', label: 'Daily Attendance', desc: 'Present / Half-Day / Absent register' },
+    { key: 'reports', label: 'Reports & Marks', desc: 'Exam marks, percentages, grades & remarks' },
+    { key: 'diary', label: 'Assignments & Diary', desc: 'Daily homework and classroom notes' },
+    { key: 'notices', label: 'Notice Board', desc: 'Class announcements & circulars' },
+    { key: 'analytics', label: 'Graphical Analysis', desc: 'Attendance & grade distribution analytics' },
+    { key: 'hpc', label: '4-Voice PARAKH HPC', desc: 'Holistic progress card & micro-observations' },
+    { key: 'fees', label: 'Fees & UPI QR', desc: 'Fee slips, balances & UPI QR status' },
+    { key: 'certs', label: 'Official Certificates (QR)', desc: 'Bonafide, Study, TC & Fee Clearance' },
+    { key: 'ptm', label: 'PTM Slot Scheduler', desc: 'Parent-Teacher Meeting schedules' },
+    { key: 'calendar', label: 'Academic Calendar', desc: 'Exams, holidays & school events (Read-only for Students)' },
+    { key: 'leaves', label: 'Leave Management', desc: 'Submit and review hierarchical leave requests' },
+    { key: 'schedule', label: 'Weekly Schedule', desc: 'Mon–Sat faculty timetable' },
+  ];
+
+  const PERM_FIELDS_META = [
+    { key: 'basic_birth', label: 'Admission Date & DOB' },
+    { key: 'address', label: 'Residential Address & Pincode' },
+    { key: 'parents', label: 'Father / Mother Names & Occupations' },
+    { key: 'contacts', label: 'Parent / Guardian Phone Numbers' },
+    { key: 'guardian', label: 'Guardian Name & Relation' },
+    { key: 'commute', label: 'Commute Mode & Pickup Details' },
+    { key: 'dpdp', label: 'DPDP Act 2023 Consent Metadata' },
+  ];
+
+  const PERM_FEATURES_META = [
+    { key: 'show_raw_marks', label: 'Show Raw Marks & Percentages', desc: 'Turn OFF to enforce Grade-Only Privacy (A+ to F + remarks only)' },
+    { key: 'manage_classes', label: 'Add / Delete Classes & Sections', desc: 'Create or remove custom class sections' },
+    { key: 'manage_tests_subjects', label: 'Manage Tests & Subjects', desc: 'Create exams and customize subject max marks' },
+    { key: 'export_udise', label: 'UDISE+ Validator & CSV Export', desc: 'Run pre-flight checks and download UDISE+ CSVs' },
+    { key: 'whatsapp_alerts', label: 'WhatsApp Parent Alerts', desc: 'Trigger 1-tap WhatsApp absence & PTM alerts' },
+    { key: 'delete_students', label: 'Delete Student Records', desc: 'Allow permanent deletion of student profiles' },
+  ];
+
+  function viewRolePermissions() {
+    if (!canManageFees()) {
+      return `
+        <div class="alert alert-warning rounded-4 border-warning-subtle">
+          <i class="bi bi-shield-lock-fill me-2"></i><strong>Management Only:</strong> Switch back to Management View to configure Teacher View and Student View permissions.
+        </div>`;
+    }
+    const draft = state.permsDraft || state.rolePermissions;
+    if (!draft) {
+      return '<div class="alert alert-light border text-center py-4 text-muted">Loading role permissions…</div>';
+    }
+    const rKey = state.permsRoleTab === 'student' ? 'student' : 'teacher';
+    const cfg = draft[rKey] || { sections: {}, details_fields: {}, features: {} };
+    const isStuTab = rKey === 'student';
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Management Role Permissions Manager</h4>
+          <div class="small text-muted">Control section access levels, field redaction &amp; Grade-Only Privacy for Teacher View and Student View</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-warning btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#resetPermsModal">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Defaults
+          </button>
+          <button type="button" id="btn-save-perms" class="btn btn-primary btn-sm fw-semibold">
+            <i class="bi bi-save me-1"></i>Save Permissions
+          </button>
+        </div>
+      </div>
+
+      <ul class="nav nav-pills bg-white p-1 rounded-3 border d-inline-flex mb-4">
+        <li class="nav-item">
+          <button type="button" class="nav-link py-1 px-3 small fw-bold btn-perm-roletab ${!isStuTab ? 'active' : ''}" data-prole="teacher">
+            <i class="bi bi-person-workspace me-1"></i>Teacher View Rules
+          </button>
+        </li>
+        <li class="nav-item">
+          <button type="button" class="nav-link py-1 px-3 small fw-bold btn-perm-roletab ${isStuTab ? 'active' : ''}" data-prole="student">
+            <i class="bi bi-mortarboard me-1"></i>Student View Rules
+          </button>
+        </li>
+      </ul>
+
+      <div class="row g-4">
+        <!-- Section Access Levels -->
+        <div class="col-lg-7">
+          <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+              <span class="fw-bold small text-uppercase text-muted">1. Section Access Levels (${isStuTab ? 'Student View' : 'Teacher View'})</span>
+              <span class="badge text-bg-light border text-secondary">No Access / View / Edit</span>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0 small">
+                <tbody>
+                  ${PERM_SECTIONS_META.map((sec) => {
+                    const cur = cfg.sections?.[sec.key] || 'none';
+                    const calLocked = isStuTab && sec.key === 'calendar';
+                    return `
+                      <tr>
+                        <td>
+                          <div class="fw-semibold text-dark">${esc(sec.label)}</div>
+                          <div class="text-muted" style="font-size: 0.74rem;">${esc(sec.desc)}</div>
+                        </td>
+                        <td class="text-end" style="width: 215px;">
+                          <div class="btn-group btn-group-sm" role="group">
+                            ${[
+                              { v: 'none', lbl: 'None', cls: 'danger' },
+                              { v: 'view', lbl: 'View', cls: 'primary' },
+                              { v: 'edit', lbl: 'Edit', cls: 'success' },
+                            ].map((opt) => {
+                              const active = cur === opt.v;
+                              const disabled = calLocked && opt.v === 'edit';
+                              return `<button type="button" class="btn ${active ? `btn-${opt.cls}` : 'btn-outline-secondary'} btn-perm-sec"
+                                        data-sec-key="${sec.key}" data-sec-val="${opt.v}" ${disabled ? 'disabled title="Students are read-only on Calendar"' : ''}>${opt.lbl}</button>`;
+                            }).join('')}
+                          </div>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Field Visibility & Feature Controls -->
+        <div class="col-lg-5 d-flex flex-column gap-4">
+          <div class="card border-0 shadow-sm rounded-4">
+            <div class="card-header bg-white py-3 fw-bold small text-uppercase text-muted">
+              2. Feature &amp; Privacy Controls
+            </div>
+            <div class="list-group list-group-flush">
+              ${PERM_FEATURES_META.map((f) => {
+                const on = Boolean(cfg.features?.[f.key]);
+                return `
+                  <label class="list-group-item d-flex justify-content-between align-items-start gap-2 py-2">
+                    <div>
+                      <div class="fw-semibold small">${esc(f.label)}</div>
+                      <div class="text-muted" style="font-size: 0.74rem;">${esc(f.desc)}</div>
+                    </div>
+                    <div class="form-check form-switch m-0 pt-1">
+                      <input class="form-check-input chk-perm-feat" type="checkbox" data-feat-key="${f.key}" ${on ? 'checked' : ''} />
+                    </div>
+                  </label>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="card border-0 shadow-sm rounded-4">
+            <div class="card-header bg-white py-3 fw-bold small text-uppercase text-muted">
+              3. Student Details Field Visibility
+            </div>
+            <div class="list-group list-group-flush">
+              ${PERM_FIELDS_META.map((fld) => {
+                const on = Boolean(cfg.details_fields?.[fld.key]);
+                return `
+                  <label class="list-group-item d-flex justify-content-between align-items-center py-2">
+                    <span class="small fw-semibold">${esc(fld.label)}</span>
+                    <div class="form-check form-switch m-0">
+                      <input class="form-check-input chk-perm-field" type="checkbox" data-field-key="${fld.key}" ${on ? 'checked' : ''} />
+                    </div>
+                  </label>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function viewUdiseValidator() {
+    if (!canEditStaff()) {
+      return '<div class="alert alert-warning rounded-4">UDISE+ Pre-Flight Validator is available to School Management and Teachers.</div>';
+    }
+    const u = state.udiseData || { total_students: 0, ready_count: 0, issue_count: 0, readiness_pct: 100, issues: [] };
+    const pct = Number(u.readiness_pct ?? 100);
+    const barColor = pct >= 90 ? 'bg-success' : pct >= 60 ? 'bg-warning' : 'bg-danger';
+
+    const expQs = new URLSearchParams();
+    if (state.school?.id != null) expQs.set('school_id', String(state.school.id));
+    if (state.udiseScope === 'grade') expQs.set('grade', state.activeGrade);
+    if (state.activeTestId) expQs.set('test_id', String(state.activeTestId));
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">UDISE+ &amp; State-Portal Pre-Flight Validator</h4>
+          <div class="small text-muted">Verify mandatory admission, DOB, address, parent &amp; DPDP fields before portal CSV upload</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn ${state.udiseScope === 'grade' ? 'btn-dark' : 'btn-outline-secondary'} btn-udise-scope" data-scope="grade">Class ${esc(state.activeGrade)}</button>
+            <button type="button" class="btn ${state.udiseScope === 'all' ? 'btn-dark' : 'btn-outline-secondary'} btn-udise-scope" data-scope="all">Entire School</button>
+          </div>
+          <button type="button" id="btn-revalidate-udise" class="btn btn-outline-primary btn-sm fw-semibold">
+            <i class="bi bi-arrow-clockwise me-1"></i>Re-Validate
+          </button>
+          <a href="${API_BASE}/export/udise?${expQs.toString()}" class="btn btn-success btn-sm fw-semibold">
+            <i class="bi bi-download me-1"></i>Export UDISE+ CSV
+          </a>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Students Scanned</div>
+            <div class="fs-4 fw-bold text-dark">${u.total_students}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Portal Ready</div>
+            <div class="fs-4 fw-bold text-success">${u.ready_count}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Needs Fixes</div>
+            <div class="fs-4 fw-bold text-danger">${u.issue_count}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Readiness Score</div>
+            <div class="fs-4 fw-bold ${pct >= 90 ? 'text-success' : pct >= 60 ? 'text-warning' : 'text-danger'}">${pct}%</div>
+          </div></div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-body">
+          <div class="d-flex justify-content-between small fw-semibold mb-2">
+            <span>UDISE+ Pre-Flight Readiness (${state.udiseScope === 'all' ? 'All Classes' : `Class ${esc(state.activeGrade)}`})</span>
+            <span>${u.ready_count} of ${u.total_students} students complete (${pct}%)</span>
+          </div>
+          <div class="progress" style="height: 12px;">
+            <div class="progress-bar ${barColor}" role="progressbar" style="width: ${pct}%;" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"></div>
+          </div>
+        </div>
+      </div>
+
+      ${(u.issues || []).length === 0 ? `
+        <div class="alert alert-success rounded-4 border-success-subtle d-flex align-items-center gap-3 p-4">
+          <i class="bi bi-check-circle-fill fs-2"></i>
+          <div>
+            <h6 class="fw-bold mb-0">100% UDISE+ Ready!</h6>
+            <div class="small">Every active student record passed all 8 validation checks and is ready for clean CSV export.</div>
+          </div>
+        </div>
+      ` : `
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="card-header bg-white py-3 fw-bold small text-uppercase text-muted">
+            Students Requiring Updates (${u.issues.length})
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Class / Roll</th>
+                  <th>Student</th>
+                  <th>Missing UDISE+ Fields</th>
+                  <th class="text-end">1-Click Fix</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${u.issues.map((iss) => {
+                  const hasDpdpMiss = (iss.missing_fields || []).some((m) => m.includes('DPDP'));
+                  return `
+                    <tr>
+                      <td class="font-monospace fw-bold">
+                        <span class="badge text-bg-light border text-dark">${esc(iss.grade)}</span>
+                        <span class="ms-1">#${esc(iss.roll_no)}</span>
+                      </td>
+                      <td class="fw-semibold">${esc(iss.full_name)}</td>
+                      <td>
+                        <div class="d-flex flex-wrap gap-1">
+                          ${(iss.missing_fields || []).map((mf) => `<span class="badge text-bg-danger-subtle text-danger-emphasis border border-danger-subtle">${esc(mf)}</span>`).join('')}
+                        </div>
+                      </td>
+                      <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                          <button type="button" class="btn btn-outline-primary btn-udise-fix-stu" data-stu-id="${iss.student_id}">
+                            <i class="bi bi-pencil-square me-1"></i>Profile
+                          </button>
+                          ${hasDpdpMiss ? `
+                            <button type="button" class="btn btn-outline-success btn-udise-fix-dpdp" data-stu-id="${iss.student_id}">
+                              <i class="bi bi-shield-check me-1"></i>DPDP
+                            </button>` : ''}
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+    `;
+  }
+
+  function viewActivityLogs() {
+    if (!canManageFees()) {
+      return `
+        <div class="alert alert-warning rounded-4 border-warning-subtle">
+          <i class="bi bi-shield-lock-fill me-2"></i><strong>Management &amp; Admin Only:</strong> Teacher and Student activity logs are strictly restricted to School Management and Main Admin.
+        </div>`;
+    }
+    const ad = state.activityData || { logs: [], summary: {}, modules: [] };
+    const logs = ad.logs || [];
+    const sum = ad.summary || {};
+    const mods = ad.modules || [];
+    const af = state.activityFilters || {};
+
+    const actBadge = (a) => ({
+      ADD: 'text-bg-success',
+      UPDATE: 'text-bg-primary',
+      ENTRY: 'text-bg-info',
+      DELETE: 'text-bg-danger',
+    }[String(a || '').toUpperCase()] || 'text-bg-secondary');
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0">Teacher &amp; Student Activity Logs</h4>
+          <div class="small text-muted">Full audit trail of additions, updates, mark/attendance entries &amp; deletions with date &amp; time</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" id="btn-refresh-activity" class="btn btn-outline-primary btn-sm fw-semibold">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+          </button>
+          <button type="button" id="btn-export-activity-csv" class="btn btn-success btn-sm fw-semibold">
+            <i class="bi bi-filetype-csv me-1"></i>Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Matching Logs</div>
+            <div class="fs-4 fw-bold text-dark">${sum.total || 0}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Teacher Actions</div>
+            <div class="fs-4 fw-bold text-primary">${sum.teacher_count || 0}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Student Actions</div>
+            <div class="fs-4 fw-bold text-success">${sum.student_count || 0}</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Action Breakdown</div>
+            <div class="small fw-bold mt-1">
+              <span class="text-success">+${sum.add_count || 0}</span> •
+              <span class="text-primary">~${sum.update_count || 0}</span> •
+              <span class="text-info">#${sum.entry_count || 0}</span> •
+              <span class="text-danger">-${sum.delete_count || 0}</span>
+            </div>
+          </div></div>
+        </div>
+      </div>
+
+      <!-- Filter Form -->
+      <form id="form-activity-filters" class="card border-0 shadow-sm rounded-4 mb-4">
+        <div class="card-body row g-2 align-items-end">
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">Role</label>
+            <select id="af-role" class="form-select form-select-sm">
+              <option value="" ${!af.actor_role ? 'selected' : ''}>All Roles</option>
+              <option value="teacher" ${af.actor_role === 'teacher' ? 'selected' : ''}>Teacher</option>
+              <option value="student" ${af.actor_role === 'student' ? 'selected' : ''}>Student</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">Action</label>
+            <select id="af-action" class="form-select form-select-sm">
+              <option value="" ${!af.action_type ? 'selected' : ''}>All Actions</option>
+              ${['ADD', 'UPDATE', 'ENTRY', 'DELETE'].map((a) => `<option value="${a}" ${af.action_type === a ? 'selected' : ''}>${a}</option>`).join('')}
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">Module</label>
+            <select id="af-module" class="form-select form-select-sm">
+              <option value="ALL">All Modules</option>
+              ${mods.map((m) => `<option value="${esc(m)}" ${af.module === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">From Date</label>
+            <input type="date" id="af-start" class="form-control form-control-sm" value="${esc(af.start_date || '')}" />
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">To Date</label>
+            <input type="date" id="af-end" class="form-control form-control-sm" value="${esc(af.end_date || '')}" />
+          </div>
+          <div class="col-6 col-md-2">
+            <label class="form-label small fw-semibold mb-1">Search</label>
+            <input type="search" id="af-search" class="form-control form-control-sm" placeholder="Name / note…" value="${esc(af.search || '')}" />
+          </div>
+          <div class="col-12 d-flex justify-content-end gap-2 pt-1">
+            <button type="button" id="btn-reset-activity-filters" class="btn btn-light border btn-sm">Clear Filters</button>
+            <button type="submit" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-funnel me-1"></i>Apply Filters</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+              <tr>
+                <th>Date &amp; Time</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Module &amp; Class</th>
+                <th>Description</th>
+                <th class="text-end">Inspect</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${logs.length === 0 ? `
+                <tr><td colspan="6" class="text-center py-5 text-muted">No Teacher or Student activity logs match your current filters.</td></tr>
+              ` : logs.map((lg) => `
+                <tr>
+                  <td class="font-monospace text-nowrap">
+                    <div class="fw-semibold text-dark">${esc(lg.logged_date)}</div>
+                    <div class="text-muted" style="font-size: 0.72rem;">${esc(lg.logged_time)}</div>
+                  </td>
+                  <td>
+                    <div class="fw-semibold">${esc(lg.actor_name)}</div>
+                    <span class="badge ${lg.actor_role === 'teacher' ? 'text-bg-primary-subtle text-primary-emphasis' : 'text-bg-success-subtle text-success-emphasis'} text-uppercase">${esc(lg.actor_role)}</span>
+                  </td>
+                  <td><span class="badge ${actBadge(lg.action_type)}">${esc(lg.action_type)}</span></td>
+                  <td>
+                    <div class="fw-semibold">${esc(lg.module)}</div>
+                    ${lg.grade ? `<span class="badge text-bg-light border text-dark">${esc(lg.grade)}</span>` : ''}
+                  </td>
+                  <td style="max-width: 320px;">
+                    <div class="text-truncate">${esc(lg.description)}</div>
+                  </td>
+                  <td class="text-end">
+                    <button type="button" class="btn btn-outline-secondary btn-sm btn-view-act-log" data-log-id="${lg.id}">
+                      <i class="bi bi-eye"></i>
+                    </button>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   function viewDiary() {
     const editable = canEditStaff();
     return `
@@ -2682,6 +3199,77 @@
     showModal('submitReviewModal');
   }
 
+
+  async function openUdiseStudentFix(studentId, mode = 'profile') {
+    let stu = state.students.find((s) => Number(s.id) === Number(studentId));
+    if (!stu) {
+      try {
+        stu = await api(`/students/${studentId}`);
+      } catch (err) {
+        showToast(err.message, 'danger');
+        return;
+      }
+    }
+    if (!stu) return;
+    if (mode === 'dpdp') {
+      // Ensure openDpdpConsentModal finds it even across classes
+      if (!state.students.some((s) => Number(s.id) === Number(stu.id))) {
+        state.students.push(stu);
+      }
+      openDpdpConsentModal(stu.id);
+    } else {
+      openStudentDetailsModal(stu);
+    }
+  }
+
+  function openActivityDetailModal(logId) {
+    const lg = (state.activityData?.logs || []).find((x) => Number(x.id) === Number(logId));
+    if (!lg) return;
+    document.getElementById('activity-detail-body').innerHTML = `
+      <dl class="row mb-0">
+        <dt class="col-4 text-muted">Log ID</dt><dd class="col-8 font-monospace">#${lg.id}</dd>
+        <dt class="col-4 text-muted">Date &amp; Time</dt><dd class="col-8 font-monospace">${esc(lg.logged_date)} • ${esc(lg.logged_time)}</dd>
+        <dt class="col-4 text-muted">School</dt><dd class="col-8">${esc(lg.school_name)}</dd>
+        <dt class="col-4 text-muted">Actor</dt><dd class="col-8 fw-semibold">${esc(lg.actor_name)} (${esc(String(lg.actor_role || '').toUpperCase())})</dd>
+        <dt class="col-4 text-muted">Action</dt><dd class="col-8"><span class="badge text-bg-dark">${esc(lg.action_type)}</span></dd>
+        <dt class="col-4 text-muted">Module</dt><dd class="col-8">${esc(lg.module)}${lg.grade ? ` • Class ${esc(lg.grade)}` : ''}</dd>
+        <dt class="col-4 text-muted">Target</dt><dd class="col-8">${esc(lg.target_name || '—')}</dd>
+        <dt class="col-4 text-muted">Description</dt><dd class="col-8">${esc(lg.description)}</dd>
+      </dl>`;
+    showModal('activityDetailModal');
+  }
+
+  async function downloadActivityLogsCsv() {
+    const qs = new URLSearchParams();
+    if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+    const af = state.activityFilters || {};
+    if (af.actor_role) qs.set('actor_role', af.actor_role);
+    if (af.action_type) qs.set('action_type', af.action_type);
+    if (af.module && af.module !== 'ALL') qs.set('module', af.module);
+    if (af.search) qs.set('search', af.search);
+    if (af.start_date) qs.set('start_date', af.start_date);
+    if (af.end_date) qs.set('end_date', af.end_date);
+
+    try {
+      const res = await fetch(`${API_BASE}/activity-logs/export.csv?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error(`Export failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `shikshalite_activity_logs_${todayIso()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Activity logs CSV downloaded!');
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -2771,6 +3359,99 @@
       b.addEventListener('click', () => openStudentFeeModal(b.dataset.stuId));
     });
 
+
+
+    // Role Permissions Manager bindings
+    document.querySelectorAll('.btn-perm-roletab').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.permsRoleTab = b.dataset.prole || 'teacher';
+        renderView();
+      });
+    });
+    document.querySelectorAll('.btn-perm-sec').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (!state.permsDraft) return;
+        const rk = state.permsRoleTab === 'student' ? 'student' : 'teacher';
+        state.permsDraft[rk].sections[b.dataset.secKey] = b.dataset.secVal;
+        renderView();
+      });
+    });
+    document.querySelectorAll('.chk-perm-feat').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (!state.permsDraft) return;
+        const rk = state.permsRoleTab === 'student' ? 'student' : 'teacher';
+        state.permsDraft[rk].features[chk.dataset.featKey] = chk.checked;
+      });
+    });
+    document.querySelectorAll('.chk-perm-field').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        if (!state.permsDraft) return;
+        const rk = state.permsRoleTab === 'student' ? 'student' : 'teacher';
+        state.permsDraft[rk].details_fields[chk.dataset.fieldKey] = chk.checked;
+      });
+    });
+    document.getElementById('btn-save-perms')?.addEventListener('click', async () => {
+      if (!state.school?.id || !state.permsDraft) return;
+      try {
+        const updatedSchool = await api(`/schools/${state.school.id}/permissions`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            teacher: state.permsDraft.teacher,
+            student: state.permsDraft.student,
+          }),
+        });
+        if (updatedSchool?.role_permissions) {
+          state.rolePermissions = updatedSchool.role_permissions;
+          state.permsDraft = JSON.parse(JSON.stringify(updatedSchool.role_permissions));
+        }
+        showToast('Role permissions saved!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // UDISE+ Pre-Flight Validator bindings
+    document.querySelectorAll('.btn-udise-scope').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.udiseScope = b.dataset.scope === 'all' ? 'all' : 'grade';
+        loadAllData();
+      });
+    });
+    document.getElementById('btn-revalidate-udise')?.addEventListener('click', async () => {
+      await loadAllData();
+      showToast('UDISE+ validation refreshed!');
+    });
+    document.querySelectorAll('.btn-udise-fix-stu').forEach((b) => {
+      b.addEventListener('click', () => openUdiseStudentFix(b.dataset.stuId, 'profile'));
+    });
+    document.querySelectorAll('.btn-udise-fix-dpdp').forEach((b) => {
+      b.addEventListener('click', () => openUdiseStudentFix(b.dataset.stuId, 'dpdp'));
+    });
+
+    // Activity Logs bindings
+    document.getElementById('btn-refresh-activity')?.addEventListener('click', async () => {
+      await loadAllData();
+      showToast('Activity logs refreshed!');
+    });
+    document.getElementById('btn-export-activity-csv')?.addEventListener('click', downloadActivityLogsCsv);
+    document.getElementById('form-activity-filters')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      state.activityFilters = {
+        actor_role: document.getElementById('af-role').value,
+        action_type: document.getElementById('af-action').value,
+        module: document.getElementById('af-module').value || 'ALL',
+        start_date: document.getElementById('af-start').value,
+        end_date: document.getElementById('af-end').value,
+        search: document.getElementById('af-search').value.trim(),
+      };
+      await loadAllData();
+    });
+    document.getElementById('btn-reset-activity-filters')?.addEventListener('click', async () => {
+      state.activityFilters = { actor_role: '', action_type: '', module: 'ALL', search: '', start_date: '', end_date: '' };
+      await loadAllData();
+    });
+    document.querySelectorAll('.btn-view-act-log').forEach((b) => {
+      b.addEventListener('click', () => openActivityDetailModal(b.dataset.logId));
+    });
 
     // PARAKH HPC bindings
     document.getElementById('hpc-student-select')?.addEventListener('change', async (e) => {
@@ -3385,6 +4066,21 @@
     });
 
 
+
+    // Confirm Reset Role Permissions to Defaults
+    document.getElementById('btn-confirm-reset-perms')?.addEventListener('click', async () => {
+      if (!state.school?.id) return;
+      try {
+        const updatedSchool = await api(`/schools/${state.school.id}/permissions/reset`, { method: 'POST' });
+        if (updatedSchool?.role_permissions) {
+          state.rolePermissions = updatedSchool.role_permissions;
+          state.permsDraft = JSON.parse(JSON.stringify(updatedSchool.role_permissions));
+        }
+        hideModal('resetPermsModal');
+        showToast('Role permissions reset to defaults!', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
 
     // Add Custom PARAKH Micro-Log
     document.getElementById('form-add-microlog')?.addEventListener('submit', async (e) => {
