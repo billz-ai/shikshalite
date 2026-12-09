@@ -3112,6 +3112,67 @@ def _parse_mark_cell(raw_val: str, default_total: float) -> Optional[tuple[float
     return round(obt, 2), round(tot, 2)
 
 
+class BulkAttendanceCsvImportPayload(BaseModel):
+    school_id: Optional[int] = None
+    grade: str = "5-A"
+    csv_text: str
+    overwrite_existing: bool = True
+
+
+def _parse_csv_iso_date(raw: str) -> Optional[str]:
+    """Parse common date formats (YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, YYYY_MM_DD, DDMMYYYY) into YYYY-MM-DD."""
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    # Strip optional weekday prefixes/suffixes like "2026-12-01 (Tue)" or "01-12-2026_mon"
+    s_clean = re.sub(r"\s*\([^)]*\)\s*", "", s).strip()
+    # Normalized header forms (e.g. "2026_12_01" or "01_12_2026")
+    m_ymd = re.fullmatch(r"(\d{4})[-/._](\d{1,2})[-/._](\d{1,2})", s_clean)
+    if m_ymd:
+        y, mo, d = map(int, m_ymd.groups())
+        if 2000 <= y <= 2100:
+            try:
+                return datetime(y, mo, d).strftime("%Y-%m-%d")
+            except ValueError:
+                return None
+    m_dmy = re.fullmatch(r"(\d{1,2})[-/._](\d{1,2})[-/._](\d{4})", s_clean)
+    if m_dmy:
+        d, mo, y = map(int, m_dmy.groups())
+        if 2000 <= y <= 2100:
+            try:
+                return datetime(y, mo, d).strftime("%Y-%m-%d")
+            except ValueError:
+                return None
+    m_8 = re.fullmatch(r"(\d{8})", s_clean)
+    if m_8:
+        digits = m_8.group(1)
+        # Try YYYYMMDD first if leading year is 20xx
+        if digits.startswith("20"):
+            try:
+                return datetime.strptime(digits, "%Y%m%d").strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+        try:
+            return datetime.strptime(digits, "%d%m%Y").strftime("%Y-%m-%d")
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_attendance_cell(raw_val: str) -> Optional[str]:
+    """Normalize a CSV attendance value to PRESENT, HALF-DAY, ABSENT, or None (skip)."""
+    s = " ".join(str(raw_val or "").strip().upper().split())
+    if not s or s in ("-", "--", "N/A", "NA", "HOLIDAY", "HOL", "SUN", "SUNDAY", "OFF", "NONE"):
+        return None
+    if s in ("P", "PR", "PRESENT", "1", "YES", "Y"):
+        return "PRESENT"
+    if s in ("A", "AB", "ABSENT", "0", "NO", "N"):
+        return "ABSENT"
+    if s in ("H", "HD", "HALF", "HALF-DAY", "HALF_DAY", "HALF DAY", "0.5", "L", "LATE"):
+        return "HALF-DAY"
+    raise ValueError(f"Invalid status '{raw_val}' (use P/PRESENT, H/HALF-DAY, A/ABSENT, or blank)")
+
+
 class AuthLoginRequest(BaseModel):
     role: str  # admin | management | teacher | student
     school_id: Optional[int] = None
@@ -7600,6 +7661,334 @@ def log_attendance_for_date(
         )
         conn.commit()
         return row
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/attendance/import-template.csv")
+def download_attendance_import_template(
+    school_id: Optional[int] = None,
+    grade: str = "5-A",
+    month: Optional[str] = None,
+    template_format: str = "matrix",
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+):
+    """Download a pre-filled class attendance CSV template (matrix: dates as columns, or rows: row-per-date)."""
+    scoped_sid = enforce_school_scope(session, school_id)
+    clean_grade = clean_text(grade or "5-A", 40) or "5-A"
+    fmt = (template_format or "matrix").strip().lower()
+    if fmt not in ("matrix", "rows"):
+        fmt = "matrix"
+
+    today = datetime.now().date()
+    date_list: list[str] = []
+    if month and re.fullmatch(r"\d{4}-\d{2}", month.strip()):
+        y, mo = map(int, month.strip().split("-"))
+        cur_dt = datetime(y, mo, 1).date()
+        next_m = datetime(y + (1 if mo == 12 else 0), (mo % 12) + 1, 1).date()
+        end_dt = min(next_m - timedelta(days=1), today) if (y == today.year and mo == today.month) else (next_m - timedelta(days=1))
+        while cur_dt <= end_dt:
+            if cur_dt.weekday() != 6:  # Exclude Sundays
+                date_list.append(cur_dt.isoformat())
+            cur_dt += timedelta(days=1)
+    if not date_list:
+        # Default: last 6 working days (Mon-Sat) ending today
+        probe = today
+        while len(date_list) < 6:
+            if probe.weekday() != 6:
+                date_list.append(probe.isoformat())
+            probe -= timedelta(days=1)
+        date_list.reverse()
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        cur.execute(
+            "SELECT id, roll_no, full_name, grade FROM students WHERE school_id = %s AND grade = %s AND COALESCE(erased, FALSE) = FALSE ORDER BY roll_no ASC;",
+            (sid, clean_grade),
+        )
+        students = cur.fetchall()
+
+        hist_map: dict[tuple[int, str], str] = {}
+        if students and date_list:
+            stu_ids = [s["id"] for s in students]
+            cur.execute(
+                "SELECT student_id, att_date, status FROM attendance_history WHERE student_id = ANY(%s) AND att_date BETWEEN %s AND %s;",
+                (stu_ids, date_list[0], date_list[-1]),
+            )
+            short_code = {"PRESENT": "P", "HALF-DAY": "H", "ABSENT": "A"}
+            for h in cur.fetchall():
+                hist_map[(h["student_id"], h["att_date"])] = short_code.get(str(h["status"] or "").upper(), "")
+
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        writer = csv.writer(buf)
+
+        if fmt == "rows":
+            writer.writerow(["roll_no", "full_name", "grade", "att_date", "status"])
+            if students:
+                sample_dates = date_list[-2:] if len(date_list) >= 2 else date_list
+                for d_iso in sample_dates:
+                    for stu in students:
+                        existing_st = hist_map.get((stu["id"], d_iso), "P")
+                        full_st = {"P": "PRESENT", "H": "HALF-DAY", "A": "ABSENT"}.get(existing_st, "PRESENT")
+                        writer.writerow([stu["roll_no"], stu["full_name"], stu["grade"], d_iso, full_st])
+            else:
+                writer.writerow(["01", "Aarav Sharma", clean_grade, date_list[-1], "PRESENT"])
+                writer.writerow(["02", "Ananya Gowda", clean_grade, date_list[-1], "ABSENT"])
+        else:
+            writer.writerow(["roll_no", "full_name", *date_list])
+            if students:
+                for stu in students:
+                    writer.writerow([
+                        stu["roll_no"],
+                        stu["full_name"],
+                        *[hist_map.get((stu["id"], d_iso), "") for d_iso in date_list],
+                    ])
+            else:
+                writer.writerow(["01", "Aarav Sharma", *["P" for _ in date_list]])
+                writer.writerow(["02", "Ananya Gowda", *(["P"] * max(0, len(date_list) - 1) + ["A"])])
+
+        buf.seek(0)
+        safe_grade = re.sub(r"[^A-Za-z0-9_-]+", "_", clean_grade)
+        tag_m = month.strip() if (month and re.fullmatch(r"\d{4}-\d{2}", month.strip())) else "recent"
+        return StreamingResponse(
+            iter([buf.getvalue()]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=attendance_{fmt}_{safe_grade}_{tag_m}.csv"},
+        )
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.post("/api/v1/attendance/bulk-import")
+def bulk_import_student_attendance(
+    payload: BulkAttendanceCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """
+    Bulk import historical student attendance from CSV into attendance_history.
+    Automatically supports both:
+      1) Register Matrix format: roll_no, full_name, 2026-12-01, 2026-12-02, ...
+      2) Row-per-Date format:    roll_no, full_name, [grade], att_date, status
+    """
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    default_grade = clean_text(payload.grade or "5-A", 40) or "5-A"
+    headers, rows = _parse_bulk_csv(payload.csv_text)
+
+    date_col_aliases = ("att_date", "date", "attendance_date", "day")
+    status_col_aliases = ("status", "attendance", "attendance_status", "mark")
+    is_row_mode = any(h in date_col_aliases for h in headers) and any(h in status_col_aliases for h in headers)
+
+    # For matrix mode, discover date columns from headers
+    date_header_map: dict[str, str] = {}
+    if not is_row_mode:
+        meta_cols = {"roll_no", "roll", "roll_number", "rollno", "full_name", "student_name", "name", "grade", "class", "class_section"}
+        for h in headers:
+            if not h or h in meta_cols:
+                continue
+            parsed_d = _parse_csv_iso_date(h)
+            if parsed_d:
+                date_header_map[h] = parsed_d
+        if not date_header_map:
+            raise HTTPException(
+                status_code=400,
+                detail="No valid date columns found. Use Matrix format (e.g. roll_no, full_name, 2026-12-01, 2026-12-02) or Row-per-Date format (roll_no, att_date, status).",
+            )
+
+    today_iso = datetime.now().strftime("%Y-%m-%d")
+    conn = get_conn()
+    cur = conn.cursor()
+
+    inserted_cnt = 0
+    updated_cnt = 0
+    skipped_cnt = 0
+    errors = []
+    touched_students = set()
+    dates_covered = set()
+    affected_grades = set()
+
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=400, detail="School not found")
+
+        cur.execute(
+            "SELECT id, roll_no, full_name, grade FROM students WHERE school_id = %s AND COALESCE(erased, FALSE) = FALSE;",
+            (sid,),
+        )
+        all_students = cur.fetchall()
+        stu_by_grade_roll: dict[tuple[str, str], dict] = {}
+        stu_by_grade_stripped: dict[tuple[str, str], dict] = {}
+        for s in all_students:
+            gk = str(s["grade"] or "").strip().lower()
+            rk = str(s["roll_no"] or "").strip().lower()
+            stu_by_grade_roll[(gk, rk)] = s
+            rs = rk.lstrip("0") or "0"
+            if (gk, rs) not in stu_by_grade_stripped:
+                stu_by_grade_stripped[(gk, rs)] = s
+
+        def _find_student(grade_lbl: str, roll_raw: str):
+            gk = grade_lbl.strip().lower()
+            rk = roll_raw.strip().lower()
+            return stu_by_grade_roll.get((gk, rk)) or stu_by_grade_stripped.get((gk, rk.lstrip("0") or "0"))
+
+        def _upsert_att(stu_row: dict, att_date_iso: str, att_status: str) -> str:
+            cur.execute(
+                "SELECT status FROM attendance_history WHERE student_id = %s AND att_date = %s LIMIT 1;",
+                (stu_row["id"], att_date_iso),
+            )
+            ex = cur.fetchone()
+            if ex:
+                if not payload.overwrite_existing:
+                    return "skipped"
+                cur.execute(
+                    "UPDATE attendance_history SET status = %s WHERE student_id = %s AND att_date = %s;",
+                    (att_status, stu_row["id"], att_date_iso),
+                )
+                if att_date_iso == today_iso:
+                    cur.execute("UPDATE students SET status = %s WHERE id = %s;", (att_status, stu_row["id"]))
+                return "updated"
+            cur.execute(
+                "INSERT INTO attendance_history (student_id, school_id, att_date, status) VALUES (%s, %s, %s, %s);",
+                (stu_row["id"], sid, att_date_iso, att_status),
+            )
+            if att_date_iso == today_iso:
+                cur.execute("UPDATE students SET status = %s WHERE id = %s;", (att_status, stu_row["id"]))
+            return "inserted"
+
+        for row_num, r in rows:
+            roll_raw = _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno"))
+            name_hint = _pick_csv_val(r, ("full_name", "student_name", "name"))
+            row_grade = clean_text(_pick_csv_val(r, ("grade", "class", "class_section")) or default_grade, 40) or default_grade
+
+            if not roll_raw:
+                skipped_cnt += 1
+                errors.append({"row": row_num, "identifier": name_hint or f"Row {row_num}", "error": "Missing roll_no"})
+                continue
+
+            stu = _find_student(row_grade, roll_raw)
+            if not stu:
+                skipped_cnt += 1
+                errors.append({
+                    "row": row_num,
+                    "identifier": f"{row_grade} #{roll_raw}" + (f" ({name_hint})" if name_hint else ""),
+                    "error": f"Student Roll #{roll_raw} not found in Class {row_grade}",
+                })
+                continue
+
+            cur.execute("SAVEPOINT sp_att_import;")
+            try:
+                if is_row_mode:
+                    raw_d = _pick_csv_val(r, date_col_aliases)
+                    raw_s = _pick_csv_val(r, status_col_aliases)
+                    att_iso = _parse_csv_iso_date(raw_d)
+                    if not att_iso:
+                        raise ValueError(f"Invalid date '{raw_d}' (use YYYY-MM-DD or DD/MM/YYYY)")
+                    att_status = _parse_attendance_cell(raw_s)
+                    if att_status is None:
+                        skipped_cnt += 1
+                        cur.execute("RELEASE SAVEPOINT sp_att_import;")
+                        continue
+                    outcome = _upsert_att(stu, att_iso, att_status)
+                    if outcome == "inserted":
+                        inserted_cnt += 1
+                        touched_students.add(stu["id"])
+                        dates_covered.add(att_iso)
+                        affected_grades.add(stu["grade"])
+                    elif outcome == "updated":
+                        updated_cnt += 1
+                        touched_students.add(stu["id"])
+                        dates_covered.add(att_iso)
+                        affected_grades.add(stu["grade"])
+                    else:
+                        skipped_cnt += 1
+                else:
+                    row_errors = []
+                    row_ins = 0
+                    row_upd = 0
+                    row_skip = 0
+                    row_dates = []
+                    for col_key, att_iso in date_header_map.items():
+                        raw_cell = (r.get(col_key) or "").strip()
+                        try:
+                            att_status = _parse_attendance_cell(raw_cell)
+                        except ValueError as ve:
+                            row_errors.append(f"{att_iso}: {ve}")
+                            continue
+                        if att_status is None:
+                            continue
+                        outcome = _upsert_att(stu, att_iso, att_status)
+                        if outcome == "inserted":
+                            row_ins += 1
+                            row_dates.append(att_iso)
+                        elif outcome == "updated":
+                            row_upd += 1
+                            row_dates.append(att_iso)
+                        else:
+                            row_skip += 1
+
+                    if row_errors:
+                        cur.execute("ROLLBACK TO SAVEPOINT sp_att_import;")
+                        cur.execute("RELEASE SAVEPOINT sp_att_import;")
+                        skipped_cnt += 1
+                        errors.append({
+                            "row": row_num,
+                            "identifier": f"Roll #{stu['roll_no']} ({stu['full_name']})",
+                            "error": "; ".join(row_errors[:5]),
+                        })
+                        continue
+
+                    inserted_cnt += row_ins
+                    updated_cnt += row_upd
+                    skipped_cnt += row_skip
+                    if row_ins or row_upd:
+                        touched_students.add(stu["id"])
+                        affected_grades.add(stu["grade"])
+                        dates_covered.update(row_dates)
+
+                cur.execute("RELEASE SAVEPOINT sp_att_import;")
+            except Exception as exc:
+                cur.execute("ROLLBACK TO SAVEPOINT sp_att_import;")
+                cur.execute("RELEASE SAVEPOINT sp_att_import;")
+                skipped_cnt += 1
+                errors.append({
+                    "row": row_num,
+                    "identifier": f"Roll #{stu['roll_no']} ({stu['full_name']})",
+                    "error": str(exc)[:180],
+                })
+
+        total_saved = inserted_cnt + updated_cnt
+        sorted_dates = sorted(dates_covered)
+        if total_saved > 0:
+            date_span = f"{sorted_dates[0]} to {sorted_dates[-1]}" if len(sorted_dates) > 1 else (sorted_dates[0] if sorted_dates else "")
+            grades_str = ", ".join(sorted(affected_grades))[:40]
+            record_activity_log(
+                cur, sid, session, "ENTRY", "Attendance",
+                f"Bulk CSV attendance import ({date_span}): {total_saved} record(s) saved ({inserted_cnt} new, {updated_cnt} updated) across {len(touched_students)} student(s)",
+                grade=grades_str,
+                target_name=f"{len(touched_students)} Student(s)",
+                actor_view=x_actor_view,
+            )
+        conn.commit()
+        return {
+            "format_detected": "rows" if is_row_mode else "matrix",
+            "grade": default_grade,
+            "total_rows": len(rows),
+            "students_updated": len(touched_students),
+            "records_saved": total_saved,
+            "inserted": inserted_cnt,
+            "updated": updated_cnt,
+            "skipped": skipped_cnt,
+            "date_count": len(sorted_dates),
+            "date_range": f"{sorted_dates[0]} → {sorted_dates[-1]}" if len(sorted_dates) > 1 else (sorted_dates[0] if sorted_dates else "—"),
+            "error_count": len(errors),
+            "errors": errors[:100],
+        }
     finally:
         cur.close()
         conn.close()

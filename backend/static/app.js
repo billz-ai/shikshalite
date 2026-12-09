@@ -1179,7 +1179,10 @@
           <div class="small text-muted">1-tap PostgreSQL attendance synced in real time</div>
         </div>
         ${editable ? `
-          <div class="d-flex gap-2">
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="btn-open-bulk-attendance" class="btn btn-outline-success btn-sm fw-semibold">
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import History CSV
+            </button>
             <button type="button" id="btn-mark-all-present" class="btn btn-success btn-sm fw-semibold">
               <i class="bi bi-check2-all me-1"></i>Mark All Present
             </button>
@@ -4222,6 +4225,77 @@
     box.classList.remove('d-none');
   }
 
+
+  function openBulkAttendanceImportModal() {
+    if (!canEditStaff()) return;
+    document.getElementById('form-bulk-attendance')?.reset();
+    document.getElementById('bai-modal-subtitle').textContent = `Class ${state.activeGrade} • ${state.students.length} enrolled student(s) • Syncs straight to attendance history & drop-off alerts`;
+    const mEl = document.getElementById('bai-template-month');
+    if (mEl) mEl.value = state.analyticsMonth || todayIso().slice(0, 7);
+    const ov = document.getElementById('bai-overwrite');
+    if (ov) ov.checked = true;
+    document.getElementById('bai-preview-box')?.classList.add('d-none');
+    document.getElementById('bai-result-box')?.classList.add('d-none');
+    showModal('bulkAttendanceImportModal');
+  }
+
+  async function downloadAttendanceTemplateCsv() {
+    const monthVal = document.getElementById('bai-template-month')?.value || '';
+    const fmtVal = document.getElementById('bai-template-format')?.value || 'matrix';
+    const qs = new URLSearchParams({ grade: state.activeGrade, template_format: fmtVal });
+    if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+    if (monthVal) qs.set('month', monthVal);
+    try {
+      const res = await fetch(`${API_BASE}/attendance/import-template.csv?${qs.toString()}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) throw new Error(`Template download failed (HTTP ${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `attendance_${fmtVal}_${state.activeGrade.replace(/[^A-Za-z0-9_-]+/g, '_')}_${monthVal || 'recent'}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Pre-filled attendance CSV template downloaded!');
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  }
+
+  function renderBulkAttendanceResult(res) {
+    const box = document.getElementById('bai-result-box');
+    if (!box || !res) return;
+    const errs = Array.isArray(res.errors) ? res.errors : [];
+    const tone = res.records_saved > 0 ? (errs.length ? 'alert-warning' : 'alert-success') : 'alert-danger';
+    box.className = `alert ${tone} rounded-3 small mb-0`;
+    box.innerHTML = `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div class="fw-bold">
+          <i class="bi bi-check2-circle me-1"></i>Attendance Import Complete
+          <span class="badge text-bg-light border text-dark ms-1 text-uppercase">${esc(res.format_detected || 'matrix')}</span>
+        </div>
+        <div class="d-flex flex-wrap gap-1">
+          <span class="badge text-bg-success">${res.inserted || 0} New</span>
+          <span class="badge text-bg-primary">${res.updated || 0} Updated</span>
+          <span class="badge text-bg-info">${res.students_updated || 0} Students</span>
+          <span class="badge text-bg-warning">${res.skipped || 0} Skipped</span>
+          <span class="badge text-bg-danger">${res.error_count || 0} Issues</span>
+        </div>
+      </div>
+      <div class="mb-1"><strong>Date Range Covered:</strong> <span class="font-monospace">${esc(res.date_range || '—')}</span> (${res.date_count || 0} day(s))</div>
+      ${errs.length ? `
+        <div class="bg-white border rounded-2 p-2 mt-2" style="max-height: 150px; overflow-y: auto;">
+          <div class="fw-bold text-danger mb-1">Row Issues:</div>
+          <ul class="mb-0 ps-3">
+            ${errs.map((e) => `<li><strong>Row ${e.row}</strong> (${esc(e.identifier)}): ${esc(e.error)}</li>`).join('')}
+          </ul>
+        </div>` : '<div>All attendance history rows saved and monthly analytics refreshed!</div>'}`;
+    box.classList.remove('d-none');
+  }
+
   // ---------- Dynamic View Event Binding ----------
   function bindViewEvents() {
     document.querySelectorAll('[data-jump-tab]').forEach((b) => {
@@ -4283,6 +4357,7 @@
 
     document.getElementById('btn-open-bulk-students')?.addEventListener('click', openBulkStudentImportModal);
     document.getElementById('btn-open-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
+    document.getElementById('btn-open-bulk-attendance')?.addEventListener('click', openBulkAttendanceImportModal);
     document.getElementById('btn-att-add-student')?.addEventListener('click', () => openStudentDetailsModal(null));
 
     document.querySelectorAll('.btn-edit-student').forEach((b) => {
@@ -5212,6 +5287,53 @@
         state.activeTestId = testId;
         renderBulkMarksResult(res);
         showToast(`Saved ${res.marks_saved || 0} mark(s) across ${res.students_updated || 0} student(s)`, res.students_updated > 0 ? 'success' : 'warning');
+        await loadAllData();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
+    });
+
+
+    // Bulk CSV Import: Historical Attendance (Template download + File reader + preview + submit)
+    document.getElementById('btn-download-att-template')?.addEventListener('click', downloadAttendanceTemplateCsv);
+    document.getElementById('bai-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        document.getElementById('bai-csv-text').value = text;
+        renderCsvPreview('bai', text);
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('bai-csv-text')?.addEventListener('input', (e) => {
+      renderCsvPreview('bai', e.target.value);
+    });
+    document.getElementById('form-bulk-attendance')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!canEditStaff()) return;
+      const csvText = document.getElementById('bai-csv-text').value.trim();
+      if (!csvText) { showToast('Choose an attendance CSV file or paste CSV rows first.', 'warning'); return; }
+      const btn = document.getElementById('btn-run-bulk-attendance');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importing…';
+      try {
+        const res = await api('/attendance/bulk-import', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            grade: state.activeGrade,
+            csv_text: csvText,
+            overwrite_existing: document.getElementById('bai-overwrite').checked,
+          }),
+        });
+        renderBulkAttendanceResult(res);
+        showToast(`Saved ${res.records_saved || 0} attendance record(s) across ${res.students_updated || 0} student(s)`, res.records_saved > 0 ? 'success' : 'warning');
         await loadAllData();
       } catch (err) {
         showToast(err.message, 'danger');
