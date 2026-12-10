@@ -426,7 +426,14 @@
   "UDISE+ readiness & CSV export": "यूडाइस+ तैयारी एवं सीएसवी निर्यात",
   "Parental consent & erasure audit": "अभिभावक सहमति एवं डेटा विलोपन ऑडिट",
   "Teacher & Student access rules": "शिक्षक एवं छात्र पहुँच नियम",
-  "Teacher & Student change history": "शिक्षक एवं छात्र परिवर्तन इतिहास"
+  "Teacher & Student change history": "शिक्षक एवं छात्र परिवर्तन इतिहास",
+  "Higher Education": "उच्च शिक्षा",
+  "PU & Degree College": "पीयू एवं डिग्री कॉलेज",
+  "Streams, subjects, IA+SEE, SGPA & hall tickets": "स्ट्रीम, विषय, आईए+एसईई, एसजीपीए और हॉल टिकट",
+  "PU & Degree College Workspace": "पीयू एवं डिग्री कॉलेज कार्यक्षेत्र",
+  "Streams & Subjects": "स्ट्रीम एवं विषय",
+  "IA + SEE & SGPA": "आईए + एसईई एवं एसजीपीए",
+  "75% Eligibility, Hall Tickets & Outcomes": "75% पात्रता, हॉल टिकट एवं परिणाम"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -845,7 +852,14 @@
   "UDISE+ readiness & CSV export": "ಯುಡೈಸ್+ ಸಿದ್ಧತೆ ಮತ್ತು ಸಿಎಸ್‌ವಿ ರಫ್ತು",
   "Parental consent & erasure audit": "ಪೋಷಕರ ಒಪ್ಪಿಗೆ ಮತ್ತು ಡೇಟಾ ಅಳಿಸುವ ಆಡಿಟ್",
   "Teacher & Student access rules": "ಶಿಕ್ಷಕ ಮತ್ತು ವಿದ್ಯಾರ್ಥಿ ಪ್ರವೇಶ ನಿಯಮಗಳು",
-  "Teacher & Student change history": "ಶಿಕ್ಷಕ ಮತ್ತು ವಿದ್ಯಾರ್ಥಿ ಬದಲಾವಣೆ ಇತಿಹಾಸ"
+  "Teacher & Student change history": "ಶಿಕ್ಷಕ ಮತ್ತು ವಿದ್ಯಾರ್ಥಿ ಬದಲಾವಣೆ ಇತಿಹಾಸ",
+  "Higher Education": "ಉನ್ನತ ಶಿಕ್ಷಣ",
+  "PU & Degree College": "ಪಿಯು ಮತ್ತು ಪದವಿ ಕಾಲೇಜು",
+  "Streams, subjects, IA+SEE, SGPA & hall tickets": "ವಿಭಾಗಗಳು, ವಿಷಯಗಳು, ಐಎ+ಎಸ್‌ಇಇ, ಎಸ್‌ಜಿಪಿಎ ಮತ್ತು ಹಾಲ್ ಟಿಕೆಟ್",
+  "PU & Degree College Workspace": "ಪಿಯು ಮತ್ತು ಪದವಿ ಕಾಲೇಜು ಕಾರ್ಯಕ್ಷೇತ್ರ",
+  "Streams & Subjects": "ವಿಭಾಗಗಳು ಮತ್ತು ವಿಷಯಗಳು",
+  "IA + SEE & SGPA": "ಐಎ + ಎಸ್‌ಇಇ ಮತ್ತು ಎಸ್‌ಜಿಪಿಎ",
+  "75% Eligibility, Hall Tickets & Outcomes": "75% ಅರ್ಹತೆ, ಹಾಲ್ ಟಿಕೆಟ್ ಮತ್ತು ಫಲಿತಾಂಶ"
 },
   };
 

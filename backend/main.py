@@ -196,6 +196,8 @@ class RealtimeSyncBroker:
             return "hpc"
         if "/dpdp" in p:
             return "dpdp"
+        if "/college" in p:
+            return "college"
         if "/classes" in p:
             return "classes"
         if "/students" in p:
@@ -1046,6 +1048,7 @@ DEFAULT_ROLE_PERMISSIONS = {
             "calendar": "view",
             "leaves": "edit",
             "schedule": "view",
+            "college": "edit",
         },
         "details_fields": {
             "basic_birth": True,
@@ -1080,6 +1083,7 @@ DEFAULT_ROLE_PERMISSIONS = {
             "calendar": "view",
             "leaves": "edit",
             "schedule": "none",
+            "college": "view",
         },
         "details_fields": {
             "basic_birth": True,
@@ -1136,6 +1140,612 @@ def normalize_role_permissions(raw: Optional[dict]) -> dict:
     return out
 
 
+
+ALLOWED_EDUCATION_LEVELS = ("K10_SCHOOL", "PU_COLLEGE", "DEGREE_COLLEGE", "COMPOSITE")
+
+COLLEGE_FEATURE_KEYS = ("pu_college", "degree_college", "college_academics", "college_compliance")
+
+
+def compute_ugc_grade_point(percentage: Optional[float]) -> tuple[str, float]:
+    """UGC 10-point CBCS grading scale for Degree colleges (and higher-ed transcripts)."""
+    if percentage is None:
+        return "N/A", 0.0
+    p = float(percentage)
+    if p >= 90:
+        return "O", 10.0
+    if p >= 80:
+        return "A+", 9.0
+    if p >= 70:
+        return "A", 8.0
+    if p >= 60:
+        return "B+", 7.0
+    if p >= 55:
+        return "B", 6.0
+    if p >= 50:
+        return "C", 5.0
+    if p >= 40:
+        return "P", 4.0
+    return "F", 0.0
+
+
+def compute_pu_class_standing(percentage: Optional[float]) -> str:
+    if percentage is None:
+        return "Pending"
+    p = float(percentage)
+    if p >= 85:
+        return "Distinction"
+    if p >= 60:
+        return "First Class"
+    if p >= 50:
+        return "Second Class"
+    if p >= 35:
+        return "Pass Class"
+    return "Needs Improvement"
+
+
+# Comprehensive Indian PU (1st & 2nd PUC) and Degree College (UG CBCS Sem 1-8) Stream & Subject Catalog
+# Subject tuple: (code, name, subject_type, total_marks, internal_max, external_max, credits)
+PU_STREAMS_CATALOG = {
+    "Science": {
+        "label": "Science Stream (PUC)",
+        "combinations": {
+            "PCMB": {
+                "title": "PCMB (Physics, Chemistry, Mathematics, Biology)",
+                "prep_tracks": ["NEET", "KCET", "JEE", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("PHY-PU", "Physics (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("CHE-PU", "Chemistry (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("MAT-PU", "Mathematics", "CORE", 100, 20, 80, 5.0),
+                    ("BIO-PU", "Biology (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+            "PCMC": {
+                "title": "PCMC (Physics, Chemistry, Mathematics, Computer Science)",
+                "prep_tracks": ["KCET", "JEE", "COMEDK", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("PHY-PU", "Physics (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("CHE-PU", "Chemistry (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("MAT-PU", "Mathematics", "CORE", 100, 20, 80, 5.0),
+                    ("CS-PU", "Computer Science (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+            "PCME": {
+                "title": "PCME (Physics, Chemistry, Mathematics, Electronics)",
+                "prep_tracks": ["KCET", "JEE", "COMEDK", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("PHY-PU", "Physics (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("CHE-PU", "Chemistry (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("MAT-PU", "Mathematics", "CORE", 100, 20, 80, 5.0),
+                    ("ELE-PU", "Electronics (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+            "PCMS": {
+                "title": "PCMS (Physics, Chemistry, Mathematics, Statistics)",
+                "prep_tracks": ["KCET", "CUET", "ISI / Data Science", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("PHY-PU", "Physics (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("CHE-PU", "Chemistry (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("MAT-PU", "Mathematics", "CORE", 100, 20, 80, 5.0),
+                    ("STA-PU", "Statistics (Theory + Practical)", "LAB_PRACTICAL", 100, 20, 80, 5.0),
+                ],
+            },
+        },
+    },
+    "Commerce": {
+        "label": "Commerce Stream (PUC)",
+        "combinations": {
+            "CEBA": {
+                "title": "CEBA (Computer Science, Economics, Business Studies, Accountancy)",
+                "prep_tracks": ["CA Foundation", "CS / CMA", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("CS-PU", "Computer Science (Theory + Lab Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("BUS-PU", "Business Studies", "CORE", 100, 20, 80, 5.0),
+                    ("ACC-PU", "Accountancy", "CORE", 100, 20, 80, 5.0),
+                ],
+            },
+            "SEBA": {
+                "title": "SEBA (Statistics, Economics, Business Studies, Accountancy)",
+                "prep_tracks": ["CA Foundation", "CS / CMA", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("STA-PU", "Statistics", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("BUS-PU", "Business Studies", "CORE", 100, 20, 80, 5.0),
+                    ("ACC-PU", "Accountancy", "CORE", 100, 20, 80, 5.0),
+                ],
+            },
+            "HEBA": {
+                "title": "HEBA (History, Economics, Business Studies, Accountancy)",
+                "prep_tracks": ["CA Foundation", "CLAT", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("HIS-PU", "History", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("BUS-PU", "Business Studies", "CORE", 100, 20, 80, 5.0),
+                    ("ACC-PU", "Accountancy", "CORE", 100, 20, 80, 5.0),
+                ],
+            },
+            "MEBA": {
+                "title": "MEBA / BEBA (Basic Mathematics, Economics, Business Studies, Accountancy)",
+                "prep_tracks": ["CA Foundation", "IPM / BBA", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Sanskrit)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("BMAT-PU", "Basic Mathematics", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("BUS-PU", "Business Studies", "CORE", 100, 20, 80, 5.0),
+                    ("ACC-PU", "Accountancy", "CORE", 100, 20, 80, 5.0),
+                ],
+            },
+        },
+    },
+    "Arts": {
+        "label": "Arts & Humanities Stream (PUC)",
+        "combinations": {
+            "HEPS": {
+                "title": "HEPS (History, Economics, Political Science, Sociology)",
+                "prep_tracks": ["UPSC / KPSC Foundation", "CLAT", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Urdu)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("HIS-PU", "History", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("POL-PU", "Political Science", "CORE", 100, 20, 80, 5.0),
+                    ("SOC-PU", "Sociology", "CORE", 100, 20, 80, 5.0),
+                ],
+            },
+            "HESP": {
+                "title": "HESP (History, Economics, Sociology, Psychology)",
+                "prep_tracks": ["Psychology / Humanities", "CLAT", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Urdu)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("HIS-PU", "History", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("SOC-PU", "Sociology", "CORE", 100, 20, 80, 5.0),
+                    ("PSY-PU", "Psychology (Theory + Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+            "HEPG": {
+                "title": "HEPG (History, Economics, Political Science, Geography)",
+                "prep_tracks": ["UPSC / KPSC Foundation", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Urdu)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("HIS-PU", "History", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("POL-PU", "Political Science", "CORE", 100, 20, 80, 5.0),
+                    ("GEO-PU", "Geography (Theory + Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+            "HEPP": {
+                "title": "HEPP (History, Economics, Political Science, Psychology)",
+                "prep_tracks": ["CLAT", "Psychology / Civil Services", "CUET", "Board Focus"],
+                "subjects": [
+                    ("ENG-PU", "English (First Language)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("LANG2-PU", "Second Language (Kannada / Hindi / Urdu)", "LANGUAGE", 100, 20, 80, 4.0),
+                    ("HIS-PU", "History", "CORE", 100, 20, 80, 5.0),
+                    ("ECO-PU", "Economics", "CORE", 100, 20, 80, 5.0),
+                    ("POL-PU", "Political Science", "CORE", 100, 20, 80, 5.0),
+                    ("PSY-PU", "Psychology (Theory + Practical)", "LAB_PRACTICAL", 100, 30, 70, 5.0),
+                ],
+            },
+        },
+    },
+}
+
+
+DEGREE_PROGRAMS_CATALOG = {
+    "B.Sc": {
+        "label": "B.Sc (Bachelor of Science)",
+        "semesters": 6,
+        "combinations": {
+            "PMCs (Physics, Maths, Computer Science)": {
+                "early": [
+                    ("BSC-PHY1", "Mechanics & Properties of Matter", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT1", "Algebra & Differential Calculus", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CS1", "Programming Fundamentals & Data Structures", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-LAB1", "Physics & Computer Science Practical Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "Generic English & Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                    ("AECC-EVS", "Environmental Studies / Regional Language", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BSC-PHY3", "Optics, Electricity & Magnetism", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT3", "Real Analysis & Linear Algebra", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CS3", "Database Management Systems & OOP (Java)", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-LAB3", "DBMS & Optics Lab Practical", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("OE-01", "Open Elective (Data Literacy / Finance)", "ELECTIVE", 100, 40, 60, 3.0),
+                    ("SEC-01", "Skill Enhancement Course (Python / Digital Fluency)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("BSC-PHY5", "Quantum Mechanics & Solid State Physics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT5", "Numerical Methods & Complex Analysis", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CS5", "Operating Systems, Networks & AI Basics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-PRJ", "Major Capstone Project & Viva Voce", "PROJECT", 100, 50, 50, 6.0),
+                    ("DSE-01", "Discipline Specific Elective", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+            },
+            "PCM (Physics, Chemistry, Mathematics)": {
+                "early": [
+                    ("BSC-PHY1", "Classical Mechanics & Thermodynamics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CHE1", "Inorganic & Organic Chemistry I", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT1", "Calculus & Matrices", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-LAB1", "Physics & Chemistry Wet Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "English & Indian Constitution (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BSC-PHY3", "Electromagnetism & Wave Optics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CHE3", "Physical & Analytical Chemistry", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT3", "Differential Equations & Abstract Algebra", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-LAB3", "Quantitative Analysis & Optics Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("OE-01", "Open Elective", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BSC-PHY5", "Atomic, Nuclear & Quantum Physics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CHE5", "Spectroscopy & Coordination Chemistry", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MAT5", "Complex Analysis & Vector Calculus", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-PRJ", "Research Project & Lab Viva", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+            "Biotechnology / Life Sciences (BtCM / CBZ)": {
+                "early": [
+                    ("BSC-BT1", "Cell Biology & Genetics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CHE1", "General & Biomolecular Chemistry", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MIC1", "General Microbiology / Botany & Zoology", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-BLAB", "Biotech & Microbiology Wet Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "English & Environmental Studies (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BSC-BT3", "Molecular Biology & Recombinant DNA Tech", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-CHE3", "Biochemistry & Enzymology", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MIC3", "Immunology & Microbial Genetics", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-BLAB3", "Molecular Biology Practical Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("OE-01", "Open Elective (Bioinformatics)", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BSC-BT5", "Plant & Animal Biotechnology", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-MIC5", "Industrial & Medical Microbiology", "CORE", 100, 40, 60, 4.0),
+                    ("BSC-BIOI", "Genomics, Proteomics & Biostatistics", "ELECTIVE", 100, 40, 60, 4.0),
+                    ("BSC-PRJ", "Dissertation / Lab Internship Project", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+            "Computer Science & Data Science": {
+                "early": [
+                    ("DSC-101", "Python Programming for Data Science", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-102", "Discrete Mathematics & Probability", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-103", "Computer Organization & Digital Logic", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-LAB1", "Python & Statistics Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "Technical Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("DSC-301", "Data Structures & Algorithms", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-302", "Relational DBMS & SQL Analytics", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-303", "Statistical Inference & Linear Algebra", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-LAB3", "SQL & Data Visualization Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("SEC-DS", "Power BI / Data Engineering Tools (SEC)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("DSC-501", "Machine Learning & Deep Learning", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-502", "Big Data & Cloud Computing", "CORE", 100, 40, 60, 4.0),
+                    ("DSC-503", "Natural Language Processing (Elective)", "ELECTIVE", 100, 40, 60, 3.0),
+                    ("DSC-PRJ", "Industry Capstone Project & Internship", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+        },
+    },
+    "B.Com": {
+        "label": "B.Com (Bachelor of Commerce)",
+        "semesters": 6,
+        "combinations": {
+            "General Commerce": {
+                "early": [
+                    ("BCM-101", "Financial Accounting I", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-102", "Management Principles & Applications", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-103", "Business Economics & Markets", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-104", "Corporate Law & Business Regulations", "CORE", 100, 40, 60, 4.0),
+                    ("AECC-ENG", "Business English & Regional Language (AECC)", "AECC", 100, 40, 60, 3.0),
+                    ("SEC-DIG", "Digital Fluency & Spreadsheet Accounting (SEC)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "mid": [
+                    ("BCM-301", "Corporate Accounting", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-302", "Cost & Management Accounting", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-303", "Business Statistics & Quantitative Techniques", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-304", "Banking Law & Financial Services", "CORE", 100, 40, 60, 4.0),
+                    ("OE-COM", "Open Elective (E-Commerce / Personal Finance)", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BCM-501", "Income Tax Law & Practice", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-502", "GST & Indirect Taxes", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-503", "Auditing & Corporate Governance", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-504", "Financial Management", "CORE", 100, 40, 60, 4.0),
+                    ("BCM-PRJ", "Commerce Internship / Project Report", "PROJECT", 100, 50, 50, 4.0),
+                ],
+            },
+            "Accounting & Finance": {
+                "early": [
+                    ("BAF-101", "Financial Accounting & Reporting", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-102", "Microeconomics & Business Environment", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-103", "Business Mathematics & Quantitative Methods", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-104", "Tally Prime & Accounting Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "Business Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BAF-301", "Advanced Corporate Accounting (Ind AS / IFRS)", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-302", "Financial Markets & Institutions", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-303", "Direct Taxation (Income Tax)", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-304", "Cost Accounting & Budgeting", "CORE", 100, 40, 60, 4.0),
+                    ("OE-FIN", "Open Elective (FinTech & Payments)", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BAF-501", "Investment Analysis & Portfolio Management", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-502", "Goods & Services Tax (GST) Compliance", "CORE", 100, 40, 60, 4.0),
+                    ("BAF-503", "Security Analysis, Derivatives & Risk", "ELECTIVE", 100, 40, 60, 4.0),
+                    ("BAF-PRJ", "CA/Audit Firm Internship & Viva", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+        },
+    },
+    "BBA": {
+        "label": "BBA (Bachelor of Business Administration)",
+        "semesters": 6,
+        "combinations": {
+            "General Management": {
+                "early": [
+                    ("BBA-101", "Principles of Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-102", "Organizational Behaviour", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-103", "Financial Accounting for Managers", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-104", "Managerial Economics", "CORE", 100, 40, 60, 4.0),
+                    ("AECC-BC", "Corporate Communication & Soft Skills (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BBA-301", "Marketing Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-302", "Human Resource Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-303", "Financial Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-304", "Business Research Methods & Statistics", "CORE", 100, 40, 60, 4.0),
+                    ("SEC-XL", "Business Analytics & Excel Modelling (SEC)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("BBA-501", "Strategic Management & Business Policy", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-502", "Entrepreneurship & Startup Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-503", "Operations & Supply Chain Management", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-504", "Digital Marketing / Corporate Finance (Elective)", "ELECTIVE", 100, 40, 60, 3.0),
+                    ("BBA-PRJ", "Summer Corporate Internship & Project", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+            "Business Analytics & Digital Marketing": {
+                "early": [
+                    ("BBA-101", "Foundations of Management & Strategy", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-102", "Business Statistics & Quantitative Analysis", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-103", "Consumer Behaviour & Marketing Basics", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-LAB", "Excel & SQL for Business Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-BC", "Executive Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BBA-301", "SEO, Performance Ads & Social Media Marketing", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-302", "Data Visualization (Power BI / Tableau)", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-303", "Brand Management & CRM Systems", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-304", "Corporate Finance & Unit Economics", "CORE", 100, 40, 60, 4.0),
+                ],
+                "late": [
+                    ("BBA-501", "Predictive Marketing Analytics", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-502", "E-Commerce Strategy & Growth", "CORE", 100, 40, 60, 4.0),
+                    ("BBA-PRJ", "Live Industry Campaign / Analytics Capstone", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+        },
+    },
+    "BCA": {
+        "label": "BCA (Bachelor of Computer Applications)",
+        "semesters": 6,
+        "combinations": {
+            "Core Computer Applications": {
+                "early": [
+                    ("BCA-101", "Problem Solving Techniques using C / Python", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-102", "Discrete Mathematics & Statistics", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-103", "Computer Architecture & Digital Electronics", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-LAB1", "C / Python Programming Practical Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "English & Professional Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BCA-301", "Data Structures & Algorithms", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-302", "Database Management Systems (SQL & NoSQL)", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-303", "Object-Oriented Programming with Java", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-304", "Operating Systems & Computer Networks", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-LAB3", "DBMS & Java Practical Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("SEC-WEB", "Full-Stack Web Technologies (HTML/JS/API)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("BCA-501", "Software Engineering & Agile DevOps", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-502", "Artificial Intelligence & Machine Learning", "CORE", 100, 40, 60, 4.0),
+                    ("BCA-503", "Cloud Computing & Cyber Security (Elective)", "ELECTIVE", 100, 40, 60, 3.0),
+                    ("BCA-LAB5", "Web & AI Lab Practical", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("BCA-PRJ", "Major Software Development Project & Viva", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+        },
+    },
+    "B.A.": {
+        "label": "B.A. (Bachelor of Arts)",
+        "semesters": 6,
+        "combinations": {
+            "HEP (History, Economics, Political Science)": {
+                "early": [
+                    ("BA-HIS1", "Ancient & Medieval Indian History", "CORE", 100, 40, 60, 4.0),
+                    ("BA-ECO1", "Microeconomics & Indian Economy", "CORE", 100, 40, 60, 4.0),
+                    ("BA-POL1", "Political Theory & Indian Constitution", "CORE", 100, 40, 60, 4.0),
+                    ("AECC-ENG", "English Literature & Language (AECC)", "AECC", 100, 40, 60, 3.0),
+                    ("AECC-LAN", "Regional Language (Kannada / Hindi / Urdu)", "LANGUAGE", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BA-HIS3", "Modern Indian & World History", "CORE", 100, 40, 60, 4.0),
+                    ("BA-ECO3", "Macroeconomics & Public Finance", "CORE", 100, 40, 60, 4.0),
+                    ("BA-POL3", "Public Administration & International Relations", "CORE", 100, 40, 60, 4.0),
+                    ("OE-HUM", "Open Elective (Human Rights / Ethics)", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BA-HIS5", "Contemporary India & Historiography", "CORE", 100, 40, 60, 4.0),
+                    ("BA-ECO5", "Development Economics & International Trade", "CORE", 100, 40, 60, 4.0),
+                    ("BA-POL5", "Comparative Government & Foreign Policy", "CORE", 100, 40, 60, 4.0),
+                    ("BA-PRJ", "Research Seminar / Field Dissertation", "PROJECT", 100, 50, 50, 4.0),
+                ],
+            },
+            "Psychology, Journalism & English": {
+                "early": [
+                    ("BA-PSY1", "Foundations of General Psychology", "CORE", 100, 40, 60, 4.0),
+                    ("BA-JRN1", "Introduction to Journalism & Mass Media", "CORE", 100, 40, 60, 4.0),
+                    ("BA-ENG1", "British & Indian English Literature", "CORE", 100, 40, 60, 4.0),
+                    ("BA-PLAB", "Experimental Psychology Practical Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-COM", "Academic Writing & Communication (AECC)", "AECC", 100, 40, 60, 3.0),
+                ],
+                "mid": [
+                    ("BA-PSY3", "Developmental & Social Psychology", "CORE", 100, 40, 60, 4.0),
+                    ("BA-JRN3", "Reporting, Editing & Digital Media", "CORE", 100, 40, 60, 4.0),
+                    ("BA-ENG3", "Literary Criticism & Modern Drama", "CORE", 100, 40, 60, 4.0),
+                    ("SEC-MED", "Media Production & Content Studio (SEC)", "SEC_SKILL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("BA-PSY5", "Abnormal & Counselling Psychology", "CORE", 100, 40, 60, 4.0),
+                    ("BA-JRN5", "Media Law, Ethics & Broadcast Journalism", "CORE", 100, 40, 60, 4.0),
+                    ("BA-PRJ", "Media Portfolio / Counselling Internship", "PROJECT", 100, 50, 50, 6.0),
+                ],
+            },
+        },
+    },
+    "B.E. / B.Tech": {
+        "label": "B.E. / B.Tech (Engineering)",
+        "semesters": 8,
+        "combinations": {
+            "Computer Science & Engineering (CSE)": {
+                "early": [
+                    ("BE-MAT1", "Engineering Mathematics", "CORE", 100, 40, 60, 4.0),
+                    ("BE-PHY1", "Engineering Physics / Chemistry", "CORE", 100, 40, 60, 4.0),
+                    ("BE-CS1", "Programming for Problem Solving (C/Python)", "CORE", 100, 40, 60, 4.0),
+                    ("BE-LAB1", "Engineering Workshop & Programming Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("AECC-ENG", "Technical English & Engineering Ethics", "AECC", 100, 40, 60, 2.0),
+                ],
+                "mid": [
+                    ("BE-CS3", "Data Structures, Algorithms & Discrete Math", "CORE", 100, 40, 60, 4.0),
+                    ("BE-CS4", "Operating Systems & Computer Organization", "CORE", 100, 40, 60, 4.0),
+                    ("BE-CS5", "Database Management Systems & Networks", "CORE", 100, 40, 60, 4.0),
+                    ("BE-LAB3", "Algorithms & DBMS Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                    ("OE-ENG", "Open Elective", "ELECTIVE", 100, 40, 60, 3.0),
+                ],
+                "late": [
+                    ("BE-CS7", "Machine Learning, Cloud & Distributed Systems", "CORE", 100, 40, 60, 4.0),
+                    ("BE-CS8", "Compiler Design & Information Security", "CORE", 100, 40, 60, 4.0),
+                    ("BE-PE", "Professional Elective", "ELECTIVE", 100, 40, 60, 3.0),
+                    ("BE-PRJ", "Major Engineering Project & Industry Internship", "PROJECT", 100, 50, 50, 8.0),
+                ],
+            },
+            "Electronics & Communication (ECE)": {
+                "early": [
+                    ("BE-MAT1", "Engineering Mathematics", "CORE", 100, 40, 60, 4.0),
+                    ("BE-EC1", "Basic Electronics & Network Analysis", "CORE", 100, 40, 60, 4.0),
+                    ("BE-EC2", "Digital System Design", "CORE", 100, 40, 60, 4.0),
+                    ("BE-ELAB", "Analog & Digital Electronics Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                ],
+                "mid": [
+                    ("BE-EC3", "Signals, Systems & Communication Theory", "CORE", 100, 40, 60, 4.0),
+                    ("BE-EC4", "Microcontrollers & Embedded Systems", "CORE", 100, 40, 60, 4.0),
+                    ("BE-EC5", "Control Systems & Electromagnetic Waves", "CORE", 100, 40, 60, 4.0),
+                    ("BE-ELAB3", "Embedded & Communication Lab", "LAB_PRACTICAL", 100, 50, 50, 2.0),
+                ],
+                "late": [
+                    ("BE-EC7", "VLSI Design & Digital Signal Processing", "CORE", 100, 40, 60, 4.0),
+                    ("BE-EC8", "Wireless, IoT & Optical Networks", "CORE", 100, 40, 60, 4.0),
+                    ("BE-PRJ", "Hardware / IoT Capstone Project & Viva", "PROJECT", 100, 50, 50, 8.0),
+                ],
+            },
+        },
+    },
+}
+
+
+def get_catalog_subjects(program_level: str, stream: str, combination: str, semester_no: int = 0, second_language: str = "") -> list:
+    """Resolve curated subjects for a PU or Degree stream/combination/semester."""
+    lvl = (program_level or "").strip().upper()
+    if lvl == "PU":
+        st_obj = PU_STREAMS_CATALOG.get(stream) or next(iter(PU_STREAMS_CATALOG.values()))
+        comb_obj = (st_obj.get("combinations") or {}).get(combination) or next(iter((st_obj.get("combinations") or {}).values()))
+        raw_subs = list(comb_obj.get("subjects") or [])
+        out = []
+        for code, name, stype, tot, imax, emax, cr in raw_subs:
+            final_name = name
+            if code == "LANG2-PU" and (second_language or "").strip():
+                final_name = f"{second_language.strip()} (Second Language)"
+            out.append({
+                "subject_code": code,
+                "name": final_name,
+                "subject_type": stype,
+                "default_total_marks": float(tot),
+                "internal_max": float(imax),
+                "external_max": float(emax),
+                "credits": float(cr),
+            })
+        return out
+    if lvl == "DEGREE":
+        prog_obj = DEGREE_PROGRAMS_CATALOG.get(stream) or next(iter(DEGREE_PROGRAMS_CATALOG.values()))
+        comb_obj = (prog_obj.get("combinations") or {}).get(combination) or next(iter((prog_obj.get("combinations") or {}).values()))
+        sem = int(semester_no or 1)
+        band = "early" if sem <= 2 else ("mid" if sem <= 4 else "late")
+        raw_subs = list(comb_obj.get(band) or comb_obj.get("early") or [])
+        return [
+            {
+                "subject_code": code,
+                "name": name,
+                "subject_type": stype,
+                "default_total_marks": float(tot),
+                "internal_max": float(imax),
+                "external_max": float(emax),
+                "credits": float(cr),
+            }
+            for code, name, stype, tot, imax, emax, cr in raw_subs
+        ]
+    return []
+
+
+def _default_feature_access_for_level(education_level: str) -> dict:
+    lvl = (education_level or "K10_SCHOOL").strip().upper()
+    fa = {
+        "platforms": dict(DEFAULT_SCHOOL_FEATURE_ACCESS["platforms"]),
+        "modules": dict(DEFAULT_SCHOOL_FEATURE_ACCESS["modules"]),
+    }
+    if lvl == "PU_COLLEGE":
+        fa["modules"]["pu_college"] = True
+        fa["modules"]["degree_college"] = False
+        fa["modules"]["college_academics"] = True
+        fa["modules"]["college_compliance"] = True
+    elif lvl == "DEGREE_COLLEGE":
+        fa["modules"]["pu_college"] = False
+        fa["modules"]["degree_college"] = True
+        fa["modules"]["college_academics"] = True
+        fa["modules"]["college_compliance"] = True
+    elif lvl == "COMPOSITE":
+        fa["modules"]["pu_college"] = True
+        fa["modules"]["degree_college"] = True
+        fa["modules"]["college_academics"] = True
+        fa["modules"]["college_compliance"] = True
+    else:
+        fa["modules"]["pu_college"] = False
+        fa["modules"]["degree_college"] = False
+        fa["modules"]["college_academics"] = False
+        fa["modules"]["college_compliance"] = False
+    return fa
+
+
 DEFAULT_SCHOOL_FEATURE_ACCESS = {
     "platforms": {
         "prototype": True,
@@ -1159,6 +1769,10 @@ DEFAULT_SCHOOL_FEATURE_ACCESS = {
         "exam_feedback": True,
         "leaves": True,
         "schedule": True,
+        "pu_college": False,
+        "degree_college": False,
+        "college_academics": False,
+        "college_compliance": False,
     },
 }
 
@@ -1316,6 +1930,8 @@ def serialize_school_row(row, stats: Optional[dict] = None):
     d["login_urls"] = build_school_login_urls(d["slug"])
     d["status"] = (d.get("status") or "ACTIVE").upper()
     d["is_default"] = bool(d.get("is_default"))
+    el = str(d.get("education_level") or "K10_SCHOOL").strip().upper()
+    d["education_level"] = el if el in ALLOWED_EDUCATION_LEVELS else "K10_SCHOOL" 
     if stats is not None:
         d["stats"] = stats
     return d
@@ -1467,7 +2083,7 @@ def build_student_report_dict(cur, student_row, test_row, subjects_rows, view: s
     if test_row is not None:
         cur.execute(
             """
-            SELECT subject_id, obtained_marks, total_marks
+            SELECT subject_id, obtained_marks, total_marks, internal_marks, external_marks
             FROM student_marks
             WHERE student_id = %s AND test_id = %s;
             """,
@@ -1477,6 +2093,8 @@ def build_student_report_dict(cur, student_row, test_row, subjects_rows, view: s
             marks_by_subject[m["subject_id"]] = (
                 float(m["obtained_marks"]),
                 float(m["total_marks"]),
+                float(m["internal_marks"]) if m.get("internal_marks") is not None else None,
+                float(m["external_marks"]) if m.get("external_marks") is not None else None,
             )
 
         cur.execute(
@@ -1494,55 +2112,99 @@ def build_student_report_dict(cur, student_row, test_row, subjects_rows, view: s
     overall_obtained = 0.0
     overall_total = 0.0
     entered_count = 0
+    weighted_gp = 0.0
+    total_credits = 0.0
+    earned_credits = 0.0
 
     for sub in subjects_rows:
         sid = sub["id"]
         default_tot = float(sub["default_total_marks"])
+        sub_credits = float(sub.get("credits") or 0)
+        sub_code = sub.get("subject_code") or ""
+        sub_type = sub.get("subject_type") or "CORE"
+        sub_imax = float(sub.get("internal_max") or 0)
+        sub_emax = float(sub.get("external_max") or default_tot)
+
         if sid in marks_by_subject:
-            obt, tot = marks_by_subject[sid]
+            obt, tot, imarks, emarks = marks_by_subject[sid]
             pct = round((obt / tot) * 100, 2) if tot > 0 else 0.0
             grd = compute_grade(pct)
+            ugc_grd, ugc_gp = compute_ugc_grade_point(pct)
             overall_obtained += obt
             overall_total += tot
             entered_count += 1
+            if sub_credits > 0:
+                total_credits += sub_credits
+                weighted_gp += sub_credits * ugc_gp
+                if ugc_gp > 0:
+                    earned_credits += sub_credits
             if is_student_view:
                 subject_entries.append({
                     "subject_id": sid,
+                    "subject_code": sub_code,
                     "subject_name": sub["name"],
+                    "subject_type": sub_type,
+                    "credits": sub_credits,
                     "grade": grd,
+                    "ugc_grade": ugc_grd,
+                    "grade_point": ugc_gp,
                     "entered": True,
                 })
             else:
                 subject_entries.append({
                     "subject_id": sid,
+                    "subject_code": sub_code,
                     "subject_name": sub["name"],
+                    "subject_type": sub_type,
+                    "credits": sub_credits,
+                    "internal_max": sub_imax,
+                    "external_max": sub_emax,
+                    "internal_marks": imarks,
+                    "external_marks": emarks,
                     "obtained_marks": obt,
                     "total_marks": tot,
                     "percentage": pct,
                     "grade": grd,
+                    "ugc_grade": ugc_grd,
+                    "grade_point": ugc_gp,
                     "entered": True,
                 })
         else:
             if is_student_view:
                 subject_entries.append({
                     "subject_id": sid,
+                    "subject_code": sub_code,
                     "subject_name": sub["name"],
+                    "subject_type": sub_type,
+                    "credits": sub_credits,
                     "grade": "N/A",
+                    "ugc_grade": "N/A",
+                    "grade_point": None,
                     "entered": False,
                 })
             else:
                 subject_entries.append({
                     "subject_id": sid,
+                    "subject_code": sub_code,
                     "subject_name": sub["name"],
+                    "subject_type": sub_type,
+                    "credits": sub_credits,
+                    "internal_max": sub_imax,
+                    "external_max": sub_emax,
+                    "internal_marks": None,
+                    "external_marks": None,
                     "obtained_marks": None,
                     "total_marks": default_tot,
                     "percentage": None,
                     "grade": "N/A",
+                    "ugc_grade": "N/A",
+                    "grade_point": None,
                     "entered": False,
                 })
 
     overall_pct = round((overall_obtained / overall_total) * 100, 2) if overall_total > 0 else None
     overall_grade = compute_grade(overall_pct)
+    sgpa = round(weighted_gp / total_credits, 2) if total_credits > 0 else None
 
     report = {
         "student_id": student_id,
@@ -1555,6 +2217,10 @@ def build_student_report_dict(cur, student_row, test_row, subjects_rows, view: s
         "subjects": subject_entries,
         "entered_subjects": entered_count,
         "overall_grade": overall_grade,
+        "sgpa": sgpa,
+        "total_credits": round(total_credits, 1),
+        "earned_credits": round(earned_credits, 1),
+        "pu_standing": compute_pu_class_standing(overall_pct),
         "remark": remark_text,
         "view": clean_view,
         "show_raw_marks": not hide_raw,
@@ -1871,6 +2537,7 @@ def _run_init_db_once(cur):
         _ensure_column(cur, "schools", "is_default", "BOOLEAN DEFAULT FALSE;")
         _ensure_column(cur, "schools", "feature_access", "JSONB;")
         _ensure_column(cur, "schools", "ui_preferences", "JSONB;")
+        _ensure_column(cur, "schools", "education_level", "VARCHAR(30) DEFAULT 'K10_SCHOOL'")
         _ensure_column(cur, "schools", "created_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP;")
 
         cur.execute("SELECT COUNT(*) AS cnt FROM schools;")
@@ -1964,17 +2631,36 @@ def _run_init_db_once(cur):
             "ON students (school_id, grade, roll_no);"
         )
 
-        # Classes 1 to 10 with personalised sections per school
+        # Classes 1 to 10 (School), 11-12 (1st/2nd PUC), 13-20 (Degree Semesters 1-8)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS classes (
                 id SERIAL PRIMARY KEY,
                 school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-                grade_num INTEGER NOT NULL CHECK (grade_num BETWEEN 1 AND 10),
+                grade_num INTEGER NOT NULL CHECK (grade_num BETWEEN 1 AND 20),
                 section VARCHAR(30) NOT NULL DEFAULT 'A',
-                label VARCHAR(40) NOT NULL,
+                label VARCHAR(60) NOT NULL,
                 UNIQUE (school_id, grade_num, section)
             );
         """)
+        # Safely widen legacy grade_num check (1..10 -> 1..20) and label length for PU/Degree cohorts
+        cur.execute("""
+            SELECT pg_get_constraintdef(oid) AS def
+            FROM pg_constraint
+            WHERE conname = 'classes_grade_num_check'
+            LIMIT 1;
+        """)
+        _cg_chk = cur.fetchone()
+        if _cg_chk and "20" not in str(_cg_chk.get("def") or ""):
+            cur.execute("ALTER TABLE classes DROP CONSTRAINT IF EXISTS classes_grade_num_check;")
+            cur.execute("ALTER TABLE classes ADD CONSTRAINT classes_grade_num_check CHECK (grade_num BETWEEN 1 AND 20);")
+        cur.execute("SELECT character_maximum_length FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'classes' AND column_name = 'label';")
+        _clbl = cur.fetchone()
+        if _clbl and (_clbl.get("character_maximum_length") or 0) < 60:
+            cur.execute("ALTER TABLE classes ALTER COLUMN label TYPE VARCHAR(60);")
+        _ensure_column(cur, "classes", "program_level", "VARCHAR(20) DEFAULT 'SCHOOL'")
+        _ensure_column(cur, "classes", "stream", "VARCHAR(60) DEFAULT ''")
+        _ensure_column(cur, "classes", "combination", "VARCHAR(80) DEFAULT ''")
+        _ensure_column(cur, "classes", "semester_no", "INTEGER DEFAULT 0")
 
         # User-defined tests per school & class
         cur.execute("""
@@ -1988,19 +2674,25 @@ def _run_init_db_once(cur):
             );
         """)
 
-        # User-defined subjects per school & class
+        # User-defined subjects per school & class / PU stream / Degree semester
         cur.execute("""
             CREATE TABLE IF NOT EXISTS subjects (
                 id SERIAL PRIMARY KEY,
                 school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
-                grade VARCHAR(40) NOT NULL DEFAULT '5-A',
-                name VARCHAR(100) NOT NULL,
+                grade VARCHAR(60) NOT NULL DEFAULT '5-A',
+                name VARCHAR(120) NOT NULL,
                 default_total_marks NUMERIC(7,2) NOT NULL DEFAULT 100,
                 UNIQUE (school_id, grade, name)
             );
         """)
+        _ensure_column(cur, "subjects", "subject_code", "VARCHAR(30) DEFAULT ''")
+        _ensure_column(cur, "subjects", "subject_type", "VARCHAR(30) DEFAULT 'CORE'")
+        _ensure_column(cur, "subjects", "credits", "NUMERIC(4,1) DEFAULT 0")
+        _ensure_column(cur, "subjects", "internal_max", "NUMERIC(6,2) DEFAULT 0")
+        _ensure_column(cur, "subjects", "external_max", "NUMERIC(6,2) DEFAULT 100")
+        _ensure_column(cur, "subjects", "stream", "VARCHAR(60) DEFAULT ''")
 
-        # Marks per student, test, and subject (both obtained and total marks user-defined)
+        # Marks per student, test, and subject (supports K-10 single score and PU/Degree Internal + External split)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS student_marks (
                 id SERIAL PRIMARY KEY,
@@ -2012,6 +2704,8 @@ def _run_init_db_once(cur):
                 UNIQUE (student_id, test_id, subject_id)
             );
         """)
+        _ensure_column(cur, "student_marks", "internal_marks", "NUMERIC(7,2)")
+        _ensure_column(cur, "student_marks", "external_marks", "NUMERIC(7,2)")
 
         # Individual remarks per student & test
         cur.execute("""
@@ -2461,6 +3155,54 @@ def _run_init_db_once(cur):
             for cls in cur.fetchall():
                 seed_default_tests_and_subjects(cur, school["id"], cls["label"])
 
+        # 14b. PU & Degree College Student Academic Records (Electives, Mentors, Projects, Internships, Placements, Hall Tickets)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS college_academic_records (
+                id SERIAL PRIMARY KEY,
+                school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+                grade VARCHAR(60) NOT NULL DEFAULT '',
+                program_level VARCHAR(20) NOT NULL DEFAULT 'PU',
+                stream VARCHAR(60) NOT NULL DEFAULT '',
+                combination VARCHAR(80) NOT NULL DEFAULT '',
+                semester_no INTEGER NOT NULL DEFAULT 0,
+                second_language VARCHAR(60) NOT NULL DEFAULT '',
+                open_elective VARCHAR(120) NOT NULL DEFAULT '',
+                skill_course VARCHAR(120) NOT NULL DEFAULT '',
+                mentor_name VARCHAR(120) NOT NULL DEFAULT '',
+                project_title VARCHAR(200) NOT NULL DEFAULT '',
+                internship_org VARCHAR(160) NOT NULL DEFAULT '',
+                exam_prep_track VARCHAR(80) NOT NULL DEFAULT '',
+                placement_status VARCHAR(40) NOT NULL DEFAULT 'NOT_APPLICABLE',
+                hall_ticket_status VARCHAR(30) NOT NULL DEFAULT 'AUTO',
+                remarks TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (student_id, grade)
+            );
+        """)
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS college_records_school_grade_idx "
+            "ON college_academic_records (school_id, grade);"
+        )
+
+        # Auto-tag existing PU/Degree named colleges once if education_level is blank/default and college modules not yet configured
+        cur.execute("SELECT id, name, education_level, feature_access FROM schools;")
+        for _sc in cur.fetchall():
+            _nm = (_sc.get("name") or "").lower()
+            _el = (_sc.get("education_level") or "K10_SCHOOL").upper()
+            _fa = normalize_feature_access(_sc.get("feature_access"))
+            if _el == "K10_SCHOOL" and not any(_fa["modules"].get(k) for k in COLLEGE_FEATURE_KEYS):
+                if re.search(r"\b(pu\s*college|puc|pre[- ]?university)\b", _nm):
+                    _fa["modules"]["pu_college"] = True
+                    _fa["modules"]["college_academics"] = True
+                    _fa["modules"]["college_compliance"] = True
+                    cur.execute("UPDATE schools SET education_level = 'PU_COLLEGE', feature_access = %s WHERE id = %s;", (Json(_fa), _sc["id"]))
+                elif re.search(r"\b(degree\s*college|university|b\.?sc|b\.?com|bca|bba|engineering\s*college)\b", _nm):
+                    _fa["modules"]["degree_college"] = True
+                    _fa["modules"]["college_academics"] = True
+                    _fa["modules"]["college_compliance"] = True
+                    cur.execute("UPDATE schools SET education_level = 'DEGREE_COLLEGE', feature_access = %s WHERE id = %s;", (Json(_fa), _sc["id"]))
+
         # 15. Real-Time Sync Event Log (for SSE catch-up across devices & deployments)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS realtime_events (
@@ -2621,6 +3363,7 @@ class SchoolCreate(BaseModel):
     welcome_message: Optional[str] = ""
     udise: Optional[str] = ""
     school_type: str = "GOVERNMENT"  # GOVERNMENT or LOW_FEE_PRIVATE
+    education_level: Optional[str] = "K10_SCHOOL"  # K10_SCHOOL | PU_COLLEGE | DEGREE_COLLEGE | COMPOSITE
     address: Optional[str] = ""
     upi_id: Optional[str] = ""
     upi_payee_name: Optional[str] = ""
@@ -2640,6 +3383,7 @@ class SchoolUpdate(BaseModel):
     welcome_message: Optional[str] = None
     udise: Optional[str] = None
     school_type: Optional[str] = None
+    education_level: Optional[str] = None
     address: Optional[str] = None
     upi_id: Optional[str] = None
     upi_payee_name: Optional[str] = None
@@ -2924,8 +3668,13 @@ class DpdpEraseRequest(BaseModel):
 
 class ClassCreate(BaseModel):
     school_id: Optional[int] = None
-    grade_num: int  # 1 to 10
+    grade_num: int  # 1-10 (School), 11-12 (PU), 13-20 (Degree Sem 1-8)
     section: str = "A"
+    program_level: Optional[str] = "SCHOOL"
+    stream: Optional[str] = ""
+    combination: Optional[str] = ""
+    semester_no: Optional[int] = 0
+    custom_label: Optional[str] = ""
 
 
 class TestCreate(BaseModel):
@@ -2945,17 +3694,71 @@ class SubjectCreate(BaseModel):
     grade: str = "5-A"
     name: str
     default_total_marks: float = 100
+    subject_code: Optional[str] = ""
+    subject_type: Optional[str] = "CORE"
+    credits: Optional[float] = 0
+    internal_max: Optional[float] = 0
+    external_max: Optional[float] = None
+    stream: Optional[str] = ""
 
 
 class SubjectUpdate(BaseModel):
     name: Optional[str] = None
     default_total_marks: Optional[float] = None
+    subject_code: Optional[str] = None
+    subject_type: Optional[str] = None
+    credits: Optional[float] = None
+    internal_max: Optional[float] = None
+    external_max: Optional[float] = None
+    stream: Optional[str] = None
 
 
 class SubjectMarkInput(BaseModel):
     subject_id: int
     obtained_marks: Optional[float] = None
     total_marks: float = 100
+    internal_marks: Optional[float] = None
+    external_marks: Optional[float] = None
+
+
+class CollegeCohortCreate(BaseModel):
+    school_id: Optional[int] = None
+    program_level: str = "PU"  # PU | DEGREE
+    year_or_sem: int = 1       # PU: 1 or 2; Degree: 1..8
+    stream: str = "Science"    # Science/Commerce/Arts or B.Sc/B.Com/BBA/BCA/B.A./B.E. / B.Tech
+    combination: str = "PCMB"
+    section: str = "A"
+    second_language: Optional[str] = "Kannada"
+    seed_subjects: bool = True
+
+
+class CollegeSeedSubjectsPayload(BaseModel):
+    school_id: Optional[int] = None
+    grade: str
+    program_level: str = "PU"
+    stream: str = "Science"
+    combination: str = "PCMB"
+    semester_no: int = 0
+    second_language: Optional[str] = "Kannada"
+    replace_existing: bool = False
+
+
+class CollegeStudentRecordUpsert(BaseModel):
+    grade: Optional[str] = None
+    program_level: Optional[str] = "PU"
+    stream: Optional[str] = ""
+    combination: Optional[str] = ""
+    semester_no: Optional[int] = 0
+    second_language: Optional[str] = ""
+    open_elective: Optional[str] = ""
+    skill_course: Optional[str] = ""
+    mentor_name: Optional[str] = ""
+    project_title: Optional[str] = ""
+    internship_org: Optional[str] = ""
+    exam_prep_track: Optional[str] = ""
+    placement_status: Optional[str] = "NOT_APPLICABLE"
+    hall_ticket_status: Optional[str] = "AUTO"
+    remarks: Optional[str] = "" 
 
 
 class StudentReportUpsert(BaseModel):
@@ -4805,12 +5608,19 @@ def list_classes(school_id: Optional[int] = None):
 
 @app.post("/api/v1/classes")
 def add_class(payload: ClassCreate, session: Optional[dict] = Depends(get_optional_session), x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View")):
-    if not (1 <= payload.grade_num <= 10):
-        raise HTTPException(status_code=400, detail="Class must be between 1 and 10")
+    if not (1 <= payload.grade_num <= 20):
+        raise HTTPException(status_code=400, detail="Class/Year number must be between 1 and 20")
     section = " ".join(payload.section.split())[:30]
     if not section:
         raise HTTPException(status_code=400, detail="Section name is required")
-    label = f"{payload.grade_num}-{section}"[:40]
+    prog_lvl = clean_text(payload.program_level or ("PU" if payload.grade_num in (11, 12) else ("DEGREE" if payload.grade_num >= 13 else "SCHOOL")), 20).upper()
+    if prog_lvl not in ("SCHOOL", "PU", "DEGREE"):
+        prog_lvl = "SCHOOL"
+    stream = clean_text(payload.stream, 60)
+    comb = clean_text(payload.combination, 80)
+    sem_no = int(payload.semester_no or (payload.grade_num - 12 if payload.grade_num >= 13 else 0))
+    custom_lbl = clean_text(payload.custom_label, 60)
+    label = (custom_lbl or f"{payload.grade_num}-{section}")[:60]
 
     conn = get_conn()
     cur = conn.cursor()
@@ -4818,11 +5628,11 @@ def add_class(payload: ClassCreate, session: Optional[dict] = Depends(get_option
         sid = payload.school_id if payload.school_id is not None else default_school_id(cur)
         cur.execute(
             """
-            INSERT INTO classes (school_id, grade_num, section, label)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO classes (school_id, grade_num, section, label, program_level, stream, combination, semester_no)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING *;
             """,
-            (sid, payload.grade_num, section, label),
+            (sid, payload.grade_num, section, label, prog_lvl, stream, comb, sem_no),
         )
         created = cur.fetchone()
         seed_default_tests_and_subjects(cur, sid, label)
@@ -5015,20 +5825,32 @@ def create_subject(payload: SubjectCreate, session: Optional[dict] = Depends(get
     if payload.default_total_marks <= 0 or payload.default_total_marks > 10000:
         raise HTTPException(status_code=400, detail="Total marks must be greater than 0")
 
+    sub_code = clean_text(payload.subject_code, 30).upper()
+    sub_type = clean_text(payload.subject_type or "CORE", 30).upper()
+    if sub_type not in ("CORE", "LANGUAGE", "LAB_PRACTICAL", "ELECTIVE", "SEC_SKILL", "AECC", "PROJECT"):
+        sub_type = "CORE"
+    credits_v = max(0.0, min(20.0, float(payload.credits or 0)))
+    imax = max(0.0, float(payload.internal_max or 0))
+    emax = float(payload.external_max) if payload.external_max is not None else max(0.0, float(payload.default_total_marks) - imax)
+    stream_v = clean_text(payload.stream, 60)
+
     conn = get_conn()
     cur = conn.cursor()
     try:
         sid = payload.school_id if payload.school_id is not None else default_school_id(cur)
         cur.execute(
             """
-            INSERT INTO subjects (school_id, grade, name, default_total_marks)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO subjects (school_id, grade, name, default_total_marks, subject_code, subject_type, credits, internal_max, external_max, stream)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING *;
             """,
-            (sid, grade, name, payload.default_total_marks),
+            (sid, grade, name, payload.default_total_marks, sub_code, sub_type, credits_v, imax, emax, stream_v),
         )
         row = cur.fetchone()
         row["default_total_marks"] = float(row["default_total_marks"])
+        row["credits"] = float(row.get("credits") or 0)
+        row["internal_max"] = float(row.get("internal_max") or 0)
+        row["external_max"] = float(row.get("external_max") or row["default_total_marks"])
         record_activity_log(cur, sid, session, "ADD", "Reports & Marks", f"Added subject '{name}' (Total: {row['default_total_marks']}) for Class {grade}", grade=grade, target_name=name, actor_view=x_actor_view)
         conn.commit()
         return row
@@ -5536,7 +6358,10 @@ def upsert_student_report(student_id: int, payload: StudentReportUpsert, _sessio
             raise HTTPException(status_code=404, detail="Test not found")
 
         for item in payload.marks:
-            if item.obtained_marks is None:
+            eff_obt = item.obtained_marks
+            if eff_obt is None and (item.internal_marks is not None or item.external_marks is not None):
+                eff_obt = round(float(item.internal_marks or 0) + float(item.external_marks or 0), 2)
+            if eff_obt is None:
                 cur.execute(
                     "DELETE FROM student_marks WHERE student_id = %s AND test_id = %s AND subject_id = %s;",
                     (student_id, payload.test_id, item.subject_id),
@@ -5544,19 +6369,23 @@ def upsert_student_report(student_id: int, payload: StudentReportUpsert, _sessio
                 continue
             if item.total_marks <= 0:
                 raise HTTPException(status_code=400, detail="Total marks must be greater than 0")
-            if item.obtained_marks < 0 or item.obtained_marks > item.total_marks:
+            if eff_obt < 0 or eff_obt > item.total_marks:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Obtained marks ({item.obtained_marks}) must be between 0 and total marks ({item.total_marks})",
+                    detail=f"Obtained marks ({eff_obt}) must be between 0 and total marks ({item.total_marks})",
                 )
             cur.execute(
                 """
-                INSERT INTO student_marks (student_id, test_id, subject_id, obtained_marks, total_marks)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO student_marks (student_id, test_id, subject_id, obtained_marks, total_marks, internal_marks, external_marks)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (student_id, test_id, subject_id)
-                DO UPDATE SET obtained_marks = EXCLUDED.obtained_marks, total_marks = EXCLUDED.total_marks;
+                DO UPDATE SET
+                    obtained_marks = EXCLUDED.obtained_marks,
+                    total_marks = EXCLUDED.total_marks,
+                    internal_marks = EXCLUDED.internal_marks,
+                    external_marks = EXCLUDED.external_marks;
                 """,
-                (student_id, payload.test_id, item.subject_id, item.obtained_marks, item.total_marks),
+                (student_id, payload.test_id, item.subject_id, eff_obt, item.total_marks, item.internal_marks, item.external_marks),
             )
 
         if payload.remark is not None:
@@ -6956,7 +7785,10 @@ def add_school(payload: SchoolCreate, _session: dict = Depends(require_roles("ad
                 raise HTTPException(status_code=400, detail="UDISE code must be exactly 11 digits (or leave blank to auto-assign)")
             udise = raw_udise
 
-        feat_access = normalize_feature_access(payload.feature_access)
+        ed_level = str(payload.education_level or "K10_SCHOOL").strip().upper()
+        if ed_level not in ALLOWED_EDUCATION_LEVELS:
+            ed_level = "K10_SCHOOL"
+        feat_access = normalize_feature_access(payload.feature_access) if payload.feature_access is not None else _default_feature_access_for_level(ed_level)
         desired_slug = (payload.slug or "").strip() or short_name
         slug = ensure_unique_school_slug(cur, desired_slug)
         domain_email = normalize_domain_email(payload.domain_email, slug, short_name, udise)
@@ -6975,15 +7807,15 @@ def add_school(payload: SchoolCreate, _session: dict = Depends(require_roles("ad
             """
             INSERT INTO schools (
                 name, short_name, branch, domain_email, logo_url, primary_color, welcome_message,
-                udise, school_type, address, upi_id, upi_payee_name,
+                udise, school_type, education_level, address, upi_id, upi_payee_name,
                 slug, login_urls, status, is_default, feature_access
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s)
             RETURNING *;
             """,
             (
                 name[:160], short_name[:80], branch, domain_email, logo_url, primary_color, welcome_message,
-                udise, school_type, address[:240],
+                udise, school_type, ed_level, address[:240],
                 upi_id, upi_payee, slug, Json(login_urls), make_def, Json(feat_access),
             ),
         )
@@ -7049,6 +7881,12 @@ def update_school(school_id: int, payload: SchoolUpdate, _session: dict = Depend
             raise HTTPException(status_code=400, detail="Invalid school type")
         sets.append("school_type = %s")
         values.append(st)
+    if "education_level" in data and data["education_level"] is not None:
+        el = str(data["education_level"]).strip().upper()
+        if el not in ALLOWED_EDUCATION_LEVELS:
+            raise HTTPException(status_code=400, detail="Invalid education_level")
+        sets.append("education_level = %s")
+        values.append(el)
     if "branch" in data and data["branch"] is not None:
         sets.append("branch = %s")
         values.append(clean_text(data["branch"], 120))
@@ -7163,9 +8001,13 @@ def grant_all_school_access(school_id: int, _session: dict = Depends(require_rol
     conn = get_conn()
     cur = conn.cursor()
     try:
+        full_all = {
+            "platforms": {k: True for k in DEFAULT_SCHOOL_FEATURE_ACCESS["platforms"]},
+            "modules": {k: True for k in DEFAULT_SCHOOL_FEATURE_ACCESS["modules"]},
+        }
         cur.execute(
             "UPDATE schools SET status = 'ACTIVE', feature_access = %s WHERE id = %s RETURNING *;",
-            (Json(DEFAULT_SCHOOL_FEATURE_ACCESS), school_id),
+            (Json(full_all), school_id),
         )
         updated = cur.fetchone()
         if not updated:
@@ -7243,7 +8085,7 @@ def get_admin_system_overview(session: Optional[dict] = Depends(get_optional_ses
             "schools", "auth_users", "classes", "management_members", "students", "teachers", "tests", "subjects",
             "student_marks", "diary_entries", "notices", "fee_structures",
             "certificates", "ptm_slots", "whatsapp_groups", "calendar_events",
-            "calendar_reminders", "teacher_reviews", "dpdp_audit_logs", "activity_logs", "leave_requests", "teacher_schedules",
+            "calendar_reminders", "teacher_reviews", "dpdp_audit_logs", "activity_logs", "leave_requests", "teacher_schedules", "college_academic_records",
         ]
         table_counts = {}
         for tbl in tables:
@@ -12544,6 +13386,512 @@ def export_udise_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+
+
+# ---------- PU & Degree College Suite APIs (Main Admin Controlled via feature_access) ----------
+
+def _get_school_college_grants(cur, school_id: int) -> dict:
+    cur.execute("SELECT education_level, feature_access FROM schools WHERE id = %s;", (school_id,))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="School not found")
+    fa = normalize_feature_access(row.get("feature_access"))
+    mods = fa.get("modules") or {}
+    return {
+        "education_level": str(row.get("education_level") or "K10_SCHOOL").upper(),
+        "pu_college": bool(mods.get("pu_college", False)),
+        "degree_college": bool(mods.get("degree_college", False)),
+        "college_academics": bool(mods.get("college_academics", False)),
+        "college_compliance": bool(mods.get("college_compliance", False)),
+        "any_college": any(bool(mods.get(k, False)) for k in COLLEGE_FEATURE_KEYS),
+    }
+
+
+@app.get("/api/v1/college/catalog")
+def get_college_stream_catalog(
+    school_id: Optional[int] = None,
+    session: dict = Depends(get_current_session),
+):
+    """Return full PU & Degree College stream, combination, semester, subject, and UGC 10-pt grading catalog."""
+    scoped_sid = enforce_school_scope(session, school_id)
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        grants = _get_school_college_grants(cur, sid) if sid is not None else {k: True for k in COLLEGE_FEATURE_KEYS}
+        pu_out = {}
+        for s_key, s_val in PU_STREAMS_CATALOG.items():
+            combs = {}
+            for c_key, c_val in s_val["combinations"].items():
+                combs[c_key] = {
+                    "title": c_val["title"],
+                    "prep_tracks": c_val["prep_tracks"],
+                    "subjects": get_catalog_subjects("PU", s_key, c_key),
+                }
+            pu_out[s_key] = {"label": s_val["label"], "combinations": combs}
+
+        deg_out = {}
+        for p_key, p_val in DEGREE_PROGRAMS_CATALOG.items():
+            combs = {}
+            for c_key in p_val["combinations"].keys():
+                combs[c_key] = {
+                    "sem1_2": get_catalog_subjects("DEGREE", p_key, c_key, 1),
+                    "sem3_4": get_catalog_subjects("DEGREE", p_key, c_key, 3),
+                    "sem5_plus": get_catalog_subjects("DEGREE", p_key, c_key, 5),
+                }
+            deg_out[p_key] = {
+                "label": p_val["label"],
+                "semesters": p_val["semesters"],
+                "combinations": combs,
+            }
+
+        return {
+            "grants": grants,
+            "pu_years": [
+                {"year_no": 1, "grade_num": 11, "label": "1st PUC"},
+                {"year_no": 2, "grade_num": 12, "label": "2nd PUC"},
+            ],
+            "second_languages": ["Kannada", "Hindi", "Sanskrit", "French", "Urdu", "Tamil", "Telugu"],
+            "pu_streams": pu_out,
+            "degree_programs": deg_out,
+            "ugc_scale": [
+                {"grade": "O", "point": 10, "min_pct": 90, "desc": "Outstanding"},
+                {"grade": "A+", "point": 9, "min_pct": 80, "desc": "Excellent"},
+                {"grade": "A", "point": 8, "min_pct": 70, "desc": "Very Good"},
+                {"grade": "B+", "point": 7, "min_pct": 60, "desc": "Good"},
+                {"grade": "B", "point": 6, "min_pct": 55, "desc": "Above Average"},
+                {"grade": "C", "point": 5, "min_pct": 50, "desc": "Average"},
+                {"grade": "P", "point": 4, "min_pct": 40, "desc": "Pass"},
+                {"grade": "F", "point": 0, "min_pct": 0, "desc": "Fail / Reappear"},
+            ],
+        }
+    finally:
+        cur.close()
+        conn.close()
+
+
+def _seed_college_subjects_and_exams(
+    cur,
+    school_id: int,
+    grade_label: str,
+    program_level: str,
+    stream: str,
+    combination: str,
+    semester_no: int = 0,
+    second_language: str = "Kannada",
+    replace_existing: bool = False,
+) -> int:
+    subs = get_catalog_subjects(program_level, stream, combination, semester_no, second_language)
+    if replace_existing:
+        cur.execute("DELETE FROM subjects WHERE school_id = %s AND grade = %s;", (school_id, grade_label))
+    inserted = 0
+    for s in subs:
+        cur.execute(
+            """
+            INSERT INTO subjects (school_id, grade, name, default_total_marks, subject_code, subject_type, credits, internal_max, external_max, stream)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (school_id, grade, name)
+            DO UPDATE SET
+                subject_code = EXCLUDED.subject_code,
+                subject_type = EXCLUDED.subject_type,
+                credits = EXCLUDED.credits,
+                internal_max = EXCLUDED.internal_max,
+                external_max = EXCLUDED.external_max,
+                stream = EXCLUDED.stream;
+            """,
+            (
+                school_id, grade_label, s["name"], s["default_total_marks"],
+                s["subject_code"], s["subject_type"], s["credits"],
+                s["internal_max"], s["external_max"], stream,
+            ),
+        )
+        inserted += 1
+
+    cur.execute("SELECT COUNT(*) AS cnt FROM tests WHERE school_id = %s AND grade = %s;", (school_id, grade_label))
+    if (cur.fetchone()["cnt"] or 0) == 0:
+        exam_list = (
+            [("First Test", ""), ("Mid-Term Exam", ""), ("Preparatory Exam", ""), ("Annual Board Exam", "")]
+            if program_level == "PU"
+            else [("Internal Assessment 1 (IA-1)", ""), ("Internal Assessment 2 (IA-2)", ""), ("Lab Practical Exam", ""), ("End-Semester Exam (SEE)", "")]
+        )
+        for ename, edate in exam_list:
+            cur.execute(
+                "INSERT INTO tests (school_id, grade, name, test_date) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING;",
+                (school_id, grade_label, ename, edate),
+            )
+    return inserted
+
+
+@app.post("/api/v1/college/cohorts")
+def create_college_cohort(
+    payload: CollegeCohortCreate,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """Create a PU Stream batch (1st/2nd PUC) or Degree Program Semester (Sem 1-8) with stream subjects."""
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    lvl = clean_text(payload.program_level or "PU", 20).upper()
+    if lvl not in ("PU", "DEGREE"):
+        raise HTTPException(status_code=400, detail="program_level must be PU or DEGREE")
+
+    stream = clean_text(payload.stream, 60)
+    combination = clean_text(payload.combination, 80)
+    section = clean_text(payload.section or "A", 12).upper() or "A"
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        grants = _get_school_college_grants(cur, sid)
+        if session["role"] != "admin":
+            if lvl == "PU" and not grants["pu_college"]:
+                raise HTTPException(status_code=403, detail="PU College module is not enabled by Main Admin for this institution.")
+            if lvl == "DEGREE" and not grants["degree_college"]:
+                raise HTTPException(status_code=403, detail="Degree College module is not enabled by Main Admin for this institution.")
+
+        if lvl == "PU":
+            yr = 2 if int(payload.year_or_sem or 1) == 2 else 1
+            grade_num = 10 + yr  # 11 or 12
+            short_comb = combination.split(" ")[0][:16] or stream[:12]
+            sec_key = f"{short_comb}-{section}"[:30]
+            label = f"{'1st' if yr == 1 else '2nd'} PUC {short_comb}-{section}"[:60]
+            sem_no = 0
+        else:
+            sem_no = max(1, min(8, int(payload.year_or_sem or 1)))
+            grade_num = 12 + sem_no  # 13..20
+            short_prog = stream.replace(" / ", "/").replace(" ", "")[:14]
+            short_comb = combination.split("(")[0].strip()[:10]
+            sec_key = f"{short_prog}-{section}"[:30]
+            label = f"{short_prog} Sem-{sem_no} ({section})"[:60]
+            if short_comb and short_comb.lower() not in ("general", "general commerce", "general management", "core computer applications"):
+                sec_key = f"{short_prog}-{short_comb[:8]}-{section}"[:30]
+                label = f"{short_prog} {short_comb[:10]} S{sem_no}-{section}"[:60]
+
+        cur.execute(
+            """
+            INSERT INTO classes (school_id, grade_num, section, label, program_level, stream, combination, semester_no)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *;
+            """,
+            (sid, grade_num, sec_key, label, lvl, stream, combination, sem_no),
+        )
+        created = dict(cur.fetchone())
+        seeded_cnt = 0
+        if payload.seed_subjects:
+            seeded_cnt = _seed_college_subjects_and_exams(
+                cur, sid, label, lvl, stream, combination, sem_no, payload.second_language or "Kannada", replace_existing=False
+            )
+        ensure_and_sync_whatsapp_group(cur, sid, label)
+        conn.commit()
+        created["seeded_subjects_count"] = seeded_cnt
+        return created
+    except psycopg2.errors.UniqueViolation:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail="This PU/Degree stream batch already exists in this institution.")
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.post("/api/v1/college/seed-stream-subjects")
+def seed_stream_subjects_to_class(
+    payload: CollegeSeedSubjectsPayload,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """Apply curated PU or Degree stream subjects onto an existing class/cohort."""
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    lvl = clean_text(payload.program_level or "PU", 20).upper()
+    grade_lbl = clean_text(payload.grade, 60)
+    if not grade_lbl:
+        raise HTTPException(status_code=400, detail="Target class/cohort grade is required.")
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        grants = _get_school_college_grants(cur, sid)
+        if session["role"] != "admin":
+            if lvl == "PU" and not grants["pu_college"]:
+                raise HTTPException(status_code=403, detail="PU College module is not enabled by Main Admin.")
+            if lvl == "DEGREE" and not grants["degree_college"]:
+                raise HTTPException(status_code=403, detail="Degree College module is not enabled by Main Admin.")
+
+        cnt = _seed_college_subjects_and_exams(
+            cur,
+            sid,
+            grade_lbl,
+            lvl,
+            clean_text(payload.stream, 60),
+            clean_text(payload.combination, 80),
+            int(payload.semester_no or 0),
+            payload.second_language or "Kannada",
+            replace_existing=bool(payload.replace_existing),
+        )
+        cur.execute(
+            """
+            UPDATE classes
+            SET program_level = %s, stream = %s, combination = %s, semester_no = %s
+            WHERE school_id = %s AND label = %s;
+            """,
+            (lvl, clean_text(payload.stream, 60), clean_text(payload.combination, 80), int(payload.semester_no or 0), sid, grade_lbl),
+        )
+        conn.commit()
+        return {"seeded": True, "grade": grade_lbl, "subjects_applied": cnt}
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.get("/api/v1/college/overview")
+def get_college_suite_overview(
+    school_id: Optional[int] = None,
+    grade: str = "5-A",
+    test_id: Optional[int] = None,
+    view: str = "management",
+    session: dict = Depends(get_current_session),
+):
+    """Unified PU & Degree College dashboard: cohorts, stream subjects, IA+SEE/SGPA, 75% eligibility, hall tickets, electives & outcomes."""
+    scoped_sid = enforce_school_scope(session, school_id)
+    eff_view = resolve_effective_view(view, session)
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=404, detail="School not found")
+        grants = _get_school_college_grants(cur, sid)
+        if not grants["any_college"] and session["role"] != "admin":
+            raise HTTPException(status_code=403, detail="PU & Degree College features are not enabled for this institution.")
+
+        stu_scope_id, live_grade = get_student_scope(cur, session)
+        clean_grade = live_grade if live_grade else grade.strip()
+
+        cur.execute(
+            "SELECT * FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC;",
+            (sid,),
+        )
+        all_classes = [dict(r) for r in cur.fetchall()]
+        active_cohort = next((c for c in all_classes if c["label"] == clean_grade), None)
+        college_cohorts = [c for c in all_classes if str(c.get("program_level") or "SCHOOL").upper() in ("PU", "DEGREE") or int(c.get("grade_num") or 0) >= 11]
+
+        cur.execute(
+            "SELECT * FROM subjects WHERE school_id = %s AND grade = %s ORDER BY id ASC;",
+            (sid, clean_grade),
+        )
+        subjects = []
+        for s in cur.fetchall():
+            sd = dict(s)
+            sd["default_total_marks"] = float(sd["default_total_marks"])
+            sd["credits"] = float(sd.get("credits") or 0)
+            sd["internal_max"] = float(sd.get("internal_max") or 0)
+            sd["external_max"] = float(sd.get("external_max") or sd["default_total_marks"])
+            subjects.append(sd)
+
+        cur.execute("SELECT * FROM tests WHERE school_id = %s AND grade = %s ORDER BY id ASC;", (sid, clean_grade))
+        tests = [dict(t) for t in cur.fetchall()]
+        selected_test = next((t for t in tests if t["id"] == test_id), None) if test_id is not None else (tests[0] if tests else None)
+
+        if stu_scope_id is not None:
+            cur.execute("SELECT * FROM students WHERE id = %s AND COALESCE(erased, FALSE) = FALSE;", (stu_scope_id,))
+        else:
+            cur.execute(
+                "SELECT * FROM students WHERE school_id = %s AND grade = %s AND COALESCE(erased, FALSE) = FALSE ORDER BY roll_no ASC;",
+                (sid, clean_grade),
+            )
+        students = cur.fetchall()
+
+        cur.execute(
+            "SELECT * FROM college_academic_records WHERE school_id = %s AND grade = %s;",
+            (sid, clean_grade),
+        )
+        rec_by_stu = {r["student_id"]: dict(r) for r in cur.fetchall()}
+
+        role_perms = get_school_permissions(cur, sid)
+        allow_raw = True if eff_view == "management" else bool(role_perms[eff_view]["features"].get("show_raw_marks", eff_view == "teacher"))
+
+        student_rows = []
+        eligible_cnt = 0
+        condonation_cnt = 0
+        shortage_cnt = 0
+        sgpa_vals = []
+
+        for stu in students:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_days,
+                    COALESCE(SUM(CASE WHEN UPPER(status) = 'PRESENT' THEN 1 ELSE 0 END), 0) AS present_days,
+                    COALESCE(SUM(CASE WHEN UPPER(status) = 'HALF-DAY' THEN 1 ELSE 0 END), 0) AS half_days
+                FROM attendance_history
+                WHERE student_id = %s;
+                """,
+                (stu["id"],),
+            )
+            att_agg = cur.fetchone() or {}
+            tot_d = int(att_agg.get("total_days") or 0)
+            pres_d = int(att_agg.get("present_days") or 0)
+            half_d = int(att_agg.get("half_days") or 0)
+            if tot_d > 0:
+                att_pct = round(((pres_d + 0.5 * half_d) / tot_d) * 100, 1)
+            else:
+                st_now = str(stu.get("status") or "PRESENT").upper()
+                att_pct = 100.0 if st_now == "PRESENT" else (50.0 if st_now == "HALF-DAY" else 0.0)
+
+            if att_pct >= 75.0:
+                att_elig = "ELIGIBLE"
+                eligible_cnt += 1
+            elif att_pct >= 65.0:
+                att_elig = "CONDONATION"
+                condonation_cnt += 1
+            else:
+                att_elig = "SHORTAGE"
+                shortage_cnt += 1
+
+            rep = build_student_report_dict(cur, stu, selected_test, subjects, view=eff_view, show_raw_marks=allow_raw)
+            if rep.get("sgpa") is not None:
+                sgpa_vals.append(float(rep["sgpa"]))
+
+            crec = rec_by_stu.get(stu["id"]) or {}
+            ht_override = str(crec.get("hall_ticket_status") or "AUTO").upper()
+            effective_ht = (
+                ("READY" if att_elig == "ELIGIBLE" else ("CONDONATION_REQ" if att_elig == "CONDONATION" else "HOLD_SHORTAGE"))
+                if ht_override == "AUTO"
+                else ht_override
+            )
+
+            student_rows.append({
+                "student_id": stu["id"],
+                "roll_no": stu["roll_no"],
+                "full_name": stu["full_name"],
+                "grade": stu["grade"],
+                "attendance_days": tot_d,
+                "attendance_pct": att_pct,
+                "attendance_eligibility": att_elig,
+                "hall_ticket_status": ht_override,
+                "effective_hall_ticket": effective_ht,
+                "report": rep,
+                "record": {
+                    "program_level": crec.get("program_level") or (active_cohort.get("program_level") if active_cohort else "PU"),
+                    "stream": crec.get("stream") or (active_cohort.get("stream") if active_cohort else ""),
+                    "combination": crec.get("combination") or (active_cohort.get("combination") if active_cohort else ""),
+                    "semester_no": crec.get("semester_no") or (active_cohort.get("semester_no") if active_cohort else 0),
+                    "second_language": crec.get("second_language") or "",
+                    "open_elective": crec.get("open_elective") or "",
+                    "skill_course": crec.get("skill_course") or "",
+                    "mentor_name": crec.get("mentor_name") or "",
+                    "project_title": crec.get("project_title") or "",
+                    "internship_org": crec.get("internship_org") or "",
+                    "exam_prep_track": crec.get("exam_prep_track") or "",
+                    "placement_status": crec.get("placement_status") or "NOT_APPLICABLE",
+                    "hall_ticket_status": ht_override,
+                    "remarks": crec.get("remarks") or "",
+                },
+            })
+
+        return {
+            "grants": grants,
+            "grade": clean_grade,
+            "active_cohort": active_cohort,
+            "college_cohorts": college_cohorts,
+            "tests": tests,
+            "active_test": selected_test,
+            "subjects": subjects,
+            "students": student_rows,
+            "summary": {
+                "total_students": len(student_rows),
+                "college_cohort_count": len(college_cohorts),
+                "eligible_count": eligible_cnt,
+                "condonation_count": condonation_cnt,
+                "shortage_count": shortage_cnt,
+                "avg_sgpa": round(sum(sgpa_vals) / len(sgpa_vals), 2) if sgpa_vals else None,
+                "total_credits": round(sum(float(s.get("credits") or 0) for s in subjects), 1),
+            },
+        }
+    finally:
+        cur.close()
+        conn.close()
+
+
+@app.put("/api/v1/college/students/{student_id}/record")
+def upsert_college_student_record(
+    student_id: int,
+    payload: CollegeStudentRecordUpsert,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """Save PU/Degree electives, 2nd language, mentor, project/internship, CET/NEET/JEE track, placement & hall ticket override."""
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT id, school_id, full_name, roll_no, grade FROM students WHERE id = %s;", (student_id,))
+        stu = cur.fetchone()
+        if not stu:
+            raise HTTPException(status_code=404, detail="Student not found")
+        sid = stu["school_id"]
+        enforce_school_scope(session, sid)
+        grants = _get_school_college_grants(cur, sid)
+        if not grants["any_college"] and session["role"] != "admin":
+            raise HTTPException(status_code=403, detail="PU & Degree College module is disabled by Main Admin.")
+
+        grade_val = clean_text(payload.grade or stu["grade"], 60)
+        prog_lvl = clean_text(payload.program_level or "PU", 20).upper()
+        if prog_lvl not in ("PU", "DEGREE", "SCHOOL"):
+            prog_lvl = "PU"
+        ht_val = clean_text(payload.hall_ticket_status or "AUTO", 30).upper()
+        if ht_val not in ("AUTO", "ISSUED", "HOLD", "CONDONED"):
+            ht_val = "AUTO"
+        pl_val = clean_text(payload.placement_status or "NOT_APPLICABLE", 40).upper()
+        if pl_val not in ("NOT_APPLICABLE", "PREPARING", "SHORTLISTED", "PLACED", "HIGHER_STUDIES", "ENTREPRENEURSHIP"):
+            pl_val = "NOT_APPLICABLE"
+
+        cur.execute(
+            """
+            INSERT INTO college_academic_records (
+                school_id, student_id, grade, program_level, stream, combination, semester_no,
+                second_language, open_elective, skill_course, mentor_name, project_title,
+                internship_org, exam_prep_track, placement_status, hall_ticket_status, remarks, updated_at
+            )
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP)
+            ON CONFLICT (student_id, grade)
+            DO UPDATE SET
+                program_level = EXCLUDED.program_level,
+                stream = EXCLUDED.stream,
+                combination = EXCLUDED.combination,
+                semester_no = EXCLUDED.semester_no,
+                second_language = EXCLUDED.second_language,
+                open_elective = EXCLUDED.open_elective,
+                skill_course = EXCLUDED.skill_course,
+                mentor_name = EXCLUDED.mentor_name,
+                project_title = EXCLUDED.project_title,
+                internship_org = EXCLUDED.internship_org,
+                exam_prep_track = EXCLUDED.exam_prep_track,
+                placement_status = EXCLUDED.placement_status,
+                hall_ticket_status = EXCLUDED.hall_ticket_status,
+                remarks = EXCLUDED.remarks,
+                updated_at = CURRENT_TIMESTAMP
+            RETURNING *;
+            """,
+            (
+                sid, student_id, grade_val, prog_lvl,
+                clean_text(payload.stream, 60), clean_text(payload.combination, 80), int(payload.semester_no or 0),
+                clean_text(payload.second_language, 60), clean_text(payload.open_elective, 120),
+                clean_text(payload.skill_course, 120), clean_text(payload.mentor_name, 120),
+                clean_text(payload.project_title, 200), clean_text(payload.internship_org, 160),
+                clean_text(payload.exam_prep_track, 80), pl_val, ht_val,
+                (payload.remarks or "").strip()[:1000],
+            ),
+        )
+        saved = dict(cur.fetchone())
+        record_activity_log(
+            cur, sid, session, "UPDATE", "PU & Degree College",
+            f"Updated college record (electives/mentor/hall ticket) for {stu['full_name']} (Roll #{stu['roll_no']}, {grade_val})",
+            grade=grade_val, target_name=stu["full_name"], actor_view=x_actor_view,
+        )
+        conn.commit()
+        return saved
+    finally:
+        cur.close()
+        conn.close()
 
 
 # ---------- Step 3: Dynamic Organization Slug Routes (/{org_slug}/dashboard & /{org_slug}/app) ----------

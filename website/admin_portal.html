@@ -241,6 +241,20 @@
         { key: 'schedule', label: 'Teacher Weekly Schedule', icon: 'bi-table' },
       ];
 
+      const COLLEGE_MODULE_META = [
+        { key: 'pu_college', label: 'PU College Streams & Subjects (1st & 2nd PUC)', desc: 'Science (PCMB/PCMC/PCME/PCMS), Commerce (CEBA/SEBA/HEBA/MEBA), Arts (HEPS/HESP/HEPG/HEPP)', icon: 'bi-mortarboard' },
+        { key: 'degree_college', label: 'Degree College Programs & Semesters (UG)', desc: 'B.Sc, B.Com, BBA, BCA, B.A., B.E./B.Tech — Semesters 1–8 stream & elective subject catalogs', icon: 'bi-bank' },
+        { key: 'college_academics', label: 'IA + SEE Split, Labs, Credits & SGPA/CGPA', desc: 'Internal Assessment + End-Sem/Board split, Practicals, CBCS Credits & 10-point UGC SGPA', icon: 'bi-calculator' },
+        { key: 'college_compliance', label: '75% Eligibility, Hall Tickets, Electives & Outcomes', desc: '75% Board/University attendance eligibility, printable Hall Tickets, Projects, Internships & Placements', icon: 'bi-patch-check' },
+      ];
+
+      const EDUCATION_LEVEL_META = {
+        K10_SCHOOL: { label: 'K-10 School', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+        PU_COLLEGE: { label: 'PU College', cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+        DEGREE_COLLEGE: { label: 'Degree College', cls: 'bg-violet-50 text-violet-700 border-violet-200' },
+        COMPOSITE: { label: 'Composite Campus', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+      };
+
       const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
       const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '0.0.0.0'].includes(HOST) || /^192\.168\.|^10\./.test(HOST);
       const DEFAULT_REACT_APP_URL = '/app';
@@ -406,10 +420,16 @@
         return res.json();
       }
 
-      function fullFeatureAccess() {
+      function fullFeatureAccess(educationLevel = 'K10_SCHOOL') {
+        const el = String(educationLevel || 'K10_SCHOOL').toUpperCase();
+        const mods = Object.fromEntries(MODULE_META.map((m) => [m.key, true]));
+        mods.pu_college = (el === 'PU_COLLEGE' || el === 'COMPOSITE');
+        mods.degree_college = (el === 'DEGREE_COLLEGE' || el === 'COMPOSITE');
+        mods.college_academics = (el !== 'K10_SCHOOL');
+        mods.college_compliance = (el !== 'K10_SCHOOL');
         return {
           platforms: Object.fromEntries(PLATFORM_META.map((p) => [p.key, true])),
-          modules: Object.fromEntries(MODULE_META.map((m) => [m.key, true])),
+          modules: mods,
         };
       }
 
@@ -618,10 +638,18 @@
                 <label class="block text-xs font-bold text-slate-600">UDISE+ Code (11 digits — optional on add)
                   <input id="sc-udise" maxlength="11" inputmode="numeric" placeholder="Leave blank to auto-assign" value="${escapeHtml(existing?.udise || '')}" class="${inp} font-mono" />
                 </label>
-                <label class="block text-xs font-bold text-slate-600">School Type
+                <label class="block text-xs font-bold text-slate-600">Institution Type
                   <select id="sc-type" class="${inp}">
-                    <option value="GOVERNMENT" ${(existing?.school_type || 'GOVERNMENT') === 'GOVERNMENT' ? 'selected' : ''}>Government School</option>
-                    <option value="LOW_FEE_PRIVATE" ${existing?.school_type === 'LOW_FEE_PRIVATE' ? 'selected' : ''}>Private / Low-Fee Private School</option>
+                    <option value="GOVERNMENT" ${(existing?.school_type || 'GOVERNMENT') === 'GOVERNMENT' ? 'selected' : ''}>Government / Aided</option>
+                    <option value="LOW_FEE_PRIVATE" ${existing?.school_type === 'LOW_FEE_PRIVATE' ? 'selected' : ''}>Private / Autonomous</option>
+                  </select>
+                </label>
+                <label class="block text-xs font-bold text-slate-600">Education Level (K-10 / PU / Degree)
+                  <select id="sc-ed-level" class="${inp}">
+                    <option value="K10_SCHOOL" ${(existing?.education_level || 'K10_SCHOOL') === 'K10_SCHOOL' ? 'selected' : ''}>K-10 School (Classes 1–10)</option>
+                    <option value="PU_COLLEGE" ${existing?.education_level === 'PU_COLLEGE' ? 'selected' : ''}>PU College (1st &amp; 2nd PUC — Science / Commerce / Arts)</option>
+                    <option value="DEGREE_COLLEGE" ${existing?.education_level === 'DEGREE_COLLEGE' ? 'selected' : ''}>Degree College (B.Sc / B.Com / BBA / BCA / B.A. / B.Tech)</option>
+                    <option value="COMPOSITE" ${existing?.education_level === 'COMPOSITE' ? 'selected' : ''}>Composite Campus (School + PU + Degree)</option>
                   </select>
                 </label>
                 <label class="block text-xs font-bold text-slate-600">School UPI ID (Zero-MDR Fees)
@@ -672,7 +700,22 @@
                   ${MODULE_META.map((m) => `
                     <label class="flex items-center gap-1.5 p-2 rounded-lg bg-white border border-emerald-100 cursor-pointer text-xs font-semibold text-slate-800">
                       <input type="checkbox" class="sc-mod-chk" data-mod="${m.key}" ${fa.modules?.[m.key] !== false ? 'checked' : ''} />
-                      <span class="truncate">${m.emoji} ${m.label}</span>
+                      <i class="bi ${m.icon} text-slate-500"></i><span class="truncate">${m.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2">
+                <div class="text-xs font-extrabold uppercase tracking-wide text-sky-900">3. PU &amp; Degree College Features (Streams, Subjects, Credits &amp; Compliance)</div>
+                <div class="grid grid-cols-1 gap-1.5">
+                  ${COLLEGE_MODULE_META.map((m) => `
+                    <label class="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-sky-100 cursor-pointer text-xs">
+                      <input type="checkbox" class="sc-mod-chk mt-0.5" data-mod="${m.key}" ${Boolean(fa.modules?.[m.key]) ? 'checked' : ''} />
+                      <span>
+                        <strong class="block text-slate-900"><i class="bi ${m.icon} text-sky-600 me-1"></i>${m.label}</strong>
+                        <span class="text-[11px] text-slate-500">${m.desc}</span>
+                      </span>
                     </label>
                   `).join('')}
                 </div>
@@ -697,6 +740,17 @@
         document.getElementById('sc-cancel-btn')?.addEventListener('click', closeModal);
         document.getElementById('sc-grant-all-checks')?.addEventListener('click', () => {
           document.querySelectorAll('.sc-plat-chk, .sc-mod-chk').forEach((c) => { c.checked = true; });
+        });
+        document.getElementById('sc-ed-level')?.addEventListener('change', (e) => {
+          const el = e.target.value;
+          const setMod = (k, val) => {
+            const chk = document.querySelector(`.sc-mod-chk[data-mod="${k}"]`);
+            if (chk) chk.checked = val;
+          };
+          setMod('pu_college', el === 'PU_COLLEGE' || el === 'COMPOSITE');
+          setMod('degree_college', el === 'DEGREE_COLLEGE' || el === 'COMPOSITE');
+          setMod('college_academics', el !== 'K10_SCHOOL');
+          setMod('college_compliance', el !== 'K10_SCHOOL');
         });
         const colPick = document.getElementById('sc-color-picker');
         const colTxt = document.getElementById('sc-color');
@@ -752,6 +806,7 @@
             welcome_message: document.getElementById('sc-welcome').value.trim(),
             udise: document.getElementById('sc-udise').value.trim(),
             school_type: document.getElementById('sc-type').value,
+            education_level: document.getElementById('sc-ed-level')?.value || 'K10_SCHOOL',
             address: document.getElementById('sc-addr').value.trim(),
             upi_id: document.getElementById('sc-upi').value.trim(),
             is_default: document.getElementById('sc-default-chk').checked,
@@ -997,6 +1052,10 @@
                           </div>
                           <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                             ${sc.is_default ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200"><i class="bi bi-star-fill text-amber-500 text-[9px]"></i>Default</span>' : ''}
+                            ${(() => {
+                              const elm = EDUCATION_LEVEL_META[sc.education_level || 'K10_SCHOOL'] || EDUCATION_LEVEL_META.K10_SCHOOL;
+                              return `<span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${elm.cls}">${elm.label}</span>`;
+                            })()}
                             <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
                               ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'Private' : 'Govt'}
                             </span>
@@ -1169,11 +1228,19 @@
                   <div class="font-extrabold text-lg text-slate-900">${escapeHtml(sc.name)}</div>
                   <div class="text-xs text-slate-500">UDISE: <span class="font-mono font-bold">${escapeHtml(sc.udise)}</span> • Status: <strong>${sc.status}</strong></div>
                 </div>
-                <button id="toggle-school-status-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-                  sc.status === 'ACTIVE' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'
-                }">
-                  ${sc.status === 'ACTIVE' ? 'Suspend School Access' : 'Activate School Access'}
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="access-ed-level-select" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900">
+                    <option value="K10_SCHOOL" ${(sc.education_level || 'K10_SCHOOL') === 'K10_SCHOOL' ? 'selected' : ''}>Level: K-10 School</option>
+                    <option value="PU_COLLEGE" ${sc.education_level === 'PU_COLLEGE' ? 'selected' : ''}>Level: PU College (11–12)</option>
+                    <option value="DEGREE_COLLEGE" ${sc.education_level === 'DEGREE_COLLEGE' ? 'selected' : ''}>Level: Degree College (UG)</option>
+                    <option value="COMPOSITE" ${sc.education_level === 'COMPOSITE' ? 'selected' : ''}>Level: Composite Campus</option>
+                  </select>
+                  <button id="toggle-school-status-btn" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                    sc.status === 'ACTIVE' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-600 text-white'
+                  }">
+                    ${sc.status === 'ACTIVE' ? 'Suspend Access' : 'Activate Access'}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -1198,6 +1265,32 @@
                     <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer text-xs sm:text-sm font-semibold text-slate-800">
                       <input type="checkbox" class="mat-mod-chk w-4 h-4 accent-emerald-600" data-mod="${m.key}" ${fa.modules?.[m.key] !== false ? 'checked' : ''} />
                       <i class="bi ${m.icon} text-slate-500"></i><span>${m.label}</span>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-sky-50/60 border border-sky-200/80 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-extrabold uppercase tracking-wide text-sky-800"><i class="bi bi-mortarboard-fill me-1"></i>PU &amp; Degree College Features (Main Admin Access Control)</div>
+                    <div class="text-[11px] text-slate-600 mt-0.5">Grant or revoke PU streams, Degree programs, IA+SEE / SGPA gradebooks, and 75% eligibility / hall tickets per campus.</div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-college-preset="K10_SCHOOL" class="btn-college-preset px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer">K-10 Only</button>
+                    <button type="button" data-college-preset="PU_COLLEGE" class="btn-college-preset px-2.5 py-1 rounded-lg bg-white hover:bg-sky-100 border border-sky-200 text-[11px] font-bold text-sky-800 cursor-pointer">PU Suite</button>
+                    <button type="button" data-college-preset="DEGREE_COLLEGE" class="btn-college-preset px-2.5 py-1 rounded-lg bg-white hover:bg-violet-100 border border-violet-200 text-[11px] font-bold text-violet-800 cursor-pointer">Degree Suite</button>
+                    <button type="button" data-college-preset="COMPOSITE" class="btn-college-preset px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer">Full PU + Degree</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  ${COLLEGE_MODULE_META.map((m) => `
+                    <label class="flex items-start gap-2.5 p-3 rounded-xl border border-sky-200/80 bg-white hover:bg-sky-50/40 cursor-pointer">
+                      <input type="checkbox" class="mat-mod-chk mt-0.5 w-4 h-4 accent-indigo-600" data-mod="${m.key}" ${Boolean(fa.modules?.[m.key]) ? 'checked' : ''} />
+                      <div>
+                        <div class="font-bold text-xs sm:text-sm text-slate-900"><i class="bi ${m.icon} text-sky-600 me-1"></i>${m.label}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">${m.desc}</div>
+                      </div>
                     </label>
                   `).join('')}
                 </div>
@@ -2545,6 +2638,22 @@
             showToast(`${sc.short_name} is now ${nextStatus}`, nextStatus === 'ACTIVE' ? 'emerald' : 'indigo');
             await loadOverview();
           });
+          const applyAccessCollegePreset = (lvl) => {
+            const sel = document.getElementById('access-ed-level-select');
+            if (sel) sel.value = lvl;
+            const setChk = (k, v) => {
+              const el = document.querySelector(`.mat-mod-chk[data-mod="${k}"]`);
+              if (el) el.checked = v;
+            };
+            setChk('pu_college', lvl === 'PU_COLLEGE' || lvl === 'COMPOSITE');
+            setChk('degree_college', lvl === 'DEGREE_COLLEGE' || lvl === 'COMPOSITE');
+            setChk('college_academics', lvl !== 'K10_SCHOOL');
+            setChk('college_compliance', lvl !== 'K10_SCHOOL');
+          };
+          document.getElementById('access-ed-level-select')?.addEventListener('change', (e) => applyAccessCollegePreset(e.target.value));
+          document.querySelectorAll('.btn-college-preset').forEach((btn) => {
+            btn.addEventListener('click', () => applyAccessCollegePreset(btn.dataset.collegePreset));
+          });
           document.getElementById('save-access-matrix-btn')?.addEventListener('click', async () => {
             if (!sc) return;
             const platforms = {};
@@ -2553,9 +2662,10 @@
             document.querySelectorAll('.mat-mod-chk').forEach((c) => { modules[c.dataset.mod] = c.checked; });
             const ui_preferences = {};
             document.querySelectorAll('.mat-uipref-chk').forEach((c) => { ui_preferences[c.dataset.uipref] = c.checked; });
-            await apiFetch(`/schools/${sc.id}`, { method: 'PATCH', body: JSON.stringify({ feature_access: { platforms, modules }, ui_preferences }) });
+            const education_level = document.getElementById('access-ed-level-select')?.value || sc.education_level || 'K10_SCHOOL';
+            await apiFetch(`/schools/${sc.id}`, { method: 'PATCH', body: JSON.stringify({ education_level, feature_access: { platforms, modules }, ui_preferences }) });
             broadcastClassroomSync({ type: 'UI_PREFS_SYNC', school_id: sc.id });
-            showToast(`Saved access grants & UI preferences for ${sc.short_name}!`, 'emerald');
+            showToast(`Saved access grants, college features & UI preferences for ${sc.short_name}!`, 'emerald');
             await loadOverview();
           });
         } else if (state.activeTab === 'schedule') {

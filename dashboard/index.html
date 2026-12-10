@@ -10,7 +10,7 @@
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=70" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=71" />
 </head>
 <body>
 
@@ -340,11 +340,39 @@
         <div class="modal-body row g-3">
           <div class="col-8">
             <label class="form-label small fw-semibold">Subject Name *</label>
-            <input type="text" class="form-control" id="subject-name" required maxlength="100" placeholder="e.g. Computer Science" />
+            <input type="text" class="form-control" id="subject-name" required maxlength="120" placeholder="e.g. Computer Science / Physics" />
           </div>
           <div class="col-4">
-            <label class="form-label small fw-semibold">Max Marks *</label>
+            <label class="form-label small fw-semibold">Total Max Marks *</label>
             <input type="number" class="form-control" id="subject-max-marks" required min="1" max="1000" step="1" value="100" />
+          </div>
+          <div class="col-4">
+            <label class="form-label small fw-semibold">Subject Code</label>
+            <input type="text" class="form-control form-control-sm font-monospace" id="subject-code" maxlength="30" placeholder="e.g. PHY-PU / BCA-301" />
+          </div>
+          <div class="col-5">
+            <label class="form-label small fw-semibold">Subject Type</label>
+            <select id="subject-type" class="form-select form-select-sm">
+              <option value="CORE">Core Paper</option>
+              <option value="LANGUAGE">Language</option>
+              <option value="LAB_PRACTICAL">Lab / Practical</option>
+              <option value="ELECTIVE">Elective (OE / DSE)</option>
+              <option value="SEC_SKILL">Skill Course (SEC)</option>
+              <option value="AECC">AECC / Foundation</option>
+              <option value="PROJECT">Project / Viva</option>
+            </select>
+          </div>
+          <div class="col-3">
+            <label class="form-label small fw-semibold">Credits</label>
+            <input type="number" class="form-control form-control-sm" id="subject-credits" min="0" max="20" step="0.5" value="0" />
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Internal / Practical Max (IA)</label>
+            <input type="number" class="form-control form-control-sm" id="subject-internal-max" min="0" max="500" step="1" value="0" />
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">External / Theory Max (SEE)</label>
+            <input type="number" class="form-control form-control-sm" id="subject-external-max" min="0" max="1000" step="1" value="100" />
           </div>
         </div>
         <div class="modal-footer">
@@ -372,7 +400,7 @@
 
           <div class="table-responsive border rounded-3 mb-3">
             <table class="table table-sm align-middle mb-0">
-              <thead class="table-light">
+              <thead class="table-light" id="marks-subjects-thead">
                 <tr>
                   <th>Subject</th>
                   <th style="width: 130px;">Obtained</th>
@@ -1504,6 +1532,10 @@
             </div>
           </form>
 
+          <div id="cm-college-shortcut-bar" class="d-none alert alert-info py-2 px-3 rounded-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 small">
+            <span><i class="bi bi-mortarboard-fill me-1"></i><strong>PU / Degree College Mode Enabled:</strong> Create stream &amp; semester batches with auto-seeded subjects.</span>
+            <button type="button" id="btn-cm-open-college-cohort" class="btn btn-primary btn-sm fw-semibold">+ Create PU / Degree Batch</button>
+          </div>
           <div class="d-flex justify-content-between align-items-center mb-2">
             <span class="small text-uppercase fw-bold text-muted">Configured Classes &amp; Sections</span>
             <span class="badge text-bg-light border text-dark" id="cm-total-count">0 Classes</span>
@@ -2024,9 +2056,173 @@
   <div id="toast-stack" class="toast-container position-fixed bottom-0 end-0 p-3 no-print" style="z-index: 1090;"></div>
 
   <!-- Local-first Bootstrap 5.3.9 JS Bundle (falls back to jsDelivr CDN if vendor file not downloaded yet) -->
+
+  <!-- 30. PU & Degree College: Create Stream / Semester Batch Modal -->
+  <div class="modal fade" id="collegeCohortModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <form class="modal-content" id="form-college-cohort">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold"><i class="bi bi-mortarboard-fill text-primary me-2"></i>Create PU Stream / Degree Semester Batch</h5>
+            <div class="small text-muted">Auto-provisions stream subjects, credit weights, IA+SEE splits &amp; starter assessments</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Program Level *</label>
+            <select id="cc-level" class="form-select form-select-sm fw-semibold" required></select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold" id="cc-year-label">PU Year / Semester *</label>
+            <select id="cc-year-sem" class="form-select form-select-sm" required></select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Batch / Section *</label>
+            <input type="text" id="cc-section" class="form-control form-control-sm" value="A" maxlength="10" required placeholder="e.g. A, B, Morning" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold" id="cc-stream-label">Stream / Degree Program *</label>
+            <select id="cc-stream" class="form-select form-select-sm" required></select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Combination / Specialization *</label>
+            <select id="cc-combination" class="form-select form-select-sm" required></select>
+          </div>
+          <div class="col-md-6" id="cc-lang2-wrap">
+            <label class="form-label small fw-semibold">Default Second Language (PU)</label>
+            <select id="cc-second-lang" class="form-select form-select-sm">
+              <option value="Kannada">Kannada</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Sanskrit">Sanskrit</option>
+              <option value="French">French</option>
+              <option value="Urdu">Urdu</option>
+              <option value="Tamil">Tamil</option>
+              <option value="Telugu">Telugu</option>
+            </select>
+          </div>
+          <div class="col-md-6 d-flex align-items-end">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="cc-seed-subjects" checked />
+              <label class="form-check-label small fw-semibold" for="cc-seed-subjects">Auto-seed all stream subjects &amp; credits</label>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="p-3 rounded-3 bg-light border">
+              <div class="small fw-bold text-muted text-uppercase mb-2">Subjects to be Provisioned</div>
+              <div id="cc-subjects-preview" class="d-flex flex-wrap gap-1"></div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold"><i class="bi bi-plus-circle me-1"></i>Create Batch &amp; Seed Subjects</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 31. PU & Degree Student Academic Record Modal (Electives, Mentor, Project, Placement & Hall Ticket) -->
+  <div class="modal fade" id="collegeStudentRecordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="form-college-student-record">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="csr-modal-title"><i class="bi bi-mortarboard text-primary me-2"></i>College Student Record</h5>
+            <div class="small text-muted" id="csr-modal-subtitle">Electives, Mentor, Project/Internship, Prep Track &amp; Hall Ticket Status</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body row g-3">
+          <input type="hidden" id="csr-student-id" value="" />
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Program Level</label>
+            <select id="csr-level" class="form-select form-select-sm">
+              <option value="PU">PU College</option>
+              <option value="DEGREE">Degree College</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Second Language</label>
+            <input type="text" id="csr-lang2" class="form-control form-control-sm" maxlength="60" placeholder="Kannada / Hindi / Sanskrit" />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Hall Ticket Status</label>
+            <select id="csr-hall-ticket" class="form-select form-select-sm fw-semibold">
+              <option value="AUTO">Auto (Based on 75% Attendance)</option>
+              <option value="ISSUED">Issued / Cleared</option>
+              <option value="CONDONED">Condonation Approved</option>
+              <option value="HOLD">On Hold (Attendance / Fee)</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Open / Discipline Elective (OE / DSE)</label>
+            <input type="text" id="csr-elective" class="form-control form-control-sm" maxlength="120" placeholder="e.g. Data Literacy / Financial Markets" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Skill Enhancement Course (SEC)</label>
+            <input type="text" id="csr-skill" class="form-control form-control-sm" maxlength="120" placeholder="e.g. Python / Digital Fluency / Tally" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Faculty Mentor / Academic Advisor</label>
+            <input type="text" id="csr-mentor" class="form-control form-control-sm" maxlength="120" placeholder="e.g. Prof. Meenakshi Rao" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">PU Competitive Track (KCET / NEET / JEE / CA)</label>
+            <input type="text" id="csr-prep" class="form-control form-control-sm" maxlength="80" placeholder="e.g. NEET / KCET / CA Foundation / Board" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Capstone Project / Dissertation Title</label>
+            <input type="text" id="csr-project" class="form-control form-control-sm" maxlength="200" placeholder="e.g. AI-Based Attendance Analytics" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Internship Organization</label>
+            <input type="text" id="csr-internship" class="form-control form-control-sm" maxlength="160" placeholder="e.g. Infosys Springboard / Local CA Firm" />
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Placement / Higher Studies Status</label>
+            <select id="csr-placement" class="form-select form-select-sm">
+              <option value="NOT_APPLICABLE">Not Applicable (Junior / PU)</option>
+              <option value="PREPARING">Preparing for Campus Drives</option>
+              <option value="SHORTLISTED">Shortlisted</option>
+              <option value="PLACED">Placed (Offer Received)</option>
+              <option value="HIGHER_STUDIES">Opting for Higher Studies (PG/Abroad)</option>
+              <option value="ENTREPRENEURSHIP">Entrepreneurship / Family Business</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Mentor / HOD Remarks</label>
+            <input type="text" id="csr-remarks" class="form-control form-control-sm" maxlength="300" placeholder="Optional advising note" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary fw-semibold">Save College Record</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 32. Printable Hall Ticket / Exam Admit Card Preview Modal -->
+  <div class="modal fade" id="collegeHallTicketModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="cht-title"><i class="bi bi-card-heading text-primary me-2"></i>Exam Hall Ticket / Admit Card</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" id="cht-body"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+          <button type="button" id="btn-print-hall-ticket" class="btn btn-primary fw-semibold"><i class="bi bi-printer me-1"></i>Print Hall Ticket</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
-  <script src="/static/i18n.js?v=70"></script>
-  <script src="/static/app.js?v=70"></script>
+  <script src="/static/i18n.js?v=71"></script>
+  <script src="/static/app.js?v=71"></script>
 </body>
 </html>

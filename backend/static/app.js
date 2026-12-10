@@ -42,6 +42,11 @@
     quickLogVoice: 'TEACHER',
     quickLogLevel: 'Proficient',
     dpdpAudit: [],
+    collegeCatalog: null,
+    collegeOverview: null,
+    collegeSubTab: 'streams',
+    collegeCatalogMode: 'PU',
+    collegeCatalogStream: 'Science',
     teachers: [],
     teacherAttDate: new Date().toISOString().slice(0, 10),
     teacherSubTab: 'attendance', // attendance | reviews
@@ -85,6 +90,7 @@
     { id: 'hpc', group: 'Academics & Daily', label: '4-Voice PARAKH HPC', desc: 'NEP 2020 holistic progress & logs', icon: 'bi-stars', color: 'text-primary', tone: 'primary' },
     { id: 'diary', group: 'Academics & Daily', label: 'Assignments & Diary', desc: 'Homework & daily class updates', icon: 'bi-journal-text', color: 'text-warning', tone: 'warning' },
     { id: 'schedule', group: 'Academics & Daily', label: 'Weekly Schedule', desc: 'Mon–Sat teaching timetable', icon: 'bi-table', color: 'text-secondary', tone: 'slate' },
+    { id: 'college', group: 'Higher Education', label: 'PU & Degree College', desc: 'Streams, subjects, IA+SEE, SGPA & hall tickets', icon: 'bi-mortarboard-fill', color: 'text-primary', tone: 'primary', collegeOnly: true },
     { id: 'analytics', group: 'Operations & Finance', label: 'Graphical Analysis', desc: 'Performance & attendance charts', icon: 'bi-pie-chart-fill', color: 'text-primary', tone: 'primary' },
     { id: 'fees', group: 'Operations & Finance', label: 'Fees & UPI QR', desc: 'Fee structure, balances & receipts', icon: 'bi-qr-code-scan', color: 'text-success', tone: 'success' },
     { id: 'certs', group: 'Operations & Finance', label: 'Official Certificates (QR)', desc: 'Bonafide, TC & QR verification', icon: 'bi-patch-check-fill', color: 'text-primary', tone: 'primary' },
@@ -552,14 +558,37 @@
     window.SL_I18N?.apply(document.body);
   }
 
+  function getCollegeGrants() {
+    const mods = state.school?.feature_access?.modules || {};
+    const pu = Boolean(mods.pu_college);
+    const deg = Boolean(mods.degree_college);
+    const acad = Boolean(mods.college_academics);
+    const comp = Boolean(mods.college_compliance);
+    return { pu, deg, acad, comp, any: pu || deg || acad || comp };
+  }
+
   function isNavItemVisible(item) {
     const isMgmt = canManageFees();
     const isStaff = canEditStaff();
+    const faMods = state.school?.feature_access?.modules || null;
+    if (item.collegeOnly) {
+      const cg = getCollegeGrants();
+      if (!cg.any) return false;
+    }
+    if (faMods && item.id !== 'overview' && !item.collegeOnly) {
+      const faKeyMap = {
+        students: 'details', attendance: 'attendance', reports: 'reports', diary: 'diary',
+        notices: 'notices', analytics: 'analytics', hpc: 'hpc', fees: 'fees', certs: 'certs',
+        calendar: 'calendar', ptm: 'ptm', teachers: 'teachers', leaves: 'leaves', schedule: 'schedule',
+      };
+      const fk = faKeyMap[item.id];
+      if (fk && faMods[fk] === false) return false;
+    }
     if (item.mgmtOnly && !isMgmt) return false;
     if (item.staffOnly && !isStaff) return false;
     if (!isMgmt && state.rolePermissions && (state.roleView === 'teacher' || state.roleView === 'student')) {
       const secMap = state.rolePermissions[state.roleView]?.sections || {};
-      const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', analytics: 'analytics', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule' };
+      const permKeyMap = { students: 'details', attendance: 'attendance', reports: 'reports', analytics: 'analytics', fees: 'fees', certs: 'certs', ptm: 'ptm', hpc: 'hpc', calendar: 'calendar', diary: 'diary', notices: 'notices', leaves: 'leaves', schedule: 'schedule', college: 'college' };
       const pKey = permKeyMap[item.id];
       if (pKey && secMap[pKey] === 'none') return false;
       if (item.id === 'udise' || item.id === 'dpdp') return false;
@@ -794,6 +823,27 @@
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
+    const cgNow = getCollegeGrants();
+    if (cgNow.any) {
+      const colParams = new URLSearchParams({ grade: state.activeGrade, view: state.roleView });
+      if (sid != null) colParams.set('school_id', String(sid));
+      if (state.activeTestId) colParams.set('test_id', String(state.activeTestId));
+      const catParams = new URLSearchParams();
+      if (sid != null) catParams.set('school_id', String(sid));
+      const [colCat, colOv] = await Promise.all([
+        state.collegeCatalog ? Promise.resolve(state.collegeCatalog) : api(`/college/catalog?${catParams.toString()}`).catch(() => null),
+        api(`/college/overview?${colParams.toString()}`).catch(() => null),
+      ]);
+      if (colCat) state.collegeCatalog = colCat;
+      state.collegeOverview = colOv;
+      if (!cgNow.pu && cgNow.deg && state.collegeCatalogMode === 'PU') {
+        state.collegeCatalogMode = 'DEGREE';
+        state.collegeCatalogStream = 'B.Sc';
+      }
+    } else {
+      state.collegeOverview = null;
+      if (state.activeTab === 'college') state.activeTab = 'overview';
+    }
     state.leaveSummary = leavesRes?.summary || {};
     state.leaveMeta = { viewer_tier: leavesRes?.viewer_tier || '', viewer_designation: leavesRes?.viewer_designation || '', viewer_is_sub_coordinator: Boolean(leavesRes?.viewer_is_sub_coordinator) };
     state.schedule = schedRes || { days: [], periods: [], slots: [], summary: {} };
@@ -874,6 +924,7 @@
     else if (state.activeTab === 'notices') bodyHtml = viewNotices();
     else if (state.activeTab === 'leaves') bodyHtml = viewLeaves();
     else if (state.activeTab === 'schedule') bodyHtml = viewSchedule();
+    else if (state.activeTab === 'college') bodyHtml = viewCollegeSuite();
     else if (state.activeTab === 'udise') bodyHtml = viewUdiseValidator();
     else if (state.activeTab === 'permissions') bodyHtml = viewRolePermissions();
     else if (state.activeTab === 'activity') bodyHtml = viewActivityLogs();
@@ -3541,6 +3592,7 @@
     { key: 'calendar', label: 'Academic Calendar', desc: 'Exams, holidays & school events (Read-only for Students)' },
     { key: 'leaves', label: 'Leave Management', desc: 'Submit and review hierarchical leave requests' },
     { key: 'schedule', label: 'Weekly Schedule', desc: 'Mon–Sat faculty timetable' },
+    { key: 'college', label: 'PU & Degree College', desc: 'Streams, subjects, IA+SEE, SGPA, 75% eligibility & hall tickets' },
   ];
 
   const PERM_FIELDS_META = [
@@ -4268,6 +4320,556 @@
     `;
   }
 
+
+  function viewCollegeSuite() {
+    const cg = getCollegeGrants();
+    if (!cg.any) {
+      return '<div class="alert alert-warning rounded-4"><i class="bi bi-shield-lock me-2"></i>PU &amp; Degree College features are currently disabled for this institution by the Main Admin Team.</div>';
+    }
+    const mgmt = canEditAdminOrMgmt();
+    const editable = canEditStaff();
+    const ov = state.collegeOverview || { grants: cg, college_cohorts: [], subjects: [], students: [], tests: [], summary: {} };
+    const cat = state.collegeCatalog || { pu_streams: {}, degree_programs: {}, ugc_scale: [] };
+    const sum = ov.summary || {};
+
+    const availableTabs = [];
+    if (cg.pu || cg.deg) availableTabs.push({ id: 'streams', label: 'Streams & Subjects', icon: 'bi-diagram-3-fill' });
+    if (cg.acad) availableTabs.push({ id: 'academics', label: 'IA + SEE & SGPA', icon: 'bi-calculator-fill' });
+    if (cg.comp) availableTabs.push({ id: 'compliance', label: '75% Eligibility, Hall Tickets & Outcomes', icon: 'bi-patch-check-fill' });
+    if (!availableTabs.length) availableTabs.push({ id: 'streams', label: 'Streams & Subjects', icon: 'bi-diagram-3-fill' });
+
+    const activeSub = availableTabs.some((t) => t.id === state.collegeSubTab) ? state.collegeSubTab : availableTabs[0].id;
+    state.collegeSubTab = activeSub;
+
+    const mode = (!cg.pu && cg.deg) ? 'DEGREE' : ((!cg.deg && cg.pu) ? 'PU' : (state.collegeCatalogMode || 'PU'));
+    state.collegeCatalogMode = mode;
+
+    const cohortBadge = (c) => {
+      const lv = String(c.program_level || 'SCHOOL').toUpperCase();
+      if (lv === 'PU') return '<span class="badge text-bg-info">PU</span>';
+      if (lv === 'DEGREE') return '<span class="badge text-bg-primary">DEGREE</span>';
+      return '<span class="badge text-bg-secondary">SCHOOL</span>';
+    };
+
+    const subTypeBadge = (t) => ({
+      CORE: 'text-bg-primary-subtle text-primary-emphasis',
+      LANGUAGE: 'text-bg-success-subtle text-success-emphasis',
+      LAB_PRACTICAL: 'text-bg-warning-subtle text-warning-emphasis',
+      ELECTIVE: 'text-bg-info-subtle text-info-emphasis',
+      SEC_SKILL: 'text-bg-secondary-subtle text-secondary-emphasis',
+      AECC: 'text-bg-light border text-dark',
+      PROJECT: 'text-bg-danger-subtle text-danger-emphasis',
+    }[String(t || 'CORE').toUpperCase()] || 'text-bg-light border text-dark');
+
+    const renderStreamsSubTab = () => {
+      const cohorts = ov.college_cohorts || [];
+      const streamObj = mode === 'PU' ? (cat.pu_streams || {}) : (cat.degree_programs || {});
+      const streamKeys = Object.keys(streamObj);
+      const selStream = streamObj[state.collegeCatalogStream] ? state.collegeCatalogStream : (streamKeys[0] || '');
+      state.collegeCatalogStream = selStream;
+      const activeStreamData = streamObj[selStream] || { label: '', combinations: {} };
+      const combEntries = Object.entries(activeStreamData.combinations || {});
+
+      return `
+        <div class="row g-4">
+          <div class="col-lg-5 d-flex flex-column gap-3">
+            <div class="card border-0 shadow-sm rounded-4">
+              <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-collection-fill text-primary me-1"></i>Campus PU &amp; Degree Batches (${cohorts.length})</span>
+                ${mgmt ? `<button type="button" id="btn-open-college-cohort" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-plus-lg me-1"></i>New Batch</button>` : ''}
+              </div>
+              <div class="card-body">
+                ${cohorts.length === 0 ? `
+                  <div class="text-center py-4 text-muted small">
+                    No PU or Degree stream batches created yet.${mgmt ? ' Click <strong>New Batch</strong> to provision 1st/2nd PUC or UG Semester batches with stream subjects.' : ''}
+                  </div>
+                ` : `<div class="d-grid gap-2">
+                  ${cohorts.map((c) => {
+                    const isCur = c.label === state.activeGrade;
+                    return `
+                      <div class="p-2 px-3 rounded-3 border ${isCur ? 'border-primary bg-primary-subtle' : 'bg-light'} d-flex justify-content-between align-items-center gap-2">
+                        <div class="min-w-0">
+                          <div class="d-flex align-items-center gap-2">
+                            ${cohortBadge(c)}
+                            <span class="fw-bold small text-dark text-truncate">${esc(c.label)}</span>
+                          </div>
+                          <div class="text-muted" style="font-size: 0.74rem;">
+                            ${esc(c.stream || 'Stream')} ${c.combination ? `• ${esc(c.combination)}` : ''} ${c.semester_no ? `• Sem ${c.semester_no}` : ''}
+                          </div>
+                        </div>
+                        <button type="button" class="btn btn-sm ${isCur ? 'btn-primary' : 'btn-outline-primary'} fw-semibold btn-switch-college-cohort" data-grade="${esc(c.label)}" ${isCur ? 'disabled' : ''}>
+                          ${isCur ? 'Active' : 'Open'}
+                        </button>
+                      </div>`;
+                  }).join('')}
+                </div>`}
+              </div>
+            </div>
+
+            <div class="card border-0 shadow-sm rounded-4">
+              <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-book-fill text-success me-1"></i>Active Batch Subjects: ${esc(state.activeGrade)}</span>
+                <span class="badge text-bg-light border text-dark">${(ov.subjects || []).length} Subjects • ${sum.total_credits || 0} Cr</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                  <thead class="table-light">
+                    <tr><th>Code / Subject</th><th>Type</th><th class="text-center">IA/SEE</th><th class="text-end">Cr</th></tr>
+                  </thead>
+                  <tbody>
+                    ${(ov.subjects || []).length === 0 ? `
+                      <tr><td colspan="4" class="text-center py-4 text-muted">No subjects configured yet. Apply a stream from the catalog on the right.</td></tr>
+                    ` : (ov.subjects || []).map((s) => `
+                      <tr>
+                        <td>
+                          <div class="fw-semibold text-dark">${esc(s.name)}</div>
+                          ${s.subject_code ? `<span class="font-monospace text-muted" style="font-size:0.7rem;">${esc(s.subject_code)}</span>` : ''}
+                        </td>
+                        <td><span class="badge ${subTypeBadge(s.subject_type)}" style="font-size:0.66rem;">${esc(String(s.subject_type || 'CORE').replace('_', ' '))}</span></td>
+                        <td class="text-center font-monospace">${s.internal_max || 0}/${s.external_max || s.default_total_marks}</td>
+                        <td class="text-end fw-bold">${s.credits || 0}</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-7">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+              <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                  <div class="fw-bold small text-uppercase text-muted"><i class="bi bi-journal-bookmark-fill text-info me-1"></i>Stream &amp; Program Subject Catalog</div>
+                  <div class="small text-muted">Explore curated Indian PU &amp; UG CBCS subjects across every stream</div>
+                </div>
+                <div class="btn-group btn-group-sm" role="group">
+                  ${cg.pu ? `<button type="button" class="btn ${mode === 'PU' ? 'btn-primary' : 'btn-outline-secondary'} fw-semibold btn-col-cat-mode" data-mode="PU">PU College (11–12)</button>` : ''}
+                  ${cg.deg ? `<button type="button" class="btn ${mode === 'DEGREE' ? 'btn-primary' : 'btn-outline-secondary'} fw-semibold btn-col-cat-mode" data-mode="DEGREE">Degree College (UG)</button>` : ''}
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="d-flex flex-wrap gap-1 mb-3">
+                  ${streamKeys.map((sk) => `
+                    <button type="button" class="btn btn-sm ${sk === selStream ? 'btn-dark' : 'btn-light border'} fw-semibold btn-col-cat-stream" data-stream="${esc(sk)}">
+                      ${esc(sk)}
+                    </button>`).join('')}
+                </div>
+
+                <div class="d-grid gap-3">
+                  ${combEntries.map(([cKey, cVal]) => {
+                    const subsList = mode === 'PU' ? (cVal.subjects || []) : (cVal.sem1_2 || []);
+                    const midList = mode === 'DEGREE' ? (cVal.sem3_4 || []) : [];
+                    const lateList = mode === 'DEGREE' ? (cVal.sem5_plus || []) : [];
+                    return `
+                      <div class="p-3 rounded-3 border bg-light">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                          <div>
+                            <div class="fw-bold text-dark">${esc(mode === 'PU' ? cVal.title : `${selStream} — ${cKey}`)}</div>
+                            ${mode === 'PU' && cVal.prep_tracks ? `<div class="small text-muted">Prep Tracks: ${cVal.prep_tracks.map((p) => `<span class="badge text-bg-white border text-secondary me-1">${esc(p)}</span>`).join('')}</div>` : ''}
+                          </div>
+                          ${mgmt ? `
+                            <div class="d-flex flex-wrap gap-1">
+                              <button type="button" class="btn btn-outline-primary btn-sm fw-semibold btn-apply-stream-subs"
+                                      data-level="${mode}" data-stream="${esc(selStream)}" data-comb="${esc(cKey)}" data-sem="${mode === 'DEGREE' ? '1' : '0'}">
+                                <i class="bi bi-magic me-1"></i>Apply to ${esc(state.activeGrade)}
+                              </button>
+                            </div>` : ''}
+                        </div>
+
+                        ${mode === 'PU' ? `
+                          <div class="d-flex flex-wrap gap-1">
+                            ${subsList.map((s) => `
+                              <span class="badge text-bg-white border text-dark px-2 py-1" style="font-size:0.74rem;">
+                                <span class="font-monospace text-primary me-1">${esc(s.subject_code)}</span>
+                                ${esc(s.name)} <span class="text-muted">(${s.internal_max}+${s.external_max})</span>
+                              </span>`).join('')}
+                          </div>
+                        ` : `
+                          <div class="small">
+                            <div class="fw-semibold text-muted mb-1">Semesters 1–2 (Foundation):</div>
+                            <div class="d-flex flex-wrap gap-1 mb-2">
+                              ${subsList.map((s) => `<span class="badge text-bg-white border text-dark">${esc(s.subject_code)} ${esc(s.name)} (${s.credits}Cr)</span>`).join('')}
+                            </div>
+                            <div class="fw-semibold text-muted mb-1">Semesters 3–4 (Core Intermediate):</div>
+                            <div class="d-flex flex-wrap gap-1 mb-2">
+                              ${midList.map((s) => `<span class="badge text-bg-white border text-dark">${esc(s.subject_code)} ${esc(s.name)} (${s.credits}Cr)</span>`).join('')}
+                            </div>
+                            <div class="fw-semibold text-muted mb-1">Semesters 5–6+ (Specialization &amp; Capstone):</div>
+                            <div class="d-flex flex-wrap gap-1">
+                              ${lateList.map((s) => `<span class="badge text-bg-white border text-dark">${esc(s.subject_code)} ${esc(s.name)} (${s.credits}Cr)</span>`).join('')}
+                            </div>
+                          </div>
+                        `}
+                      </div>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderAcademicsSubTab = () => {
+      const tests = ov.tests || [];
+      const activeTest = ov.active_test;
+      const rows = ov.students || [];
+      const scale = cat.ugc_scale || [];
+
+      return `
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <label class="small fw-bold text-muted">Active Exam / Assessment:</label>
+            <select id="col-exam-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 190px;">
+              ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('') : '<option value="">No Assessments Yet</option>'}
+            </select>
+          </div>
+          <div class="d-flex flex-wrap gap-1 small">
+            ${scale.slice(0, 6).map((sc) => `<span class="badge text-bg-light border text-dark">${esc(sc.grade)}=${sc.point} (${sc.min_pct}%+)</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Roll</th>
+                  <th>Student</th>
+                  <th>Subject Marks (IA + SEE / Practical)</th>
+                  <th>Credits</th>
+                  <th>SGPA (10-Pt)</th>
+                  <th>Standing / Grade</th>
+                  ${editable ? '<th class="text-end">Action</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.length === 0 ? `
+                  <tr><td colspan="${editable ? 7 : 6}" class="text-center py-5 text-muted">No students enrolled in ${esc(state.activeGrade)} yet.</td></tr>
+                ` : rows.map((row) => {
+                  const r = row.report || {};
+                  const showRaw = r.show_raw_marks !== false;
+                  return `
+                    <tr>
+                      <td class="fw-bold font-monospace">${esc(row.roll_no)}</td>
+                      <td>
+                        <div class="fw-semibold text-dark">${esc(row.full_name)}</div>
+                        <div class="text-muted" style="font-size:0.72rem;">${esc(row.record?.stream || ov.active_cohort?.stream || state.activeGrade)}</div>
+                      </td>
+                      <td>
+                        <div class="d-flex flex-wrap gap-1">
+                          ${(r.subjects || []).map((s) => `
+                            <span class="badge text-bg-light border text-dark">
+                              ${esc(s.subject_code || s.subject_name.slice(0, 8))}:
+                              ${showRaw && s.entered ? (s.internal_marks != null || s.external_marks != null ? `<span class="font-monospace">${s.internal_marks ?? 0}+${s.external_marks ?? 0}=${s.obtained_marks}</span>` : `<span class="font-monospace">${s.obtained_marks}/${s.total_marks}</span>`) : ''}
+                              <strong class="${s.ugc_grade === 'F' ? 'text-danger' : 'text-primary'} ms-1">${esc(s.ugc_grade || s.grade)}</strong>
+                            </span>`).join('')}
+                        </div>
+                      </td>
+                      <td class="font-monospace fw-semibold">${r.earned_credits || 0}/${r.total_credits || 0}</td>
+                      <td>
+                        ${r.sgpa != null ? `<span class="badge text-bg-primary px-2 py-1 fs-6">${r.sgpa}</span>` : '<span class="text-muted">—</span>'}
+                      </td>
+                      <td>
+                        <span class="badge ${gradeBadgeClass(r.overall_grade)}">${esc(r.overall_grade || 'N/A')}</span>
+                        <div class="text-muted" style="font-size:0.72rem;">${esc(r.pu_standing || 'Pending')}</div>
+                      </td>
+                      ${editable ? `
+                        <td class="text-end">
+                          <button type="button" class="btn btn-primary btn-sm fw-semibold btn-open-marks" data-stu-id="${row.student_id}" ${activeTest ? '' : 'disabled'}>
+                            <i class="bi bi-pencil-square me-1"></i>IA / SEE Marks
+                          </button>
+                        </td>` : ''}
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderComplianceSubTab = () => {
+      const rows = ov.students || [];
+      const eligBadge = (st) => ({
+        ELIGIBLE: 'text-bg-success',
+        CONDONATION: 'text-bg-warning',
+        SHORTAGE: 'text-bg-danger',
+      }[st] || 'text-bg-secondary');
+
+      const htBadge = (st) => ({
+        READY: 'text-bg-success-subtle text-success-emphasis border border-success-subtle',
+        ISSUED: 'text-bg-success',
+        CONDONED: 'text-bg-info',
+        CONDONATION_REQ: 'text-bg-warning-subtle text-warning-emphasis border border-warning-subtle',
+        HOLD: 'text-bg-danger',
+        HOLD_SHORTAGE: 'text-bg-danger-subtle text-danger-emphasis border border-danger-subtle',
+      }[st] || 'text-bg-light border text-dark');
+
+      return `
+        <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+          <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-shield-check text-success me-1"></i>75% Mandatory Attendance Eligibility, Hall Tickets, Electives &amp; Outcomes</span>
+              <div class="small text-muted">≥ 75% Eligible • 65%–74.9% Condonation • &lt; 65% Attendance Shortage Hold</div>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Roll &amp; Student</th>
+                  <th>Attendance (75% Rule)</th>
+                  <th>Hall Ticket</th>
+                  <th>Elective / 2nd Lang / Mentor</th>
+                  <th>Project / Prep / Placement</th>
+                  <th class="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.length === 0 ? `
+                  <tr><td colspan="6" class="text-center py-5 text-muted">No students enrolled in ${esc(state.activeGrade)} yet.</td></tr>
+                ` : rows.map((row) => {
+                  const rec = row.record || {};
+                  return `
+                    <tr>
+                      <td>
+                        <div class="fw-semibold text-dark"><span class="font-monospace text-muted me-1">#${esc(row.roll_no)}</span>${esc(row.full_name)}</div>
+                        <div class="text-muted" style="font-size:0.72rem;">${esc(rec.combination || ov.active_cohort?.combination || state.activeGrade)}</div>
+                      </td>
+                      <td>
+                        <div class="d-flex align-items-center gap-2">
+                          <span class="fw-bold font-monospace">${row.attendance_pct}%</span>
+                          <span class="badge ${eligBadge(row.attendance_eligibility)}">${esc(row.attendance_eligibility)}</span>
+                        </div>
+                        <div class="text-muted" style="font-size:0.7rem;">${row.attendance_days} logged day(s)</div>
+                      </td>
+                      <td>
+                        <span class="badge ${htBadge(row.effective_hall_ticket)}">${esc(String(row.effective_hall_ticket || '').replace('_', ' '))}</span>
+                      </td>
+                      <td>
+                        <div>${rec.open_elective ? `<strong>OE:</strong> ${esc(rec.open_elective)}` : '<span class="text-muted">Elective: —</span>'}</div>
+                        <div class="text-muted" style="font-size:0.73rem;">
+                          ${rec.second_language ? `Lang: ${esc(rec.second_language)} • ` : ''}${rec.mentor_name ? `Mentor: ${esc(rec.mentor_name)}` : 'Mentor: —'}
+                        </div>
+                      </td>
+                      <td>
+                        ${rec.exam_prep_track ? `<span class="badge text-bg-info-subtle text-info-emphasis me-1">${esc(rec.exam_prep_track)}</span>` : ''}
+                        ${rec.placement_status && rec.placement_status !== 'NOT_APPLICABLE' ? `<span class="badge text-bg-success-subtle text-success-emphasis">${esc(rec.placement_status.replace('_', ' '))}</span>` : ''}
+                        ${rec.project_title ? `<div class="text-truncate text-dark mt-1" style="max-width:190px;" title="${esc(rec.project_title)}"><i class="bi bi-folder2-open me-1 text-primary"></i>${esc(rec.project_title)}</div>` : ''}
+                        ${rec.internship_org ? `<div class="text-muted" style="font-size:0.72rem;">Intern: ${esc(rec.internship_org)}</div>` : ''}
+                      </td>
+                      <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                          <button type="button" class="btn btn-outline-success btn-preview-hall-ticket" data-stu-id="${row.student_id}" title="Hall Ticket Preview">
+                            <i class="bi bi-card-heading me-1"></i>Hall Ticket
+                          </button>
+                          ${editable ? `
+                            <button type="button" class="btn btn-outline-primary btn-edit-college-rec" data-stu-id="${row.student_id}" title="Edit Electives / Outcomes">
+                              <i class="bi bi-pencil"></i>
+                            </button>` : ''}
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    };
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <h4 class="fw-bold mb-0">PU &amp; Degree College Workspace</h4>
+            <span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">${esc(state.activeGrade)}</span>
+          </div>
+          <div class="small text-muted">Streams, subject catalogs, IA+SEE &amp; SGPA gradebooks, 75% eligibility, hall tickets, electives &amp; placements</div>
+        </div>
+        <ul class="nav nav-pills bg-white p-1 rounded-3 border">
+          ${availableTabs.map((tb) => `
+            <li class="nav-item">
+              <button type="button" class="nav-link py-1 px-3 small fw-bold btn-college-subtab ${activeSub === tb.id ? 'active' : ''}" data-subtab="${tb.id}">
+                <i class="bi ${tb.icon} me-1"></i>${esc(tb.label)}
+              </button>
+            </li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">PU / Degree Batches</div>
+            <div class="fs-4 fw-bold text-primary">${sum.college_cohort_count || 0}</div>
+            <div class="small text-muted">${(ov.subjects || []).length} subjects • ${sum.total_credits || 0} credits</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">75%+ Exam Eligible</div>
+            <div class="fs-4 fw-bold text-success">${sum.eligible_count || 0}/${sum.total_students || 0}</div>
+            <div class="small text-muted">Board / University criteria</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Condonation / Shortage</div>
+            <div class="fs-4 fw-bold ${(sum.shortage_count || 0) > 0 ? 'text-danger' : 'text-warning'}">${sum.condonation_count || 0} / ${sum.shortage_count || 0}</div>
+            <div class="small text-muted">65–74% / &lt;65% attendance</div>
+          </div></div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="card sl-kpi-card"><div class="card-body py-3">
+            <div class="small text-muted fw-semibold">Batch Average SGPA</div>
+            <div class="fs-4 fw-bold text-info">${sum.avg_sgpa != null ? sum.avg_sgpa : '—'}</div>
+            <div class="small text-muted">UGC 10-Point CBCS Scale</div>
+          </div></div>
+        </div>
+      </div>
+
+      ${activeSub === 'streams' ? renderStreamsSubTab() : (activeSub === 'academics' ? renderAcademicsSubTab() : renderComplianceSubTab())}
+    `;
+  }
+
+  function refreshCollegeCohortModalFields() {
+    const cat = state.collegeCatalog || { pu_streams: {}, degree_programs: {} };
+    const lvl = document.getElementById('cc-level')?.value || 'PU';
+    const yearSel = document.getElementById('cc-year-sem');
+    const streamSel = document.getElementById('cc-stream');
+    const combSel = document.getElementById('cc-combination');
+    const langWrap = document.getElementById('cc-lang2-wrap');
+    const previewEl = document.getElementById('cc-subjects-preview');
+
+    if (langWrap) langWrap.classList.toggle('d-none', lvl !== 'PU');
+
+    if (yearSel) {
+      const curY = yearSel.value;
+      if (lvl === 'PU') {
+        yearSel.innerHTML = '<option value="1">1st PUC (Class 11)</option><option value="2">2nd PUC (Class 12)</option>';
+        if (curY === '1' || curY === '2') yearSel.value = curY;
+      } else {
+        yearSel.innerHTML = Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}">Semester ${i + 1} (Year ${Math.ceil((i + 1) / 2)})</option>`).join('');
+        if (Number(curY) >= 1 && Number(curY) <= 8) yearSel.value = curY;
+      }
+    }
+
+    const catalogObj = lvl === 'PU' ? (cat.pu_streams || {}) : (cat.degree_programs || {});
+    const streams = Object.keys(catalogObj);
+    if (streamSel) {
+      const prevS = streamSel.value;
+      streamSel.innerHTML = streams.map((s) => `<option value="${esc(s)}">${esc(catalogObj[s]?.label || s)}</option>`).join('');
+      if (streams.includes(prevS)) streamSel.value = prevS;
+    }
+
+    const activeStream = streamSel?.value || streams[0] || '';
+    const combsObj = catalogObj[activeStream]?.combinations || {};
+    const combs = Object.keys(combsObj);
+    if (combSel) {
+      const prevC = combSel.value;
+      combSel.innerHTML = combs.map((c) => `<option value="${esc(c)}">${esc(lvl === 'PU' ? (combsObj[c]?.title || c) : c)}</option>`).join('');
+      if (combs.includes(prevC)) combSel.value = prevC;
+    }
+
+    const activeComb = combSel?.value || combs[0] || '';
+    const semVal = Number(yearSel?.value || 1);
+    let subs = [];
+    if (lvl === 'PU') {
+      subs = combsObj[activeComb]?.subjects || [];
+    } else {
+      const band = semVal <= 2 ? 'sem1_2' : (semVal <= 4 ? 'sem3_4' : 'sem5_plus');
+      subs = combsObj[activeComb]?.[band] || [];
+    }
+    if (previewEl) {
+      previewEl.innerHTML = subs.length
+        ? subs.map((s) => `<span class="badge text-bg-white border text-dark"><span class="font-monospace text-primary me-1">${esc(s.subject_code)}</span>${esc(s.name)} (${s.internal_max}+${s.external_max}${s.credits ? `, ${s.credits}Cr` : ''})</span>`).join('')
+        : '<span class="small text-muted">Select a stream and combination to preview subjects.</span>';
+    }
+  }
+
+  function openCollegeCohortModal() {
+    const cg = getCollegeGrants();
+    const lvlSel = document.getElementById('cc-level');
+    if (lvlSel) {
+      const opts = [];
+      if (cg.pu) opts.push('<option value="PU">PU College (1st / 2nd PUC)</option>');
+      if (cg.deg) opts.push('<option value="DEGREE">Degree College (UG Semesters 1–8)</option>');
+      if (!opts.length) opts.push('<option value="PU">PU College</option><option value="DEGREE">Degree College</option>');
+      lvlSel.innerHTML = opts.join('');
+    }
+    document.getElementById('cc-section').value = 'A';
+    refreshCollegeCohortModalFields();
+    showModal('collegeCohortModal');
+  }
+
+  function openCollegeStudentRecordModal(studentId) {
+    const row = (state.collegeOverview?.students || []).find((x) => Number(x.student_id) === Number(studentId));
+    if (!row) return;
+    const rec = row.record || {};
+    document.getElementById('csr-student-id').value = String(row.student_id);
+    document.getElementById('csr-modal-title').innerHTML = `<i class="bi bi-mortarboard text-primary me-2"></i>${esc(row.full_name)} (#${esc(row.roll_no)})`;
+    document.getElementById('csr-modal-subtitle').textContent = `${row.grade} • Attendance: ${row.attendance_pct}% (${row.attendance_eligibility})`;
+    document.getElementById('csr-level').value = rec.program_level === 'DEGREE' ? 'DEGREE' : 'PU';
+    document.getElementById('csr-lang2').value = rec.second_language || '';
+    document.getElementById('csr-hall-ticket').value = rec.hall_ticket_status || 'AUTO';
+    document.getElementById('csr-elective').value = rec.open_elective || '';
+    document.getElementById('csr-skill').value = rec.skill_course || '';
+    document.getElementById('csr-mentor').value = rec.mentor_name || '';
+    document.getElementById('csr-prep').value = rec.exam_prep_track || '';
+    document.getElementById('csr-project').value = rec.project_title || '';
+    document.getElementById('csr-internship').value = rec.internship_org || '';
+    document.getElementById('csr-placement').value = rec.placement_status || 'NOT_APPLICABLE';
+    document.getElementById('csr-remarks').value = rec.remarks || '';
+    showModal('collegeStudentRecordModal');
+  }
+
+  function openHallTicketModal(studentId) {
+    const ov = state.collegeOverview || {};
+    const row = (ov.students || []).find((x) => Number(x.student_id) === Number(studentId));
+    if (!row) return;
+    const sc = state.school || {};
+    const rec = row.record || {};
+    const subs = ov.subjects || [];
+    const examName = ov.active_test?.name || 'Semester / Annual Board Examination';
+    const isCleared = ['READY', 'ISSUED', 'CONDONED'].includes(row.effective_hall_ticket);
+
+    document.getElementById('cht-title').innerHTML = `<i class="bi bi-card-heading text-primary me-2"></i>Hall Ticket — ${esc(row.full_name)}`;
+    document.getElementById('cht-body').innerHTML = `
+      <div class="border rounded-4 p-4 bg-white">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 border-bottom pb-3 mb-3">
+          <div>
+            <div class="small text-uppercase fw-bold text-primary">Examination Admit Card / Hall Ticket</div>
+            <h5 class="fw-bold mb-0">${esc(sc.name || 'College')}</h5>
+            <div class="small text-muted">${esc(sc.branch || '')} • UDISE / Code: <span class="font-monospace">${esc(sc.udise || '—')}</span></div>
+          </div>
+          <div class="text-end">
+            <span class="badge ${isCleared ? 'text-bg-success' : 'text-bg-danger'} px-3 py-2">${esc(String(row.effective_hall_ticket || '').replace('_', ' '))}</span>
+            <div class="small text-muted mt-1">Attendance: <strong>${row.attendance_pct}%</strong></div>
+          </div>
+        </div>
+        <div class="row g-2 small mb-3">
+          <div class="col-md-6"><strong>Candidate Name:</strong> ${esc(row.full_name)}</div>
+          <div class="col-md-6"><strong>Register / Roll No:</strong> <span class="font-monospace fw-bold">${esc(row.roll_no)}</span></div>
+          <div class="col-md-6"><strong>Batch / Semester:</strong> ${esc(row.grade)}</div>
+          <div class="col-md-6"><strong>Examination:</strong> ${esc(examName)}</div>
+          <div class="col-md-6"><strong>Stream / Combination:</strong> ${esc(rec.combination || ov.active_cohort?.combination || '—')}</div>
+          <div class="col-md-6"><strong>Elective / 2nd Lang:</strong> ${esc(rec.open_elective || rec.second_language || '—')}</div>
+        </div>
+        <table class="table table-sm table-bordered small mb-3">
+          <thead class="table-light"><tr><th>Code</th><th>Subject / Paper</th><th>Type</th><th class="text-center">Max Marks</th></tr></thead>
+          <tbody>
+            ${subs.map((s) => `<tr><td class="font-monospace">${esc(s.subject_code || '—')}</td><td class="fw-semibold">${esc(s.name)}</td><td>${esc(s.subject_type || 'CORE')}</td><td class="text-center">${s.default_total_marks}</td></tr>`).join('') || '<tr><td colspan="4" class="text-center text-muted">No subjects listed</td></tr>'}
+          </tbody>
+        </table>
+        <div class="d-flex justify-content-between pt-3 border-top small">
+          <div><div class="border-top border-dark pt-1 px-3 fw-bold">Candidate Signature</div></div>
+          <div class="text-end"><div class="border-top border-dark pt-1 px-3 fw-bold">Principal / Controller of Exams</div></div>
+        </div>
+      </div>`;
+    showModal('collegeHallTicketModal');
+  }
+
   function viewSchedule() {
     const days = state.schedule.days || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
     const periods = state.schedule.periods || [];
@@ -4403,7 +5005,22 @@
     const rows = document.querySelectorAll('#marks-subjects-tbody tr');
     let sumObt = 0; let sumTot = 0; let entered = 0;
     rows.forEach((tr) => {
-      const obtStr = tr.querySelector('.inp-mark-obt')?.value?.trim();
+      const iaEl = tr.querySelector('.inp-mark-ia');
+      const seeEl = tr.querySelector('.inp-mark-see');
+      const obtEl = tr.querySelector('.inp-mark-obt');
+      let obtStr = obtEl?.value?.trim() ?? '';
+      if (iaEl && seeEl) {
+        const iaRaw = iaEl.value.trim();
+        const seeRaw = seeEl.value.trim();
+        if (iaRaw !== '' || seeRaw !== '') {
+          const calc = Math.round(((Number(iaRaw || 0) + Number(seeRaw || 0)) * 100)) / 100;
+          if (obtEl) obtEl.value = String(calc);
+          obtStr = String(calc);
+        } else if (obtEl) {
+          obtEl.value = '';
+          obtStr = '';
+        }
+      }
       const totVal = Number(tr.querySelector('.inp-mark-tot')?.value || 100);
       const grdEl = tr.querySelector('.mark-row-grade');
       if (obtStr !== '' && !Number.isNaN(Number(obtStr)) && totVal > 0) {
@@ -4436,14 +5053,30 @@
     const rep = (rd.reports || []).find((r) => Number(r.student_id) === Number(studentId));
     if (!activeTest || !rep) return;
 
+    const useSplit = getCollegeGrants().acad && (rep.subjects || []).some((s) => Number(s.internal_max || 0) > 0);
     document.getElementById('marks-student-id').value = String(rep.student_id);
     document.getElementById('marks-test-id').value = String(activeTest.id);
     document.getElementById('marks-modal-title').innerHTML = `<i class="bi bi-pencil-square text-primary me-2"></i>${esc(rep.full_name)} (Roll #${esc(rep.roll_no)})`;
-    document.getElementById('marks-modal-subtitle').textContent = `${activeTest.name} • Class ${rep.grade}`;
+    document.getElementById('marks-modal-subtitle').textContent = `${activeTest.name} • ${rep.grade}${useSplit ? ' • Internal (IA/Practical) + External (SEE/Theory)' : ''}`;
     document.getElementById('marks-remark').value = rep.remark || '';
 
+    const thead = document.getElementById('marks-subjects-thead');
+    if (thead) {
+      thead.innerHTML = useSplit
+        ? '<tr><th>Subject</th><th style="width:95px;">IA / Lab</th><th style="width:95px;">SEE / Theory</th><th style="width:95px;">Total Obt.</th><th style="width:90px;">Max</th><th class="text-end" style="width:75px;">Grade</th></tr>'
+        : '<tr><th>Subject</th><th style="width:130px;">Obtained</th><th style="width:120px;">Max Marks</th><th class="text-end" style="width:90px;">Grade</th></tr>';
+    }
+
     const tbody = document.getElementById('marks-subjects-tbody');
-    tbody.innerHTML = (rep.subjects || []).map((sub) => `
+    tbody.innerHTML = (rep.subjects || []).map((sub) => useSplit ? `
+      <tr data-subject-id="${sub.subject_id}">
+        <td class="fw-semibold small">${esc(sub.subject_name)}${sub.subject_code ? `<div class="font-monospace text-muted" style="font-size:0.7rem;">${esc(sub.subject_code)} (${sub.internal_max || 0}+${sub.external_max || sub.total_marks})</div>` : ''}</td>
+        <td><input type="number" class="form-control form-control-sm inp-mark-ia" min="0" max="${sub.internal_max || sub.total_marks}" step="0.5" value="${sub.internal_marks !== null && sub.internal_marks !== undefined ? sub.internal_marks : ''}" placeholder="IA" /></td>
+        <td><input type="number" class="form-control form-control-sm inp-mark-see" min="0" max="${sub.external_max || sub.total_marks}" step="0.5" value="${sub.external_marks !== null && sub.external_marks !== undefined ? sub.external_marks : (sub.entered && sub.internal_marks == null ? sub.obtained_marks : '')}" placeholder="SEE" /></td>
+        <td><input type="number" class="form-control form-control-sm inp-mark-obt bg-light" readonly value="${sub.entered && sub.obtained_marks !== null && sub.obtained_marks !== undefined ? sub.obtained_marks : ''}" /></td>
+        <td><input type="number" class="form-control form-control-sm inp-mark-tot" min="1" max="1000" step="1" value="${sub.total_marks || 100}" /></td>
+        <td class="text-end"><span class="badge mark-row-grade ${gradeBadgeClass(sub.grade)}">${esc(sub.grade)}</span></td>
+      </tr>` : `
       <tr data-subject-id="${sub.subject_id}">
         <td class="fw-semibold">${esc(sub.subject_name)}</td>
         <td>
@@ -5209,6 +5842,8 @@
 
   function openClassManagerModal() {
     document.getElementById('cm-section').value = '';
+    const cg = getCollegeGrants();
+    document.getElementById('cm-college-shortcut-bar')?.classList.toggle('d-none', !(cg.pu || cg.deg));
     renderClassManagerModalBody();
     showModal('classManagerModal');
   }
@@ -5884,6 +6519,76 @@
 
 
 
+
+    // PU & Degree College Suite dynamic bindings
+    document.querySelectorAll('.btn-college-subtab').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.collegeSubTab = b.dataset.subtab || 'streams';
+        renderView();
+      });
+    });
+    document.querySelectorAll('.btn-col-cat-mode').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.collegeCatalogMode = b.dataset.mode || 'PU';
+        const cat = state.collegeCatalog || {};
+        const keys = Object.keys(state.collegeCatalogMode === 'PU' ? (cat.pu_streams || {}) : (cat.degree_programs || {}));
+        state.collegeCatalogStream = keys[0] || '';
+        renderView();
+      });
+    });
+    document.querySelectorAll('.btn-col-cat-stream').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.collegeCatalogStream = b.dataset.stream || '';
+        renderView();
+      });
+    });
+    document.getElementById('btn-open-college-cohort')?.addEventListener('click', openCollegeCohortModal);
+    document.querySelectorAll('.btn-switch-college-cohort').forEach((b) => {
+      b.addEventListener('click', async () => {
+        state.activeGrade = b.dataset.grade;
+        state.activeTestId = null;
+        const sel = document.getElementById('active-class-select');
+        if (sel) sel.value = state.activeGrade;
+        await loadAllData();
+      });
+    });
+    document.querySelectorAll('.btn-apply-stream-subs').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const lvl = b.dataset.level;
+        const stream = b.dataset.stream;
+        const comb = b.dataset.comb;
+        const sem = Number(b.dataset.sem || 0);
+        if (!window.confirm(`Apply ${stream} — ${comb} subjects to active batch "${state.activeGrade}"?`)) return;
+        try {
+          const res = await api('/college/seed-stream-subjects', {
+            method: 'POST',
+            body: JSON.stringify({
+              school_id: state.school?.id,
+              grade: state.activeGrade,
+              program_level: lvl,
+              stream,
+              combination: comb,
+              semester_no: sem,
+              replace_existing: true,
+            }),
+          });
+          showToast(`Applied ${res.subjects_applied || 0} stream subjects to ${state.activeGrade}!`);
+          await loadClasses();
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.getElementById('col-exam-select')?.addEventListener('change', (e) => {
+      state.activeTestId = Number(e.target.value) || null;
+      loadAllData();
+    });
+    document.querySelectorAll('.btn-edit-college-rec').forEach((b) => {
+      b.addEventListener('click', () => openCollegeStudentRecordModal(b.dataset.stuId));
+    });
+    document.querySelectorAll('.btn-preview-hall-ticket').forEach((b) => {
+      b.addEventListener('click', () => openHallTicketModal(b.dataset.stuId));
+    });
+
     // Graphical Analysis bindings
     document.getElementById('analytics-test-select')?.addEventListener('change', (e) => {
       state.activeTestId = Number(e.target.value) || null;
@@ -6483,13 +7188,21 @@
     document.getElementById('form-add-subject')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
+        const totM = Number(document.getElementById('subject-max-marks').value || 100);
+        const imax = Number(document.getElementById('subject-internal-max')?.value || 0);
+        const emaxRaw = document.getElementById('subject-external-max')?.value;
         await api('/subjects', {
           method: 'POST',
           body: JSON.stringify({
             school_id: state.school?.id,
             grade: state.activeGrade,
             name: document.getElementById('subject-name').value.trim(),
-            default_total_marks: Number(document.getElementById('subject-max-marks').value || 100),
+            default_total_marks: totM,
+            subject_code: document.getElementById('subject-code')?.value?.trim() || '',
+            subject_type: document.getElementById('subject-type')?.value || 'CORE',
+            credits: Number(document.getElementById('subject-credits')?.value || 0),
+            internal_max: imax,
+            external_max: emaxRaw !== undefined && emaxRaw !== '' ? Number(emaxRaw) : Math.max(0, totM - imax),
           }),
         });
         e.target.reset();
@@ -6507,10 +7220,14 @@
       const testId = Number(document.getElementById('marks-test-id').value);
       const marks = Array.from(document.querySelectorAll('#marks-subjects-tbody tr')).map((tr) => {
         const rawObt = tr.querySelector('.inp-mark-obt').value.trim();
+        const rawIa = tr.querySelector('.inp-mark-ia')?.value?.trim();
+        const rawSee = tr.querySelector('.inp-mark-see')?.value?.trim();
         return {
           subject_id: Number(tr.dataset.subjectId),
           obtained_marks: rawObt === '' ? null : Number(rawObt),
           total_marks: Number(tr.querySelector('.inp-mark-tot').value || 100),
+          internal_marks: rawIa !== undefined && rawIa !== '' ? Number(rawIa) : null,
+          external_marks: rawSee !== undefined && rawSee !== '' ? Number(rawSee) : null,
         };
       });
       try {
@@ -6870,6 +7587,85 @@
         btn.disabled = false;
         btn.innerHTML = prevHtml;
       }
+    });
+
+
+    // PU & Degree College static modal listeners
+    document.getElementById('btn-cm-open-college-cohort')?.addEventListener('click', () => {
+      hideModal('classManagerModal');
+      openCollegeCohortModal();
+    });
+    ['cc-level', 'cc-year-sem', 'cc-stream', 'cc-combination'].forEach((cid) => {
+      document.getElementById(cid)?.addEventListener('change', refreshCollegeCohortModalFields);
+    });
+    document.getElementById('form-college-cohort')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const created = await api('/college/cohorts', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            program_level: document.getElementById('cc-level').value,
+            year_or_sem: Number(document.getElementById('cc-year-sem').value || 1),
+            stream: document.getElementById('cc-stream').value,
+            combination: document.getElementById('cc-combination').value,
+            section: document.getElementById('cc-section').value.trim() || 'A',
+            second_language: document.getElementById('cc-second-lang')?.value || 'Kannada',
+            seed_subjects: document.getElementById('cc-seed-subjects').checked,
+          }),
+        });
+        hideModal('collegeCohortModal');
+        await loadClasses();
+        if (created?.label) {
+          state.activeGrade = created.label;
+          state.activeTestId = null;
+          const sel = document.getElementById('active-class-select');
+          if (sel) sel.value = created.label;
+        }
+        showToast(`Created ${created?.label || 'college batch'} with ${created?.seeded_subjects_count || 0} stream subjects!`);
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.getElementById('form-college-student-record')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const stuId = document.getElementById('csr-student-id').value;
+      if (!stuId) return;
+      try {
+        await api(`/college/students/${stuId}/record`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            grade: state.activeGrade,
+            program_level: document.getElementById('csr-level').value,
+            stream: state.collegeOverview?.active_cohort?.stream || '',
+            combination: state.collegeOverview?.active_cohort?.combination || '',
+            semester_no: Number(state.collegeOverview?.active_cohort?.semester_no || 0),
+            second_language: document.getElementById('csr-lang2').value.trim(),
+            open_elective: document.getElementById('csr-elective').value.trim(),
+            skill_course: document.getElementById('csr-skill').value.trim(),
+            mentor_name: document.getElementById('csr-mentor').value.trim(),
+            project_title: document.getElementById('csr-project').value.trim(),
+            internship_org: document.getElementById('csr-internship').value.trim(),
+            exam_prep_track: document.getElementById('csr-prep').value.trim(),
+            placement_status: document.getElementById('csr-placement').value,
+            hall_ticket_status: document.getElementById('csr-hall-ticket').value,
+            remarks: document.getElementById('csr-remarks').value.trim(),
+          }),
+        });
+        hideModal('collegeStudentRecordModal');
+        showToast('College student record updated!');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+    document.getElementById('btn-print-hall-ticket')?.addEventListener('click', () => {
+      const bodyEl = document.getElementById('cht-body');
+      if (!bodyEl) return;
+      const w = window.open('', '_blank', 'width=840,height=720');
+      if (!w) return;
+      w.document.write(`<!doctype html><html><head><title>Exam Hall Ticket</title>
+        <link rel="stylesheet" href="/static/vendor/bootstrap.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
+        <style>body{background:#fff;padding:28px;}</style></head>
+        <body>${bodyEl.innerHTML}<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>`);
+      w.document.close();
     });
 
     // Open & Submit Class & Section Manager Modal
