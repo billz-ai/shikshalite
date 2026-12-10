@@ -47,6 +47,7 @@
     collegeSubTab: 'streams',
     collegeCatalogMode: 'PU',
     collegeCatalogStream: 'Science',
+    cmTrack: 'SCHOOL',
     teachers: [],
     teacherAttDate: new Date().toISOString().slice(0, 10),
     teacherSubTab: 'attendance', // attendance | reviews
@@ -567,6 +568,25 @@
     return { pu, deg, acad, comp, any: pu || deg || acad || comp };
   }
 
+  function getEducationLevel() {
+    return String(state.school?.education_level || 'K10_SCHOOL').toUpperCase();
+  }
+
+  function formatClassLabel(labelOrObj) {
+    const lbl = typeof labelOrObj === 'string' ? labelOrObj : (labelOrObj?.label || '');
+    if (!lbl) return '';
+    if (/^\d{1,2}-/.test(lbl)) return `Class ${lbl}`;
+    return lbl;
+  }
+
+  function getClassPrefixLabel() {
+    const el = getEducationLevel();
+    if (el === 'PU_COLLEGE') return 'PU Class';
+    if (el === 'DEGREE_COLLEGE') return 'Program';
+    if (el === 'COMPOSITE') return 'Class / Batch';
+    return 'Class';
+  }
+
   function isNavItemVisible(item) {
     const isMgmt = canManageFees();
     const isStaff = canEditStaff();
@@ -646,18 +666,22 @@
     if (sel) {
       sel.innerHTML = state.classes.map((c) => `<option value="${esc(c.label)}" ${c.label === state.activeGrade ? 'selected' : ''}>${esc(c.label)}</option>`).join('');
     }
+    const clsPrefix = document.getElementById('active-class-prefix');
+    if (clsPrefix) clsPrefix.textContent = getClassPrefixLabel();
     const clsLabel = document.getElementById('active-class-label');
-    if (clsLabel) clsLabel.textContent = state.activeGrade || '5-A';
+    if (clsLabel) clsLabel.textContent = state.activeGrade || (state.classes[0]?.label || '5-A');
     const clsMenu = document.getElementById('active-class-menu');
     if (clsMenu) {
+      const el = getEducationLevel();
+      const menuHdr = el === 'PU_COLLEGE' ? 'Select PU Class & Stream' : (el === 'DEGREE_COLLEGE' ? 'Select Degree Program & Semester' : 'Select Active Class');
       clsMenu.innerHTML = `
-        <li class="dropdown-header small text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">Select Active Class</li>
+        <li class="dropdown-header small text-uppercase fw-bold text-muted" style="font-size: 0.68rem;">${menuHdr}</li>
         ${state.classes.map((c) => {
           const isCur = c.label === state.activeGrade;
           return `
             <li>
               <button type="button" class="dropdown-item d-flex align-items-center justify-content-between gap-3 class-pick-item ${isCur ? 'active' : ''}" data-grade="${esc(c.label)}">
-                <span>Class ${esc(c.label)}</span>
+                <span>${esc(formatClassLabel(c))}</span>
                 ${isCur ? '<i class="bi bi-check2 text-primary"></i>' : ''}
               </button>
             </li>
@@ -682,11 +706,11 @@
     }
     const fhGrade = document.getElementById('fh-grade');
     if (fhGrade) {
-      fhGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
+      fhGrade.innerHTML = `<option value="ALL">All Classes / Batches</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">${esc(formatClassLabel(c))}</option>`).join('');
     }
     const calGrade = document.getElementById('cal-grade');
     if (calGrade) {
-      calGrade.innerHTML = `<option value="ALL">All Classes</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">Class ${esc(c.label)}</option>`).join('');
+      calGrade.innerHTML = `<option value="ALL">All Classes / Batches</option>` + state.classes.map((c) => `<option value="${esc(c.label)}">${esc(formatClassLabel(c))}</option>`).join('');
     }
     const tdPri = document.getElementById('td-primary-class');
     if (tdPri) {
@@ -2219,9 +2243,15 @@
           </div>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <select id="report-test-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 170px;">
-            ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}${t.test_date ? ` (${esc(t.test_date)})` : ''}</option>`).join('') : '<option value="">No Tests Yet</option>'}
-          </select>
+          <div class="input-group input-group-sm" style="width: auto;">
+            <select id="report-test-select" class="form-select form-select-sm fw-bold" style="min-width: 170px;">
+              ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}${t.test_date ? ` (${esc(t.test_date)})` : ''}</option>`).join('') : '<option value="">No Exams / Tests Yet</option>'}
+            </select>
+            ${editable && activeTest ? `
+              <button type="button" id="btn-del-active-test" class="btn btn-outline-danger" data-test-id="${activeTest.id}" data-test-name="${esc(activeTest.name)}" title="Delete selected exam/test">
+                <i class="bi bi-trash"></i>
+              </button>` : ''}
+          </div>
           ${editable ? `
             <button type="button" id="btn-open-bulk-marks" class="btn btn-primary btn-sm fw-semibold" ${activeTest ? '' : 'disabled'}>
               <i class="bi bi-file-earmark-arrow-up me-1"></i>Import Marks CSV
@@ -5783,10 +5813,121 @@
   }
 
 
+  function formatClassTierBadge(c) {
+    const lvl = String(c.program_level || '').toUpperCase();
+    const g = Number(c.grade_num || 0);
+    if (lvl === 'PU' || g === 11 || g === 12) {
+      const yr = g === 12 ? '2nd PUC' : '1st PUC';
+      return `<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle">${yr}${c.stream ? ` • ${esc(c.stream)}` : ''}</span>`;
+    }
+    if (lvl === 'DEGREE' || g >= 13) {
+      const sem = Number(c.semester_no || (g - 12));
+      return `<span class="badge text-bg-primary-subtle text-primary-emphasis border border-primary-subtle">Sem ${sem}${c.stream ? ` • ${esc(c.stream)}` : ''}</span>`;
+    }
+    return `Std. ${esc(c.grade_num ?? '')}`;
+  }
+
+  function refreshClassManagerCollegeSelects() {
+    const cat = state.collegeCatalog || { pu_streams: {}, degree_programs: {} };
+    const lvl = document.getElementById('cm-col-level')?.value || 'PU';
+    const yrSel = document.getElementById('cm-col-year-sem');
+    const stSel = document.getElementById('cm-col-stream');
+    const cbSel = document.getElementById('cm-col-comb');
+    const langWrap = document.getElementById('cm-col-lang-wrap');
+    const yrLbl = document.getElementById('cm-col-year-label');
+    const stLbl = document.getElementById('cm-col-stream-label');
+    const subBtn = document.getElementById('cm-col-submit-btn');
+
+    if (langWrap) langWrap.classList.toggle('d-none', lvl !== 'PU');
+    if (yrLbl) yrLbl.textContent = lvl === 'PU' ? 'PU Class *' : 'Semester *';
+    if (stLbl) stLbl.textContent = lvl === 'PU' ? 'PU Stream *' : 'Degree Program *';
+    if (subBtn) subBtn.innerHTML = `<i class="bi bi-plus-lg me-1"></i>${lvl === 'PU' ? 'Add PU Class & Section' : 'Add Degree Semester Batch'}`;
+
+    if (yrSel) {
+      const prevY = yrSel.value;
+      if (lvl === 'PU') {
+        yrSel.innerHTML = '<option value="1">1st PUC</option><option value="2">2nd PUC</option>';
+        if (prevY === '1' || prevY === '2') yrSel.value = prevY;
+      } else {
+        yrSel.innerHTML = Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}">Semester ${i + 1}</option>`).join('');
+        if (Number(prevY) >= 1 && Number(prevY) <= 8) yrSel.value = prevY;
+      }
+    }
+
+    const catObj = lvl === 'PU' ? (cat.pu_streams || {}) : (cat.degree_programs || {});
+    const streams = Object.keys(catObj);
+    if (stSel) {
+      const prevS = stSel.value;
+      stSel.innerHTML = streams.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      if (streams.includes(prevS)) stSel.value = prevS;
+    }
+    const activeStream = stSel?.value || streams[0] || '';
+    const combs = Object.keys(catObj[activeStream]?.combinations || {});
+    if (cbSel) {
+      const prevC = cbSel.value;
+      cbSel.innerHTML = combs.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+      if (combs.includes(prevC)) cbSel.value = prevC;
+    }
+  }
+
+  function applyClassManagerTrackUI() {
+    const el = getEducationLevel();
+    const trackTabs = document.getElementById('cm-track-tabs');
+    const schoolForm = document.getElementById('form-add-class');
+    const colForm = document.getElementById('form-add-college-class');
+    const titleEl = document.getElementById('cm-modal-title');
+    const subEl = document.getElementById('cm-modal-subtitle');
+    const listHdr = document.getElementById('cm-list-heading');
+
+    let track = state.cmTrack || 'SCHOOL';
+    if (el === 'PU_COLLEGE') track = 'PU';
+    else if (el === 'DEGREE_COLLEGE') track = 'DEGREE';
+    else if (el === 'K10_SCHOOL') track = 'SCHOOL';
+    state.cmTrack = track;
+
+    if (trackTabs) {
+      trackTabs.classList.toggle('d-none', el !== 'COMPOSITE');
+      trackTabs.querySelectorAll('.btn-cm-track').forEach((b) => {
+        const active = b.dataset.track === track;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-outline-primary', !active);
+      });
+    }
+
+    if (el === 'PU_COLLEGE') {
+      if (titleEl) titleEl.innerHTML = '<i class="bi bi-mortarboard-fill text-primary me-2"></i>PU Classes, Streams &amp; Sections';
+      if (subEl) subEl.textContent = '1st PUC & 2nd PUC across Science, Commerce & Arts — auto-seeds PU stream subjects & exams';
+      if (listHdr) listHdr.textContent = 'Configured PU Classes & Sections';
+    } else if (el === 'DEGREE_COLLEGE') {
+      if (titleEl) titleEl.innerHTML = '<i class="bi bi-bank2 text-primary me-2"></i>Degree Programs, Semesters &amp; Sections';
+      if (subEl) subEl.textContent = 'UG Programs (B.Sc, B.Com, BBA, BCA, B.A., B.Tech) Semesters 1–8 — auto-seeds CBCS subjects & credits';
+      if (listHdr) listHdr.textContent = 'Configured Degree Batches & Sections';
+    } else if (el === 'COMPOSITE') {
+      if (titleEl) titleEl.innerHTML = '<i class="bi bi-collection text-primary me-2"></i>Composite Campus Class &amp; Batch Manager';
+      if (subEl) subEl.textContent = 'Switch tabs below to add School (Std. 1–10), PU College (1st–2nd PUC), or Degree (Sem 1–8) sections';
+      if (listHdr) listHdr.textContent = 'Configured Classes & Batches';
+    } else {
+      if (titleEl) titleEl.innerHTML = '<i class="bi bi-collection text-primary me-2"></i>Class &amp; Section Manager';
+      if (subEl) subEl.textContent = 'Create custom sections (Std. 1–10) — automatically seeds starter subjects & tests';
+      if (listHdr) listHdr.textContent = 'Configured Classes & Sections';
+    }
+
+    const showCollege = (track === 'PU' || track === 'DEGREE');
+    if (schoolForm) schoolForm.classList.toggle('d-none', showCollege);
+    if (colForm) colForm.classList.toggle('d-none', !showCollege);
+    if (showCollege) {
+      const lvlInp = document.getElementById('cm-col-level');
+      if (lvlInp) lvlInp.value = track;
+      refreshClassManagerCollegeSelects();
+    }
+  }
+
   function renderClassManagerModalBody() {
     const tbody = document.getElementById('cm-classes-tbody');
     const cntEl = document.getElementById('cm-total-count');
-    if (cntEl) cntEl.textContent = `${state.classes.length} Class${state.classes.length === 1 ? '' : 'es'}`;
+    const el = getEducationLevel();
+    const noun = el === 'PU_COLLEGE' ? 'PU Class' : (el === 'DEGREE_COLLEGE' ? 'Batch' : 'Class');
+    if (cntEl) cntEl.textContent = `${state.classes.length} ${noun}${state.classes.length === 1 ? '' : (noun.endsWith('s') || noun.endsWith('h') ? 'es' : 's')}`;
     if (!tbody) return;
     if (!state.classes.length) {
       tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">No classes configured yet.</td></tr>';
@@ -5797,10 +5938,10 @@
       return `
         <tr class="${isCur ? 'table-primary' : ''}">
           <td class="fw-bold">
-            Class ${esc(c.label)}
+            ${esc(formatClassLabel(c))}
             ${isCur ? '<span class="badge text-bg-primary ms-1">Active</span>' : ''}
           </td>
-          <td>Grade ${esc(c.grade_num ?? '')}</td>
+          <td>${formatClassTierBadge(c)}</td>
           <td><span class="badge text-bg-light border text-dark">${esc(c.section ?? '')}</span></td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
@@ -5840,10 +5981,15 @@
     });
   }
 
-  function openClassManagerModal() {
+  async function openClassManagerModal() {
     document.getElementById('cm-section').value = '';
-    const cg = getCollegeGrants();
-    document.getElementById('cm-college-shortcut-bar')?.classList.toggle('d-none', !(cg.pu || cg.deg));
+    const el = getEducationLevel();
+    if ((el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE' || el === 'COMPOSITE') && !state.collegeCatalog) {
+      const sid = state.school?.id;
+      state.collegeCatalog = await api(`/college/catalog${sid ? `?school_id=${sid}` : ''}`).catch(() => null);
+    }
+    state.cmTrack = el === 'PU_COLLEGE' ? 'PU' : (el === 'DEGREE_COLLEGE' ? 'DEGREE' : 'SCHOOL');
+    applyClassManagerTrackUI();
     renderClassManagerModalBody();
     showModal('classManagerModal');
   }
@@ -6483,6 +6629,18 @@
     document.getElementById('report-test-select')?.addEventListener('change', (e) => {
       state.activeTestId = Number(e.target.value) || null;
       loadAllData();
+    });
+    document.getElementById('btn-del-active-test')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const tid = btn.dataset.testId;
+      const tname = btn.dataset.testName || 'this exam';
+      if (!tid || !window.confirm(`Delete exam "${tname}" and all marks recorded for it?`)) return;
+      try {
+        await api(`/tests/${tid}`, { method: 'DELETE' });
+        state.activeTestId = null;
+        showToast(`Deleted exam "${tname}"`, 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
     });
     document.getElementById('btn-open-bulk-marks')?.addEventListener('click', openBulkMarksImportModal);
 
@@ -7590,10 +7748,47 @@
     });
 
 
-    // PU & Degree College static modal listeners
-    document.getElementById('btn-cm-open-college-cohort')?.addEventListener('click', () => {
-      hideModal('classManagerModal');
-      openCollegeCohortModal();
+    // PU & Degree College static modal listeners & institution-aware Class Manager form
+    document.querySelectorAll('.btn-cm-track').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.cmTrack = btn.dataset.track || 'SCHOOL';
+        applyClassManagerTrackUI();
+      });
+    });
+    ['cm-col-year-sem', 'cm-col-stream'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', refreshClassManagerCollegeSelects);
+    });
+    document.getElementById('form-add-college-class')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const lvl = document.getElementById('cm-col-level')?.value || 'PU';
+        const created = await api('/college/cohorts', {
+          method: 'POST',
+          body: JSON.stringify({
+            school_id: state.school?.id,
+            program_level: lvl,
+            year_or_sem: Number(document.getElementById('cm-col-year-sem')?.value || 1),
+            stream: document.getElementById('cm-col-stream')?.value || (lvl === 'PU' ? 'Science' : 'B.Sc'),
+            combination: document.getElementById('cm-col-comb')?.value || (lvl === 'PU' ? 'PCMB' : 'General Commerce'),
+            section: document.getElementById('cm-col-section')?.value?.trim() || 'A',
+            second_language: document.getElementById('cm-col-lang2')?.value || 'Kannada',
+            seed_subjects: true,
+          }),
+        });
+        document.getElementById('cm-col-section').value = 'A';
+        await loadClasses();
+        if (created?.label) {
+          state.activeGrade = created.label;
+          state.activeTestId = null;
+          const sel = document.getElementById('active-class-select');
+          if (sel) sel.value = created.label;
+        }
+        showToast(`Created ${created?.label || 'batch'} with ${created?.seeded_subjects_count || 0} stream subjects!`);
+        await loadAllData();
+        renderClassManagerModalBody();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      }
     });
     ['cc-level', 'cc-year-sem', 'cc-stream', 'cc-combination'].forEach((cid) => {
       document.getElementById(cid)?.addEventListener('change', refreshCollegeCohortModalFields);

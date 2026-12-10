@@ -449,21 +449,139 @@ def default_school_id(cur):
     return row["id"] if row else None
 
 
-def seed_default_classes(cur, school_id: int):
-    """Seed Classes 1-A through 10-A for a school if it has no classes yet."""
-    cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s;", (school_id,))
-    if cur.fetchone()["cnt"] == 0:
-        for g in range(1, 11):
-            label = f"{g}-A"
-            cur.execute(
-                """
-                INSERT INTO classes (school_id, grade_num, section, label)
-                VALUES (%s, %s, 'A', %s)
-                ON CONFLICT DO NOTHING;
-                """,
-                (school_id, g, label),
-            )
-            seed_default_tests_and_subjects(cur, school_id, label)
+DEFAULT_PU_COHORTS = [
+    (11, "PCMB-A", "1st PUC PCMB-A", "Science", "PCMB"),
+    (11, "PCMC-A", "1st PUC PCMC-A", "Science", "PCMC"),
+    (11, "CEBA-A", "1st PUC CEBA-A", "Commerce", "CEBA"),
+    (11, "SEBA-A", "1st PUC SEBA-A", "Commerce", "SEBA"),
+    (11, "HEPS-A", "1st PUC HEPS-A", "Arts", "HEPS"),
+    (12, "PCMB-A", "2nd PUC PCMB-A", "Science", "PCMB"),
+    (12, "PCMC-A", "2nd PUC PCMC-A", "Science", "PCMC"),
+    (12, "CEBA-A", "2nd PUC CEBA-A", "Commerce", "CEBA"),
+    (12, "SEBA-A", "2nd PUC SEBA-A", "Commerce", "SEBA"),
+    (12, "HEPS-A", "2nd PUC HEPS-A", "Arts", "HEPS"),
+]
+
+DEFAULT_DEGREE_COHORTS = [
+    (13, "B.Sc-PMCs-A", "B.Sc PMCs S1-A", "B.Sc", "PMCs (Physics, Maths, Computer Science)", 1),
+    (15, "B.Sc-PMCs-A", "B.Sc PMCs S3-A", "B.Sc", "PMCs (Physics, Maths, Computer Science)", 3),
+    (17, "B.Sc-PMCs-A", "B.Sc PMCs S5-A", "B.Sc", "PMCs (Physics, Maths, Computer Science)", 5),
+    (13, "B.Com-A", "B.Com Sem-1 (A)", "B.Com", "General Commerce", 1),
+    (15, "B.Com-A", "B.Com Sem-3 (A)", "B.Com", "General Commerce", 3),
+    (17, "B.Com-A", "B.Com Sem-5 (A)", "B.Com", "General Commerce", 5),
+    (13, "BCA-A", "BCA Sem-1 (A)", "BCA", "Core Computer Applications", 1),
+    (15, "BCA-A", "BCA Sem-3 (A)", "BCA", "Core Computer Applications", 3),
+    (17, "BCA-A", "BCA Sem-5 (A)", "BCA", "Core Computer Applications", 5),
+    (13, "BBA-A", "BBA Sem-1 (A)", "BBA", "General Management", 1),
+    (13, "B.A.-HEP-A", "B.A. HEP S1-A", "B.A.", "HEP (History, Economics, Political Science)", 1),
+]
+
+
+def _get_school_education_level(cur, school_id: int) -> str:
+    cur.execute("SELECT education_level FROM schools WHERE id = %s;", (school_id,))
+    row = cur.fetchone()
+    el = str((row.get("education_level") if row else "") or "K10_SCHOOL").strip().upper()
+    return el if el in ("K10_SCHOOL", "PU_COLLEGE", "DEGREE_COLLEGE", "COMPOSITE") else "K10_SCHOOL"
+
+
+def _seed_k10_classes(cur, school_id: int):
+    for g in range(1, 11):
+        label = f"{g}-A"
+        cur.execute(
+            """
+            INSERT INTO classes (school_id, grade_num, section, label, program_level, stream, combination, semester_no)
+            VALUES (%s, %s, 'A', %s, 'SCHOOL', '', '', 0)
+            ON CONFLICT DO NOTHING;
+            """,
+            (school_id, g, label),
+        )
+        seed_default_tests_and_subjects(cur, school_id, label)
+
+
+def _seed_pu_classes(cur, school_id: int, subset_only: bool = False):
+    rows = DEFAULT_PU_COHORTS[:3] + DEFAULT_PU_COHORTS[5:8] if subset_only else DEFAULT_PU_COHORTS
+    for gnum, sec, label, stream, comb in rows:
+        cur.execute(
+            """
+            INSERT INTO classes (school_id, grade_num, section, label, program_level, stream, combination, semester_no)
+            VALUES (%s, %s, %s, %s, 'PU', %s, %s, 0)
+            ON CONFLICT DO NOTHING;
+            """,
+            (school_id, gnum, sec, label, stream, comb),
+        )
+        _seed_college_subjects_and_exams(cur, school_id, label, "PU", stream, comb, 0, "Kannada", replace_existing=False)
+
+
+def _seed_degree_classes(cur, school_id: int, subset_only: bool = False):
+    rows = [DEFAULT_DEGREE_COHORTS[0], DEFAULT_DEGREE_COHORTS[3], DEFAULT_DEGREE_COHORTS[6]] if subset_only else DEFAULT_DEGREE_COHORTS
+    for gnum, sec, label, stream, comb, sem_no in rows:
+        cur.execute(
+            """
+            INSERT INTO classes (school_id, grade_num, section, label, program_level, stream, combination, semester_no)
+            VALUES (%s, %s, %s, %s, 'DEGREE', %s, %s, %s)
+            ON CONFLICT DO NOTHING;
+            """,
+            (school_id, gnum, sec, label, stream, comb, sem_no),
+        )
+        _seed_college_subjects_and_exams(cur, school_id, label, "DEGREE", stream, comb, sem_no, "", replace_existing=False)
+
+
+def _prune_empty_mismatched_classes(cur, school_id: int, grade_condition_sql: str):
+    """Remove mismatched default classes ONLY if they have zero enrolled students."""
+    cur.execute(
+        f"""
+        SELECT c.id, c.label
+        FROM classes c
+        WHERE c.school_id = %s
+          AND ({grade_condition_sql})
+          AND NOT EXISTS (
+              SELECT 1 FROM students s WHERE s.school_id = c.school_id AND s.grade = c.label
+          );
+        """,
+        (school_id,),
+    )
+    to_remove = cur.fetchall()
+    for r in to_remove:
+        lbl = r["label"]
+        cur.execute("DELETE FROM subjects WHERE school_id = %s AND grade = %s;", (school_id, lbl))
+        cur.execute("DELETE FROM tests WHERE school_id = %s AND grade = %s;", (school_id, lbl))
+        cur.execute("DELETE FROM whatsapp_groups WHERE school_id = %s AND grade = %s;", (school_id, lbl))
+        cur.execute("DELETE FROM classes WHERE id = %s;", (r["id"],))
+
+
+def sync_classes_for_education_level(cur, school_id: int, education_level: Optional[str] = None):
+    """Ensure a campus's class/section structure automatically matches its institution type (K-10 / PU / Degree / Composite)."""
+    el = (education_level or _get_school_education_level(cur, school_id)).strip().upper()
+    if el == "PU_COLLEGE":
+        _prune_empty_mismatched_classes(cur, school_id, "c.grade_num BETWEEN 1 AND 10 OR c.grade_num >= 13")
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s AND (grade_num IN (11, 12) OR UPPER(COALESCE(program_level,'')) = 'PU');", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_pu_classes(cur, school_id)
+    elif el == "DEGREE_COLLEGE":
+        _prune_empty_mismatched_classes(cur, school_id, "c.grade_num BETWEEN 1 AND 12")
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s AND (grade_num >= 13 OR UPPER(COALESCE(program_level,'')) = 'DEGREE');", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_degree_classes(cur, school_id)
+    elif el == "COMPOSITE":
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s AND grade_num BETWEEN 1 AND 10;", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_k10_classes(cur, school_id)
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s AND grade_num IN (11, 12);", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_pu_classes(cur, school_id, subset_only=True)
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s AND grade_num >= 13;", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_degree_classes(cur, school_id, subset_only=True)
+    else:
+        _prune_empty_mismatched_classes(cur, school_id, "c.grade_num >= 11")
+        cur.execute("SELECT COUNT(*) AS cnt FROM classes WHERE school_id = %s;", (school_id,))
+        if (cur.fetchone()["cnt"] or 0) == 0:
+            _seed_k10_classes(cur, school_id)
+
+
+def seed_default_classes(cur, school_id: int, education_level: Optional[str] = None):
+    """Seed appropriate starter classes/cohorts for K-10 School, PU College, Degree College, or Composite."""
+    sync_classes_for_education_level(cur, school_id, education_level)
 
 
 def seed_default_tests_and_subjects(cur, school_id: int, grade: str):
@@ -3143,18 +3261,6 @@ def _run_init_db_once(cur):
             "ON teacher_schedules (school_id, teacher_id, day_of_week, period_no);"
         )
 
-        cur.execute("SELECT id, short_name, school_type FROM schools;")
-        for school in cur.fetchall():
-            seed_default_classes(cur, school["id"])
-            seed_default_fee_structure(cur, school["id"], school.get("school_type") or "GOVERNMENT")
-            ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
-            ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
-            seed_default_calendar_events(cur, school["id"])
-            # Ensure existing classes (e.g., upgraded DBs) have default tests & subjects if empty
-            cur.execute("SELECT label FROM classes WHERE school_id = %s;", (school["id"],))
-            for cls in cur.fetchall():
-                seed_default_tests_and_subjects(cur, school["id"], cls["label"])
-
         # 14b. PU & Degree College Student Academic Records (Electives, Mentors, Projects, Internships, Placements, Hall Tickets)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS college_academic_records (
@@ -3185,7 +3291,7 @@ def _run_init_db_once(cur):
             "ON college_academic_records (school_id, grade);"
         )
 
-        # Auto-tag existing PU/Degree named colleges once if education_level is blank/default and college modules not yet configured
+        # Auto-tag existing PU/Degree named colleges BEFORE syncing class structure
         cur.execute("SELECT id, name, education_level, feature_access FROM schools;")
         for _sc in cur.fetchall():
             _nm = (_sc.get("name") or "").lower()
@@ -3202,6 +3308,18 @@ def _run_init_db_once(cur):
                     _fa["modules"]["college_academics"] = True
                     _fa["modules"]["college_compliance"] = True
                     cur.execute("UPDATE schools SET education_level = 'DEGREE_COLLEGE', feature_access = %s WHERE id = %s;", (Json(_fa), _sc["id"]))
+
+        # Sync class/section structure per institution type (without re-seeding deleted exams or calendar events)
+        cur.execute("SELECT id, short_name, school_type, education_level FROM schools;")
+        for school in cur.fetchall():
+            ed_lvl = (school.get("education_level") or "K10_SCHOOL").upper()
+            sync_classes_for_education_level(cur, school["id"], ed_lvl)
+            seed_default_fee_structure(cur, school["id"], school.get("school_type") or "GOVERNMENT")
+            ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
+            cur.execute("SELECT label FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC LIMIT 1;", (school["id"],))
+            _first_cls = cur.fetchone()
+            if _first_cls:
+                ensure_and_sync_whatsapp_group(cur, school["id"], _first_cls["label"])
 
         # 15. Real-Time Sync Event Log (for SSE catch-up across devices & deployments)
         cur.execute("""
@@ -5668,6 +5786,9 @@ def delete_class(class_id: int, session: Optional[dict] = Depends(get_optional_s
                 status_code=400,
                 detail=f"Move or delete students in Class {cls['label']} before deleting this section",
             )
+        cur.execute("DELETE FROM subjects WHERE school_id = %s AND grade = %s;", (cls["school_id"], cls["label"]))
+        cur.execute("DELETE FROM tests WHERE school_id = %s AND grade = %s;", (cls["school_id"], cls["label"]))
+        cur.execute("DELETE FROM whatsapp_groups WHERE school_id = %s AND grade = %s;", (cls["school_id"], cls["label"]))
         cur.execute("DELETE FROM classes WHERE id = %s;", (class_id,))
         record_activity_log(cur, cls["school_id"], session, "DELETE", "Classes", f"Deleted Class {cls['label']}", grade=cls["label"], target_name=f"Class {cls['label']}", actor_view=x_actor_view)
         conn.commit()
@@ -5778,16 +5899,29 @@ def update_test(test_id: int, payload: TestUpdate, session: Optional[dict] = Dep
 
 
 @app.delete("/api/v1/tests/{test_id}")
-def delete_test(test_id: int, session: Optional[dict] = Depends(get_optional_session), x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View")):
+def delete_test(
+    test_id: int,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
     conn = get_conn()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT * FROM tests WHERE id = %s;", (test_id,))
+        existing = cur.fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Exam / Test not found")
+        enforce_school_scope(session, existing["school_id"])
+        cur.execute("DELETE FROM student_marks WHERE test_id = %s;", (test_id,))
+        cur.execute("DELETE FROM student_test_remarks WHERE test_id = %s;", (test_id,))
+        cur.execute("UPDATE teacher_reviews SET test_id = NULL WHERE test_id = %s;", (test_id,))
         cur.execute("DELETE FROM tests WHERE id = %s RETURNING *;", (test_id,))
         deleted = cur.fetchone()
-        if not deleted:
-            conn.rollback()
-            raise HTTPException(status_code=404, detail="Test not found")
-        record_activity_log(cur, deleted["school_id"], session, "DELETE", "Reports & Marks", f"Deleted test '{deleted['name']}' from Class {deleted['grade']}", grade=deleted["grade"], target_name=deleted["name"], actor_view=x_actor_view)
+        record_activity_log(
+            cur, deleted["school_id"], session, "DELETE", "Reports & Marks",
+            f"Deleted exam/test '{deleted['name']}' from {deleted['grade']}",
+            grade=deleted["grade"], target_name=deleted["name"], actor_view=x_actor_view,
+        )
         conn.commit()
         return {"deleted": True, "id": test_id}
     finally:
@@ -7820,12 +7954,14 @@ def add_school(payload: SchoolCreate, _session: dict = Depends(require_roles("ad
             ),
         )
         school = cur.fetchone()
-        seed_default_classes(cur, school["id"])
+        sync_classes_for_education_level(cur, school["id"], ed_level)
         seed_default_fee_structure(cur, school["id"], school_type)
         ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
-        ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
-        seed_default_calendar_events(cur, school["id"])
-        # Newly created schools start with zero members (management, teachers, students added manually)
+        cur.execute("SELECT label FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC LIMIT 1;", (school["id"],))
+        _first_cls = cur.fetchone()
+        if _first_cls:
+            ensure_and_sync_whatsapp_group(cur, school["id"], _first_cls["label"])
+        # Newly created schools/colleges start with zero members and zero sample calendar events (added manually)
         seed_default_auth_accounts(cur)
         stats = fetch_school_stats(cur, school["id"])
         conn.commit()
@@ -7952,6 +8088,8 @@ def update_school(school_id: int, payload: SchoolUpdate, _session: dict = Depend
                 "UPDATE auth_sessions SET meta = COALESCE(meta, '{}'::jsonb) || jsonb_build_object('school_slug', %s) WHERE school_id = %s;",
                 (uniq_slug, school_id),
             )
+        if "education_level" in data and data["education_level"] is not None:
+            sync_classes_for_education_level(cur, school_id, str(data["education_level"]).strip().upper())
         if "domain_email" in data:
             sync_all_school_auth_users(cur, school_id)
         stats = fetch_school_stats(cur, school_id)
@@ -11087,9 +11225,6 @@ def list_calendar_events(
         sid = school_id if school_id is not None else default_school_id(cur)
         _, live_grade = get_student_scope(cur, session)
         eff_grade = live_grade if live_grade else grade
-        if sid is not None:
-            seed_default_calendar_events(cur, sid)
-            conn.commit()
         cur.execute("SELECT short_name, name FROM schools WHERE id = %s;", (sid,))
         sc = cur.fetchone()
         school_short = (sc["short_name"] if sc else "School") or "School"
@@ -11267,15 +11402,27 @@ def update_calendar_event(event_id: int, payload: CalendarEventUpdate, view: str
 
 
 @app.delete("/api/v1/calendar/events/{event_id}")
-def delete_calendar_event(event_id: int, view: str = "management", _session: dict = Depends(require_roles("admin", "management"))):
+def delete_calendar_event(
+    event_id: int,
+    view: str = "management",
+    session: dict = Depends(require_roles("admin", "management")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute("DELETE FROM calendar_events WHERE id = %s RETURNING id;", (event_id,))
-        deleted = cur.fetchone()
-        if not deleted:
-            conn.rollback()
+        cur.execute("SELECT id, school_id, grade, event_type, title FROM calendar_events WHERE id = %s;", (event_id,))
+        ev = cur.fetchone()
+        if not ev:
             raise HTTPException(status_code=404, detail="Calendar event not found")
+        enforce_school_scope(session, ev["school_id"])
+        cur.execute("DELETE FROM calendar_reminders WHERE event_id = %s;", (event_id,))
+        cur.execute("DELETE FROM calendar_events WHERE id = %s RETURNING id;", (event_id,))
+        record_activity_log(
+            cur, ev["school_id"], session, "DELETE", "Calendar & Events",
+            f"Deleted {ev['event_type']} '{ev['title']}' ({ev['grade']})",
+            grade=ev["grade"], target_name=ev["title"], actor_view=x_actor_view,
+        )
         conn.commit()
         return {"deleted": True, "id": event_id}
     finally:

@@ -2022,7 +2022,7 @@
           experience_years: '', education: '', email: '', phone: '', alt_phone: '',
           dob: '', joining_date: '', address: '', emergency_contact: '', login_pin: '1234', has_photo: false,
         };
-        const classes = state.schoolClasses.length ? state.schoolClasses : Array.from({ length: 10 }, (_, i) => ({ label: `${i + 1}-A` }));
+        const classes = state.schoolClasses.length ? state.schoolClasses : (sc.education_level === 'PU_COLLEGE' ? [{ label: '1st PUC PCMB-A' }, { label: '2nd PUC PCMB-A' }] : (sc.education_level === 'DEGREE_COLLEGE' ? [{ label: 'B.Sc PMCs S1-A' }, { label: 'B.Com Sem-1 (A)' }] : Array.from({ length: 10 }, (_, i) => ({ label: `${i + 1}-A` }))));
         const inp = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900';
         return `
           <div class="space-y-5">
@@ -2099,7 +2099,7 @@
                   <label class="block text-xs font-bold text-slate-600">Class &amp; Section (Primary)
                     <select id="atr-pcs" class="${inp}">
                       <option value="">— Select Class &amp; Section —</option>
-                      ${classes.map((c) => `<option value="${escapeHtml(c.label)}" ${tr.primary_class_section === c.label ? 'selected' : ''}>Class ${escapeHtml(c.label)}</option>`).join('')}
+                      ${classes.map((c) => `<option value="${escapeHtml(c.label)}" ${tr.primary_class_section === c.label ? 'selected' : ''}>${/^\d{1,2}-/.test(c.label) ? 'Class ' : ''}${escapeHtml(c.label)}</option>`).join('')}
                     </select>
                   </label>
                   <label class="block text-xs font-bold text-slate-600">Assigned Classes<input id="atr-classes" value="${escapeHtml(tr.assigned_classes || '')}" placeholder="4-A, 5-A" class="${inp}"></label>

@@ -10,7 +10,7 @@
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=71" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=72" />
 </head>
 <body>
 
@@ -46,7 +46,7 @@
           <div class="dropdown">
             <button id="btn-class-dropdown" class="btn sl-nav-chip dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
               <i class="bi bi-journal-bookmark-fill text-warning"></i>
-              <span>Class: <strong id="active-class-label">5-A</strong></span>
+              <span><span id="active-class-prefix">Class</span>: <strong id="active-class-label">5-A</strong></span>
             </button>
             <ul id="active-class-menu" class="dropdown-menu dropdown-menu-end shadow-sm sl-dropdown-menu" style="max-height: 300px; overflow-y: auto;"></ul>
           </div>
@@ -1499,15 +1499,25 @@
       <div class="modal-content">
         <div class="modal-header">
           <div>
-            <h5 class="modal-title fw-bold"><i class="bi bi-collection text-primary me-2"></i>Class &amp; Section Manager</h5>
-            <div class="small text-muted">Create custom sections (Classes 1–10) — automatically seeds starter tests &amp; subjects</div>
+            <h5 class="modal-title fw-bold" id="cm-modal-title"><i class="bi bi-collection text-primary me-2"></i>Class &amp; Section Manager</h5>
+            <div class="small text-muted" id="cm-modal-subtitle">Automatically tailored to your institution type (School / PU College / Degree College)</div>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
+          <!-- Track Selector (Shown only for Composite campuses that have School + PU + Degree) -->
+          <div id="cm-track-tabs" class="d-none mb-3">
+            <div class="btn-group btn-group-sm w-100" role="group">
+              <button type="button" class="btn btn-outline-primary fw-semibold btn-cm-track" data-track="SCHOOL">School (Std. 1–10)</button>
+              <button type="button" class="btn btn-outline-primary fw-semibold btn-cm-track" data-track="PU">PU College (1st &amp; 2nd PUC)</button>
+              <button type="button" class="btn btn-outline-primary fw-semibold btn-cm-track" data-track="DEGREE">Degree College (Sem 1–8)</button>
+            </div>
+          </div>
+
+          <!-- Form A: K-10 School Std. 1-10 -->
           <form id="form-add-class" class="row g-2 p-3 rounded-3 bg-light border mb-3 align-items-end">
             <div class="col-5 col-md-4">
-              <label class="form-label small fw-semibold mb-1">Class (1–10) *</label>
+              <label class="form-label small fw-semibold mb-1">Standard (1–10) *</label>
               <select id="cm-grade-num" class="form-select form-select-sm" required>
                 <option value="1">Class 1</option>
                 <option value="2">Class 2</option>
@@ -1523,7 +1533,7 @@
             </div>
             <div class="col-7 col-md-5">
               <label class="form-label small fw-semibold mb-1">Section Name *</label>
-              <input type="text" class="form-control form-control-sm" id="cm-section" required maxlength="30" placeholder="e.g. B, Lotus, Science" />
+              <input type="text" class="form-control form-control-sm" id="cm-section" required maxlength="30" placeholder="e.g. A, B, Lotus" />
             </div>
             <div class="col-12 col-md-3">
               <button type="submit" class="btn btn-primary btn-sm fw-semibold w-100">
@@ -1532,12 +1542,46 @@
             </div>
           </form>
 
-          <div id="cm-college-shortcut-bar" class="d-none alert alert-info py-2 px-3 rounded-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 small">
-            <span><i class="bi bi-mortarboard-fill me-1"></i><strong>PU / Degree College Mode Enabled:</strong> Create stream &amp; semester batches with auto-seeded subjects.</span>
-            <button type="button" id="btn-cm-open-college-cohort" class="btn btn-primary btn-sm fw-semibold">+ Create PU / Degree Batch</button>
-          </div>
+          <!-- Form B: PU & Degree College Classes, Streams & Sections -->
+          <form id="form-add-college-class" class="d-none row g-2 p-3 rounded-3 bg-light border mb-3 align-items-end">
+            <input type="hidden" id="cm-col-level" value="PU" />
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold mb-1" id="cm-col-year-label">PU Class *</label>
+              <select id="cm-col-year-sem" class="form-select form-select-sm" required></select>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold mb-1" id="cm-col-stream-label">Stream *</label>
+              <select id="cm-col-stream" class="form-select form-select-sm" required></select>
+            </div>
+            <div class="col-8 col-md-4">
+              <label class="form-label small fw-semibold mb-1">Combination / Specialization *</label>
+              <select id="cm-col-comb" class="form-select form-select-sm" required></select>
+            </div>
+            <div class="col-4 col-md-2">
+              <label class="form-label small fw-semibold mb-1">Section *</label>
+              <input type="text" id="cm-col-section" class="form-control form-control-sm" value="A" maxlength="10" required placeholder="A, B" />
+            </div>
+            <div class="col-7 col-md-5" id="cm-col-lang-wrap">
+              <label class="form-label small fw-semibold mb-1">Second Language (PU)</label>
+              <select id="cm-col-lang2" class="form-select form-select-sm">
+                <option value="Kannada">Kannada</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Sanskrit">Sanskrit</option>
+                <option value="French">French</option>
+                <option value="Urdu">Urdu</option>
+                <option value="Tamil">Tamil</option>
+                <option value="Telugu">Telugu</option>
+              </select>
+            </div>
+            <div class="col-5 col-md-7 text-end">
+              <button type="submit" class="btn btn-primary btn-sm fw-semibold w-100" id="cm-col-submit-btn">
+                <i class="bi bi-plus-lg me-1"></i>Add PU / Degree Section
+              </button>
+            </div>
+          </form>
+
           <div class="d-flex justify-content-between align-items-center mb-2">
-            <span class="small text-uppercase fw-bold text-muted">Configured Classes &amp; Sections</span>
+            <span class="small text-uppercase fw-bold text-muted" id="cm-list-heading">Configured Classes &amp; Sections</span>
             <span class="badge text-bg-light border text-dark" id="cm-total-count">0 Classes</span>
           </div>
 
@@ -2222,7 +2266,7 @@
 
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
-  <script src="/static/i18n.js?v=71"></script>
-  <script src="/static/app.js?v=71"></script>
+  <script src="/static/i18n.js?v=72"></script>
+  <script src="/static/app.js?v=72"></script>
 </body>
 </html>
