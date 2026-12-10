@@ -1553,7 +1553,7 @@
             </thead>
             <tbody>
               ${filtered.length === 0 ? `
-                <tr><td colspan="6" class="text-center py-5 text-muted">No management members match your search.</td></tr>
+                <tr><td colspan="6" class="text-center py-5 text-muted">${list.length === 0 ? 'No management members added yet. Click <strong>Add Member</strong> to add Principal, Vice Principal, or HR staff manually.' : 'No management members match your search.'}</td></tr>
               ` : filtered.map((m) => `
                 <tr>
                   <td class="fw-bold font-monospace small">${esc(m.emp_code || '—')}</td>
@@ -1761,7 +1761,7 @@
             </thead>
             <tbody>
               ${filtered.length === 0 ? `
-                <tr><td colspan="7" class="text-center py-5 text-muted">No teachers match your search.</td></tr>
+                <tr><td colspan="7" class="text-center py-5 text-muted">${list.length === 0 ? 'No teachers added yet. Click <strong>Add Teacher</strong> or <strong>Import CSV</strong> to add faculty manually.' : 'No teachers match your search.'}</td></tr>
               ` : filtered.map((t) => `
                 <tr>
                   <td class="fw-bold font-monospace small">${esc(t.emp_code || '—')}</td>
@@ -4899,6 +4899,12 @@
     });
     document.getElementById('td-login-pin-wrap')?.classList.toggle('d-none', !canEdit);
     document.getElementById('btn-save-teacher-details')?.classList.toggle('d-none', !canEdit);
+    const modalDelBtn = document.getElementById('btn-modal-del-teacher');
+    if (modalDelBtn) {
+      modalDelBtn.classList.toggle('d-none', !(isEdit && canEdit));
+      modalDelBtn.dataset.teacherId = isEdit ? String(t.id) : '';
+      modalDelBtn.dataset.name = isEdit ? (t.full_name || '') : '';
+    }
 
     const pSec = document.getElementById('td-photo-section');
     const pWrap = document.getElementById('td-photo-preview-wrap');
@@ -7032,6 +7038,21 @@
         await api(`/management-details/${mid}/photo`, { method: 'PATCH', body: JSON.stringify({ photo_data: '' }) });
         document.getElementById('md-photo-preview-wrap').innerHTML = '<span class="text-muted">Photo removed</span>';
         showToast('Management photo removed', 'warning');
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Delete Teacher from Edit Modal (Admin & Management Only)
+    document.getElementById('btn-modal-del-teacher')?.addEventListener('click', async (e) => {
+      if (!canEditAdminOrMgmt()) { showToast('Only Admin & Management can delete teacher details.', 'danger'); return; }
+      const btn = e.currentTarget;
+      const tid = btn.dataset.teacherId;
+      const tname = btn.dataset.name || 'this teacher';
+      if (!tid || !window.confirm(`Delete teacher "${tname}"?`)) return;
+      try {
+        await api(`/teachers/${tid}`, { method: 'DELETE' });
+        hideModal('teacherDetailsModal');
+        showToast('Teacher removed', 'warning');
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }
     });

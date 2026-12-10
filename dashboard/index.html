@@ -10,7 +10,7 @@
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=66" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=70" />
 </head>
 <body>
 
@@ -1296,9 +1296,14 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
-          <button type="submit" id="btn-save-teacher-details" class="btn btn-primary fw-semibold">Save Teacher Profile</button>
+        <div class="modal-footer d-flex justify-content-between align-items-center">
+          <button type="button" id="btn-modal-del-teacher" class="btn btn-outline-danger btn-sm fw-semibold d-none">
+            <i class="bi bi-trash me-1"></i>Delete Teacher
+          </button>
+          <div class="d-flex gap-2 ms-auto">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Close</button>
+            <button type="submit" id="btn-save-teacher-details" class="btn btn-primary fw-semibold">Save Teacher Profile</button>
+          </div>
         </div>
       </form>
     </div>
@@ -2021,7 +2026,7 @@
   <!-- Local-first Bootstrap 5.3.9 JS Bundle (falls back to jsDelivr CDN if vendor file not downloaded yet) -->
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
-  <script src="/static/i18n.js?v=66"></script>
-  <script src="/static/app.js?v=66"></script>
+  <script src="/static/i18n.js?v=70"></script>
+  <script src="/static/app.js?v=70"></script>
 </body>
 </html>

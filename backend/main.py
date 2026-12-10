@@ -2453,12 +2453,9 @@ def _run_init_db_once(cur):
         for school in cur.fetchall():
             seed_default_classes(cur, school["id"])
             seed_default_fee_structure(cur, school["id"], school.get("school_type") or "GOVERNMENT")
-            seed_default_teachers(cur, school["id"])
-            seed_default_management_members(cur, school["id"], school.get("short_name") or "School")
             ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
             ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
             seed_default_calendar_events(cur, school["id"])
-            seed_default_teacher_schedules(cur, school["id"])
             # Ensure existing classes (e.g., upgraded DBs) have default tests & subjects if empty
             cur.execute("SELECT label FROM classes WHERE school_id = %s;", (school["id"],))
             for cls in cur.fetchall():
@@ -6993,12 +6990,10 @@ def add_school(payload: SchoolCreate, _session: dict = Depends(require_roles("ad
         school = cur.fetchone()
         seed_default_classes(cur, school["id"])
         seed_default_fee_structure(cur, school["id"], school_type)
-        seed_default_teachers(cur, school["id"])
-        seed_default_management_members(cur, school["id"], short_name)
         ensure_and_sync_whatsapp_group(cur, school["id"], "ALL")
         ensure_and_sync_whatsapp_group(cur, school["id"], "5-A")
         seed_default_calendar_events(cur, school["id"])
-        seed_default_teacher_schedules(cur, school["id"])
+        # Newly created schools start with zero members (management, teachers, students added manually)
         seed_default_auth_accounts(cur)
         stats = fetch_school_stats(cur, school["id"])
         conn.commit()
@@ -8959,11 +8954,6 @@ def list_management_details(
     cur = conn.cursor()
     try:
         sid = school_id if school_id is not None else default_school_id(cur)
-        if sid is not None:
-            cur.execute("SELECT short_name FROM schools WHERE id = %s;", (sid,))
-            sc = cur.fetchone()
-            seed_default_management_members(cur, sid, (sc["short_name"] if sc else "School"))
-            conn.commit()
         cur.execute("SELECT * FROM schools WHERE id = %s;", (sid,))
         sc_row = dict(cur.fetchone() or {})
         cur.execute("SELECT * FROM management_members WHERE school_id = %s ORDER BY id ASC;", (sid,))
@@ -9139,6 +9129,10 @@ def delete_management_member(
         if not row:
             raise HTTPException(status_code=404, detail="Management record not found")
         enforce_school_scope(session, row["school_id"])
+        cur.execute(
+            "DELETE FROM auth_sessions WHERE role = 'management' AND subject_id = %s AND token != %s;",
+            (member_id, session.get("token") or ""),
+        )
         cur.execute("DELETE FROM auth_users WHERE role = 'management' AND subject_id = %s;", (member_id,))
         cur.execute("DELETE FROM management_members WHERE id = %s;", (member_id,))
         conn.commit()
@@ -9167,9 +9161,6 @@ def list_teachers(
     cur = conn.cursor()
     try:
         sid = school_id if school_id is not None else default_school_id(cur)
-        if sid is not None:
-            seed_default_teachers(cur, sid)
-            conn.commit()
         if session and session.get("role") == "teacher":
             my_tid = session.get("subject_id") or (session.get("meta") or {}).get("teacher_id")
             if my_tid:
@@ -9663,14 +9654,24 @@ def delete_teacher(
     conn = get_conn()
     cur = conn.cursor()
     try:
-        cur.execute("SELECT school_id FROM teachers WHERE id = %s;", (teacher_id,))
+        cur.execute("SELECT id, school_id, full_name FROM teachers WHERE id = %s;", (teacher_id,))
         row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Teacher not found")
-        enforce_school_scope(session, row["school_id"])
+        sid = row["school_id"]
+        enforce_school_scope(session, sid)
+        # Clean up all dependent references explicitly so deletion always succeeds cleanly
+        cur.execute("DELETE FROM teacher_attendance_history WHERE teacher_id = %s;", (teacher_id,))
+        cur.execute("DELETE FROM teacher_schedules WHERE teacher_id = %s;", (teacher_id,))
+        cur.execute("UPDATE teacher_reviews SET teacher_id = NULL WHERE teacher_id = %s;", (teacher_id,))
+        cur.execute(
+            "UPDATE leave_requests SET substitute_teacher_id = NULL, substitute_teacher_name = '' WHERE substitute_teacher_id = %s;",
+            (teacher_id,),
+        )
         cur.execute("DELETE FROM auth_sessions WHERE role = 'teacher' AND subject_id = %s;", (teacher_id,))
         cur.execute("DELETE FROM auth_users WHERE role = 'teacher' AND subject_id = %s;", (teacher_id,))
         cur.execute("DELETE FROM teachers WHERE id = %s RETURNING id;", (teacher_id,))
+        ensure_and_sync_whatsapp_group(cur, sid, "ALL")
         conn.commit()
         return {"deleted": True, "id": teacher_id}
     finally:
@@ -11608,10 +11609,6 @@ def get_teacher_weekly_schedule(
             if perms.get("student", {}).get("sections", {}).get("schedule", "none") == "none":
                 raise HTTPException(status_code=403, detail="Forbidden: Teacher weekly schedule is not visible to students.")
 
-        seed_default_teachers(cur, sid)
-        seed_default_teacher_schedules(cur, sid)
-        conn.commit()
-
         cur.execute(
             "SELECT id, emp_code, full_name, subject, assigned_classes, primary_class_section "
             "FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC;",
@@ -11883,10 +11880,6 @@ def download_teacher_schedule_import_template(
     cur = conn.cursor()
     try:
         sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
-        seed_default_teachers(cur, sid)
-        seed_default_teacher_schedules(cur, sid)
-        conn.commit()
-
         cur.execute(
             "SELECT id, emp_code, full_name, subject, assigned_classes FROM teachers WHERE school_id = %s ORDER BY emp_code ASC, id ASC;",
             (sid,),
