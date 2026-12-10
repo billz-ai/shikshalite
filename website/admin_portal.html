@@ -8,11 +8,73 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
+        onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
   <style>
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-    .hub-tile { transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
-    .hub-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 26px -8px rgba(15, 23, 42, 0.12); }
-    .sidebar-row { transition: background-color 0.15s ease, color 0.15s ease; }
+    :root {
+      --sl-brand: #4f46e5;
+      --sl-surface: #f8fafc;
+      --sl-border: #e2e8f0;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: var(--sl-surface);
+      color: #0f172a;
+    }
+    .sl-top-accent {
+      height: 3px;
+      background: linear-gradient(90deg, #4f46e5 0%, #0ea5e9 52%, #10b981 100%);
+    }
+    .sl-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+    .sl-kpi-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-top: 3px solid var(--kpi-accent, #4f46e5);
+      border-radius: 1rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .sl-kpi-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.16);
+    }
+    .hub-tile {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+    .hub-tile:hover {
+      transform: translateY(-2px);
+      border-color: #c7d2fe;
+      box-shadow: 0 12px 26px -14px rgba(15, 23, 42, 0.18);
+    }
+    .sidebar-row {
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .sl-nav-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 0.6rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.92rem;
+      flex-shrink: 0;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .sl-icon-chip {
+      width: 38px;
+      height: 38px;
+      border-radius: 0.75rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.05rem;
+      flex-shrink: 0;
+    }
     @media (min-width: 768px) {
       #admin-sidebar {
         position: sticky;
@@ -24,95 +86,118 @@
       #admin-nav {
         overflow-y: auto;
         min-height: 0;
-        padding-right: 6px;
+        padding-right: 4px;
         scrollbar-width: thin;
-        scrollbar-color: #cbd5e1 #f8fafc;
+        scrollbar-color: #cbd5e1 transparent;
       }
-      #admin-nav::-webkit-scrollbar { width: 7px; }
-      #admin-nav::-webkit-scrollbar-track { background: #f8fafc; border-radius: 9999px; }
-      #admin-nav::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; border: 1px solid #f8fafc; }
+      #admin-nav::-webkit-scrollbar { width: 5px; }
+      #admin-nav::-webkit-scrollbar-track { background: transparent; }
+      #admin-nav::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
       #admin-nav::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     }
+    #admin-mobile-nav::-webkit-scrollbar { display: none; }
+    #admin-mobile-nav { scrollbar-width: none; }
   </style>
 </head>
-<body class="bg-[#f2f4f7] text-slate-900 antialiased overflow-x-hidden">
+<body class="bg-slate-50 text-slate-900 antialiased overflow-x-hidden">
 
   <!-- Toast Container -->
   <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
 
   <!-- Auth Guard Loading Overlay (Prevents unauthorized flash) -->
-  <div id="auth-guard-screen" class="fixed inset-0 z-50 bg-[#060b16] text-white flex flex-col items-center justify-center p-6 text-center">
-    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold text-lg shadow-lg mb-4">SL</div>
-    <div class="text-base font-extrabold tracking-tight">Verifying Main Admin Session…</div>
+  <div id="auth-guard-screen" class="fixed inset-0 z-50 bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center">
+    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-emerald-400 flex items-center justify-center text-white font-extrabold text-lg shadow-lg mb-4">SL</div>
+    <div class="text-base font-bold tracking-tight">Verifying Main Admin Session…</div>
     <div id="auth-guard-sub" class="text-xs text-slate-400 mt-1">Checking authorization with ShikshaLite backend</div>
   </div>
 
   <div id="admin-app-shell" class="hidden min-h-screen flex flex-col">
-    <!-- Top Header Bar (Matching Prototype Aesthetic) -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white shadow-sm">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
-          </div>
-          <div>
+    <!-- Clean Executive Top Header Bar -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
+      <div class="sl-top-accent"></div>
+      <div class="w-full px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center text-white font-extrabold text-sm shadow-sm shrink-0">SL</div>
+          <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span class="font-extrabold text-base sm:text-lg tracking-tight text-slate-900">ShikshaLite</span>
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-slate-900 text-emerald-300 border border-slate-700">RABSEN</span>
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">MAIN ADMIN TEAM</span>
+              <span class="font-extrabold text-[15px] sm:text-base tracking-tight text-slate-900 truncate">ShikshaLite</span>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Control Center</span>
             </div>
-            <div class="text-xs text-slate-500 font-medium">Rabsen Product Suite • School Provisioning, Real-Time Sync &amp; Neon PostgreSQL</div>
+            <div class="text-[11.5px] text-slate-500 font-medium truncate">Rabsen • Multi-School Provisioning &amp; Governance</div>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <span id="db-health-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800">
+        <div class="flex items-center gap-2">
+          <!-- Real-Time Sync Status Pill -->
+          <span id="db-health-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 border border-emerald-200/80 text-emerald-800">
             <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span>Connecting…</span>
           </span>
-          <label class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-600">
-            <span>App URL:</span>
-            <input id="react-app-url-input" type="text" placeholder="http://localhost:5173" class="bg-white border border-slate-200 rounded px-2 py-0.5 text-xs font-mono text-slate-800 w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500" />
-            <span id="react-app-status-dot" title="Click to re-detect React App" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-bold bg-slate-200 text-slate-600 cursor-pointer">…</span>
-          </label>
+
+          <!-- Compact App Endpoint Settings Popover -->
+          <div class="relative hidden sm:block">
+            <button id="btn-toggle-app-url-pop" type="button" title="Configure App Endpoint URL"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer transition">
+              <i class="bi bi-sliders2 text-slate-500"></i>
+              <span class="hidden lg:inline">Endpoint</span>
+            </button>
+            <div id="app-url-popover" class="hidden absolute right-0 mt-2 w-80 bg-white rounded-2xl border border-slate-200 shadow-xl p-3.5 z-40">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-800"><i class="bi bi-hdd-network text-indigo-600 me-1"></i>Frontend App Endpoint</span>
+                <span id="react-app-status-dot" title="Click to re-detect App" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-100 text-slate-600 cursor-pointer">…</span>
+              </div>
+              <input id="react-app-url-input" type="text" placeholder="/app or http://localhost:5173"
+                class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+              <div class="text-[11px] text-slate-500 mt-1.5">Used when launching school workspaces via Open App. Click status badge to re-probe.</div>
+            </div>
+          </div>
+
           <button id="header-add-school-btn" type="button"
-            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer">
-            <span>+ Add School</span>
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer transition">
+            <i class="bi bi-plus-lg"></i>
+            <span>Add School</span>
           </button>
-          <span id="admin-user-pill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-900">
-            <span>🛡️</span>
-            <span id="admin-user-name">Main Admin</span>
-          </span>
-          <button id="admin-logout-btn" type="button"
-            class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
-            <span>Sign Out</span>
+
+          <div class="hidden sm:block h-5 w-px bg-slate-200 mx-0.5"></div>
+
+          <button id="admin-user-pill" type="button" title="Open Admin Profile"
+            class="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer transition">
+            <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 inline-flex items-center justify-center text-[11px]"><i class="bi bi-shield-check"></i></span>
+            <span id="admin-user-name" class="max-w-[130px] truncate">Main Admin</span>
+          </button>
+
+          <button id="admin-logout-btn" type="button" title="Sign Out"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-semibold cursor-pointer transition">
+            <i class="bi bi-box-arrow-right"></i>
+            <span class="hidden md:inline">Sign Out</span>
           </button>
         </div>
       </div>
     </header>
 
-    <!-- Main Shell: White Sidebar + Soft Gray Workspace -->
+    <!-- Main Shell: Clean White Sidebar + Calm Slate Workspace -->
     <div class="flex-1 w-full flex flex-col md:flex-row pb-16 md:pb-0">
-      <aside id="admin-sidebar" class="hidden md:flex md:flex-col w-64 shrink-0 px-3.5 py-4 border-r border-slate-200/90 bg-white">
-        <nav id="admin-nav" class="space-y-1 flex-1 min-h-0 overflow-y-auto pr-1.5"></nav>
-        <div class="pt-4 mt-4 border-t border-slate-100 text-xs text-slate-500 space-y-1">
-          <div class="font-bold text-slate-700">Tenant Isolation Active</div>
-          <div>Each school opens its own bound Prototype, React App, API &amp; PostgreSQL partition.</div>
+      <aside id="admin-sidebar" class="hidden md:flex md:flex-col w-64 shrink-0 px-3 py-4 border-r border-slate-200/80 bg-white">
+        <nav id="admin-nav" class="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1"></nav>
+        <div class="pt-3 mt-3 border-t border-slate-100 px-2">
+          <div class="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>Tenant Isolation Active</span>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1 leading-relaxed">Each school runs in an isolated API &amp; PostgreSQL scope.</p>
         </div>
       </aside>
 
-      <main id="admin-main" class="flex-1 min-w-0 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6"></main>
+      <main id="admin-main" class="flex-1 min-w-0 max-w-6xl w-full mx-auto px-4 sm:px-7 py-6"></main>
     </div>
 
-    <!-- Mobile Nav -->
-    <nav id="admin-mobile-nav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 flex items-center justify-around"></nav>
+    <!-- Clean Scrollable Mobile Nav -->
+    <nav id="admin-mobile-nav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-2 py-1.5 flex items-center gap-1 overflow-x-auto"></nav>
   </div>
 
   <!-- Modal Container -->
-  <div id="modal-backdrop" class="hidden fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"></div>
+  <div id="modal-backdrop" class="hidden fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"></div>
   </div>
 
   <script>
@@ -139,21 +224,21 @@
       ];
 
       const MODULE_META = [
-        { key: 'details', label: 'Student Details', emoji: '🪪' },
-        { key: 'attendance', label: 'Attendance & Drop-Off Alerts', emoji: '📋' },
-        { key: 'reports', label: 'Reports, Tests & Marks', emoji: '📊' },
-        { key: 'diary', label: 'Assignments & Class Diary', emoji: '📓' },
-        { key: 'notices', label: 'Notice Board', emoji: '📢' },
-        { key: 'analytics', label: 'Graphical Analysis', emoji: '📈' },
-        { key: 'hpc', label: '4-Voice PARAKH HPC & UDISE+', emoji: '🎓' },
-        { key: 'fees', label: 'Fees & UPI QR Ledger', emoji: '💳' },
-        { key: 'certs', label: 'Official Certificates (QR)', emoji: '📜' },
-        { key: 'calendar', label: 'Calendar & WhatsApp Group', emoji: '📅' },
-        { key: 'ptm', label: 'PTM Slot Scheduler', emoji: '🗓️' },
-        { key: 'teachers', label: 'Staff Attendance & Reviews', emoji: '👩‍🏫' },
-        { key: 'exam_feedback', label: 'Post-Exam Student Feedback', emoji: '⭐' },
-        { key: 'leaves', label: 'Hierarchical Leave Management', emoji: '📝' },
-        { key: 'schedule', label: 'Teacher Weekly Schedule', emoji: '🗓️' },
+        { key: 'details', label: 'Student Details', icon: 'bi-person-vcard' },
+        { key: 'attendance', label: 'Attendance & Drop-Off Alerts', icon: 'bi-person-check' },
+        { key: 'reports', label: 'Reports, Tests & Marks', icon: 'bi-bar-chart-line' },
+        { key: 'diary', label: 'Assignments & Class Diary', icon: 'bi-journal-text' },
+        { key: 'notices', label: 'Notice Board', icon: 'bi-megaphone' },
+        { key: 'analytics', label: 'Graphical Analysis', icon: 'bi-pie-chart' },
+        { key: 'hpc', label: '4-Voice PARAKH HPC & UDISE+', icon: 'bi-stars' },
+        { key: 'fees', label: 'Fees & UPI QR Ledger', icon: 'bi-qr-code-scan' },
+        { key: 'certs', label: 'Official Certificates (QR)', icon: 'bi-patch-check' },
+        { key: 'calendar', label: 'Calendar & WhatsApp Group', icon: 'bi-calendar-event' },
+        { key: 'ptm', label: 'PTM Slot Scheduler', icon: 'bi-clock-history' },
+        { key: 'teachers', label: 'Staff Attendance & Reviews', icon: 'bi-person-workspace' },
+        { key: 'exam_feedback', label: 'Post-Exam Student Feedback', icon: 'bi-star' },
+        { key: 'leaves', label: 'Hierarchical Leave Management', icon: 'bi-calendar2-check' },
+        { key: 'schedule', label: 'Teacher Weekly Schedule', icon: 'bi-table' },
       ];
 
       const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
@@ -480,8 +565,8 @@
             state.selectedSchoolId = state.schools[0]?.id || null;
           }
           await Promise.all([loadSelectedSchoolStaff(), loadAdminDetails(), loadAuthUsers()]);
-          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800';
-          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 ${state.realtimeConnected ? 'animate-pulse' : ''}"></span><span>${state.realtimeConnected ? '⚡ Real-Time Live' : 'PostgreSQL Live'} • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
+          pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 border border-emerald-200/80 text-emerald-800';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 ${state.realtimeConnected ? 'animate-pulse' : ''}"></span><span>${state.realtimeConnected ? 'Real-Time' : 'Live'} • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
           renderAll();
         } catch (err) {
           pill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 border border-rose-200 text-rose-800';
@@ -730,57 +815,97 @@
       }
 
       function renderNav() {
-        const tabs = [
-          { id: 'schools', label: 'Schools Directory', bg: 'from-indigo-500 to-blue-600', emoji: '🏫' },
-          { id: 'admin_details', label: 'Admin Details', bg: 'from-slate-800 to-emerald-700', emoji: '🛡️' },
-          { id: 'management_details', label: 'Management Details', bg: 'from-blue-900 to-indigo-800', emoji: '🏛️' },
-          { id: 'teacher_details', label: 'Teacher Details', bg: 'from-sky-600 to-cyan-700', emoji: '👩‍🏫' },
-          { id: 'users', label: 'User Logins (DB)', bg: 'from-amber-500 to-orange-600', emoji: '🔑' },
-          { id: 'access', label: 'Feature & System Grants', bg: 'from-emerald-500 to-teal-600', emoji: '🔐' },
-          { id: 'schedule', label: 'Weekly Schedule', bg: 'from-blue-600 to-teal-600', emoji: '🗓️' },
-          { id: 'leaves', label: 'Leave Approvals', bg: 'from-sky-600 to-indigo-700', emoji: '📝' },
-          { id: 'log_status', label: 'Log Status', bg: 'from-slate-800 to-slate-950', emoji: '📜' },
-          { id: 'database', label: 'Main System & Database', bg: 'from-violet-500 to-purple-600', emoji: '🗄️' },
+        const groups = [
+          {
+            title: 'Tenants & Access',
+            items: [
+              { id: 'schools', label: 'Schools Directory', shortLabel: 'Schools', icon: 'bi-buildings' },
+              { id: 'access', label: 'Feature & System Grants', shortLabel: 'Grants', icon: 'bi-sliders' },
+              { id: 'users', label: 'User Logins (DB)', shortLabel: 'Logins', icon: 'bi-key' },
+            ],
+          },
+          {
+            title: 'People & Profiles',
+            items: [
+              { id: 'management_details', label: 'Management Details', shortLabel: 'Mgmt', icon: 'bi-building-gear' },
+              { id: 'teacher_details', label: 'Teacher Details', shortLabel: 'Teachers', icon: 'bi-person-badge' },
+              { id: 'admin_details', label: 'Admin Details', shortLabel: 'Admin', icon: 'bi-shield-check' },
+            ],
+          },
+          {
+            title: 'Operations & Oversight',
+            items: [
+              { id: 'schedule', label: 'Weekly Schedule', shortLabel: 'Schedule', icon: 'bi-table' },
+              { id: 'leaves', label: 'Leave Approvals', shortLabel: 'Leaves', icon: 'bi-calendar2-check' },
+              { id: 'log_status', label: 'Log Status', shortLabel: 'Logs', icon: 'bi-activity' },
+            ],
+          },
+          {
+            title: 'Infrastructure',
+            items: [
+              { id: 'database', label: 'System & Database', shortLabel: 'System', icon: 'bi-database' },
+            ],
+          },
         ];
-        document.getElementById('admin-nav').innerHTML = tabs.map((tb) => {
+
+        const allTabs = groups.flatMap((g) => g.items);
+
+        document.getElementById('admin-nav').innerHTML = groups.map((grp) => `
+          <div>
+            <div class="px-2.5 mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">${grp.title}</div>
+            <div class="space-y-0.5">
+              ${grp.items.map((tb) => {
+                const active = state.activeTab === tb.id;
+                return `
+                  <button data-tab="${tb.id}" class="admin-tab-btn sidebar-row w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] cursor-pointer ${
+                    active
+                      ? 'bg-indigo-50 text-indigo-700 font-semibold ring-1 ring-inset ring-indigo-200/70'
+                      : 'text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900'
+                  }">
+                    <span class="flex items-center gap-2.5 min-w-0">
+                      <span class="sl-nav-icon ${active ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 text-slate-500'}">
+                        <i class="bi ${tb.icon}"></i>
+                      </span>
+                      <span class="truncate">${tb.label}</span>
+                    </span>
+                    ${active ? '<i class="bi bi-chevron-right text-[11px] text-indigo-400"></i>' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('');
+
+        document.getElementById('admin-mobile-nav').innerHTML = allTabs.map((tb) => {
           const active = state.activeTab === tb.id;
           return `
-            <button data-tab="${tb.id}" class="admin-tab-btn sidebar-row w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] cursor-pointer ${
-              active ? 'bg-[#eff4ff] text-[#16a34a] font-bold shadow-[inset_0_0_0_1px_rgba(99,102,241,0.12)]' : 'text-slate-700 font-medium hover:bg-slate-50'
+            <button data-tab="${tb.id}" class="admin-tab-btn shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
+              active ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600'
             }">
-              <span class="flex items-center gap-3">
-                <span class="w-8 h-8 rounded-lg bg-gradient-to-br ${tb.bg} text-white flex items-center justify-center text-sm">${tb.emoji}</span>
-                <span>${tb.label}</span>
-              </span>
-              <span class="opacity-60">›</span>
+              <i class="bi ${tb.icon}"></i>
+              <span>${tb.shortLabel}</span>
             </button>
           `;
         }).join('');
 
-        document.getElementById('admin-mobile-nav').innerHTML = tabs.map((tb) => `
-          <button data-tab="${tb.id}" class="admin-tab-btn flex-1 flex flex-col items-center py-1 text-[11px] font-bold ${state.activeTab === tb.id ? 'text-indigo-600' : 'text-slate-500'}">
-            <span class="text-base">${tb.emoji}</span>
-            <span>${tb.label.split(' ')[0]}</span>
-          </button>
-        `).join('');
-
-        document.querySelectorAll('.admin-tab-btn').forEach((b) => {
-          b.addEventListener('click', async () => {
-            state.activeTab = b.dataset.tab;
+        document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.activeTab = btn.dataset.tab;
             if (state.activeTab === 'management_details' || state.activeTab === 'teacher_details') {
-              await loadSelectedSchoolStaff();
+              loadSelectedSchoolStaff().then(renderAll);
             } else if (state.activeTab === 'admin_details') {
-              await loadAdminDetails();
+              loadAdminDetails().then(renderAll);
             } else if (state.activeTab === 'users') {
-              await loadAuthUsers();
-            } else if (state.activeTab === 'schedule') {
-              await loadAdminSchedule();
-            } else if (state.activeTab === 'leaves') {
-              await loadAdminLeaves();
+              loadAuthUsers().then(renderAll);
             } else if (state.activeTab === 'log_status') {
-              await loadAdminActivityLogs();
+              loadAdminActivityLogs().then(renderAll);
+            } else if (state.activeTab === 'leaves') {
+              loadAdminLeaves().then(renderAll);
+            } else if (state.activeTab === 'schedule') {
+              loadAdminSchedule();
+            } else {
+              renderAll();
             }
-            renderAll();
           });
         });
       }
@@ -788,240 +913,221 @@
       function renderSchoolsTab() {
         const q = state.searchQuery.trim().toLowerCase();
         const filtered = state.schools.filter((s) =>
-          !q || s.name.toLowerCase().includes(q) || s.short_name.toLowerCase().includes(q) || String(s.udise).includes(q)
+          !q || s.name.toLowerCase().includes(q) || s.short_name.toLowerCase().includes(q) || String(s.udise).includes(q) || String(s.branch || '').toLowerCase().includes(q)
         );
         const totalStudents = state.schools.reduce((a, s) => a + (s.stats?.students || 0), 0);
         const totalTeachers = state.schools.reduce((a, s) => a + (s.stats?.teachers || 0), 0);
+        const activeCount = state.schools.filter((s) => s.status === 'ACTIVE').length;
 
         return `
           <div class="space-y-6">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Main Admin Team Workspace</div>
-                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight mt-0.5">Provisioned Schools &amp; Access</h1>
-                <p class="text-xs sm:text-sm text-slate-500 mt-1">Add or delete schools, assign each school's specified name, and launch their bound Prototype or React App.</p>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Schools Directory</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Provision schools, manage tenant access, and launch bound dashboards.</p>
               </div>
-              <input id="school-search-input" type="search" placeholder="Search school name or UDISE…" value="${escapeHtml(state.searchQuery)}"
-                class="w-full sm:w-64 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <div class="relative w-full sm:w-72">
+                <i class="bi bi-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
+                <input id="school-search-input" type="search" placeholder="Search school, branch, or UDISE…" value="${escapeHtml(state.searchQuery)}"
+                  class="w-full rounded-full border border-slate-200 bg-white pl-9 pr-4 py-2 text-xs sm:text-sm text-slate-800 shadow-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500" />
+              </div>
             </div>
 
-            <!-- KPI Cards -->
+            <!-- Executive KPI Strip -->
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                <div class="text-[11px] font-bold uppercase text-slate-500">Total Schools</div>
-                <div class="text-2xl font-extrabold text-indigo-600 mt-1">${state.schools.length}</div>
+              <div class="sl-kpi-card p-4 flex items-center justify-between gap-3" style="--kpi-accent:#4f46e5;">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Schools</div>
+                  <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${state.schools.length}</div>
+                </div>
+                <span class="sl-icon-chip bg-indigo-50 text-indigo-600"><i class="bi bi-buildings"></i></span>
               </div>
-              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                <div class="text-[11px] font-bold uppercase text-slate-500">Active Tenants</div>
-                <div class="text-2xl font-extrabold text-emerald-600 mt-1">${state.schools.filter((s) => s.status === 'ACTIVE').length}</div>
+              <div class="sl-kpi-card p-4 flex items-center justify-between gap-3" style="--kpi-accent:#10b981;">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Active Tenants</div>
+                  <div class="text-2xl font-extrabold text-emerald-600 mt-0.5">${activeCount}</div>
+                </div>
+                <span class="sl-icon-chip bg-emerald-50 text-emerald-600"><i class="bi bi-check-circle"></i></span>
               </div>
-              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                <div class="text-[11px] font-bold uppercase text-slate-500">Total Students (DB)</div>
-                <div class="text-2xl font-extrabold text-slate-900 mt-1">${totalStudents}</div>
+              <div class="sl-kpi-card p-4 flex items-center justify-between gap-3" style="--kpi-accent:#0284c7;">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Students</div>
+                  <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${totalStudents}</div>
+                </div>
+                <span class="sl-icon-chip bg-sky-50 text-sky-600"><i class="bi bi-mortarboard"></i></span>
               </div>
-              <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-                <div class="text-[11px] font-bold uppercase text-slate-500">Total Staff (DB)</div>
-                <div class="text-2xl font-extrabold text-slate-900 mt-1">${totalTeachers}</div>
+              <div class="sl-kpi-card p-4 flex items-center justify-between gap-3" style="--kpi-accent:#f59e0b;">
+                <div>
+                  <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Faculty</div>
+                  <div class="text-2xl font-extrabold text-slate-900 mt-0.5">${totalTeachers}</div>
+                </div>
+                <span class="sl-icon-chip bg-amber-50 text-amber-600"><i class="bi bi-person-badge"></i></span>
               </div>
             </div>
 
             <!-- Schools Grid -->
             ${filtered.length === 0 ? `
-              <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
-                <div class="text-sm font-bold text-slate-700">No schools found.</div>
-                <button id="empty-add-school-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">+ Add First School</button>
+              <div class="sl-card p-12 text-center space-y-3">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl"><i class="bi bi-buildings"></i></div>
+                <div class="text-sm font-bold text-slate-800">No matching schools found</div>
+                <p class="text-xs text-slate-500">Try clearing your search or provision a new school tenant.</p>
+                <button id="empty-add-school-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                  <i class="bi bi-plus-lg"></i> Add School
+                </button>
               </div>
             ` : `
-              <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 ${filtered.map((sc) => {
                   const [pOn, pTot] = countEnabled(sc.feature_access?.platforms);
                   const [mOn, mTot] = countEnabled(sc.feature_access?.modules);
                   const allGranted = sc.status === 'ACTIVE' && pOn === pTot && mOn === mTot;
+                  const expanded = Boolean(state.expandedSchoolViews[sc.id]);
                   return `
-                    <div class="hub-tile bg-white rounded-2xl border ${sc.is_default ? 'border-indigo-300 ring-1 ring-indigo-200/70' : 'border-slate-200'} p-5 shadow-xs flex flex-col justify-between gap-4">
-                      <div class="space-y-2.5">
-                        <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="hub-tile sl-card ${sc.is_default ? 'ring-1 ring-indigo-200 border-indigo-200' : ''} p-5 flex flex-col justify-between gap-4">
+                      <div class="space-y-3.5">
+                        <!-- Card Header -->
+                        <div class="flex items-start justify-between gap-3">
                           <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-1.5">
-                              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'}">
-                                ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'PRIVATE' : 'GOVERNMENT'}
-                              </span>
-                              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold ${sc.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}">
-                                ${sc.status}
-                              </span>
-                              ${sc.is_default ? '<span class="px-2 py-0.5 rounded-full text-[10.5px] font-extrabold bg-amber-100 text-amber-900">★ DEFAULT SCHOOL</span>' : ''}
-                            </div>
-                            <h3 class="font-extrabold text-base sm:text-lg text-slate-900 mt-1.5">${escapeHtml(sc.name)}</h3>
-
-                            <!-- View Tab below School Name -->
-                            <div class="mt-2">
-                              <button type="button" data-view-sc="${sc.id}"
-                                class="toggle-view-sc-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-t-lg border text-xs font-extrabold cursor-pointer transition ${
-                                  state.expandedSchoolViews[sc.id]
-                                    ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 rounded-b-lg'
-                                }">
-                                <span>👁️ View</span>
-                                <span class="text-[10px] opacity-85">${state.expandedSchoolViews[sc.id] ? '▲ Hide Details' : '▼ School Details'}</span>
-                              </button>
-                              ${state.expandedSchoolViews[sc.id] ? `
-                                <div class="p-3.5 rounded-b-xl rounded-tr-xl bg-slate-50 border border-indigo-200 text-xs space-y-2">
-                                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Branch</div>
-                                      <div class="font-bold text-slate-900">${escapeHtml(sc.branch || 'Main Campus')}</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">UDISE+ Code</div>
-                                      <div class="font-mono font-extrabold text-indigo-800">${escapeHtml(sc.udise)}</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">School Domain Email</div>
-                                      <div class="font-mono font-bold text-emerald-800 break-all">${escapeHtml(sc.domain_email || '—')}</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Mapped Login Domain</div>
-                                      <div class="font-mono font-semibold text-slate-700">@${escapeHtml(sc.email_domain || '')}</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Short Name &amp; Type</div>
-                                      <div class="font-semibold text-slate-800">${escapeHtml(sc.short_name)} (${sc.school_type === 'LOW_FEE_PRIVATE' ? 'Private' : 'Government'})</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">School UPI ID</div>
-                                      <div class="font-mono font-semibold text-slate-700">${escapeHtml(sc.upi_id || 'Not configured')}</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Custom Dashboard URL</div>
-                                      <div class="font-mono font-bold text-indigo-700 break-all">/${escapeHtml(sc.slug || 'school')}/dashboard</div>
-                                    </div>
-                                    <div>
-                                      <div class="text-[10.5px] font-bold uppercase text-slate-400">Brand Color &amp; Welcome</div>
-                                      <div class="flex items-center gap-1.5">
-                                        <span class="inline-block w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" style="background:${escapeHtml(sc.primary_color || '#4f46e5')}"></span>
-                                        <span class="truncate text-slate-700">${escapeHtml(sc.welcome_message || 'Default')}</span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <div class="pt-2 border-t border-slate-200 space-y-1.5">
-                                    <div class="text-[10.5px] font-bold uppercase text-indigo-700">Unique School Login Pages (Custom URL Slug)</div>
-                                    ${[
-                                      ['management', '🏫 Management', 'text-indigo-700 bg-indigo-50 border-indigo-200'],
-                                      ['teacher', '👩‍🏫 Teacher', 'text-sky-700 bg-sky-50 border-sky-200'],
-                                      ['student', '🎓 Student', 'text-emerald-700 bg-emerald-50 border-emerald-200'],
-                                    ].map(([rKey, rLbl, rCls]) => {
-                                      const rel = (sc.login_urls && sc.login_urls[rKey]) || `/${sc.slug || 'school'}/login/${rKey}`;
-                                      const fullUrl = `${IS_HTTP ? window.location.origin : 'http://localhost'}${rel}`;
-                                      return `
-                                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200">
-                                          <div class="min-w-0">
-                                            <span class="font-bold text-[11px] text-slate-800 mr-1.5">${rLbl}:</span>
-                                            <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="font-mono text-[11px] font-bold text-indigo-700 hover:underline break-all">${escapeHtml(rel)}</a>
-                                          </div>
-                                          <div class="flex items-center gap-1 shrink-0">
-                                            <button type="button" data-copy-url="${escapeHtml(fullUrl)}" class="copy-login-url-btn px-2 py-0.5 rounded border border-slate-200 hover:bg-slate-100 text-[10.5px] font-bold text-slate-600 cursor-pointer">Copy</button>
-                                            <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="px-2 py-0.5 rounded border text-[10.5px] font-bold ${rCls}">Open ↗</a>
-                                          </div>
-                                        </div>
-                                      `;
-                                    }).join('')}
-                                  </div>
-                                  <div class="pt-1.5 border-t border-slate-200">
-                                    <div class="text-[10.5px] font-bold uppercase text-slate-400">Campus Address</div>
-                                    <div class="text-slate-700 font-medium">${escapeHtml(sc.address || 'Not provided')}</div>
-                                  </div>
-                                  <div class="flex flex-wrap gap-2 pt-1 text-[11px] font-bold text-slate-600">
-                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🔑 ${sc.stats?.auth_users || 0} Login Accounts</span>
-                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🏛️ ${sc.stats?.management_members || 0} Management</span>
-                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">👩‍🏫 ${sc.stats?.teachers || 0} Teachers</span>
-                                    <span class="px-2 py-0.5 rounded bg-white border border-slate-200">🎓 ${sc.stats?.students || 0} Students</span>
-                                  </div>
-                                </div>
-                              ` : `
-                                <div class="text-xs text-slate-500 mt-1">
-                                  Branch: <strong class="text-slate-700">${escapeHtml(sc.branch || 'Main Campus')}</strong> • UDISE+: <span class="font-mono font-bold text-slate-700">${escapeHtml(sc.udise)}</span>
-                                </div>
-                              `}
+                            <h3 class="font-bold text-base text-slate-900 leading-snug truncate" title="${escapeHtml(sc.name)}">${escapeHtml(sc.name)}</h3>
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
+                              <span><i class="bi bi-geo-alt text-slate-400 me-1"></i>${escapeHtml(sc.branch || 'Main Campus')}</span>
+                              <span class="text-slate-300">•</span>
+                              <span class="font-mono text-[11.5px] text-slate-600">UDISE ${escapeHtml(sc.udise)}</span>
                             </div>
                           </div>
-                        </div>
-
-                        <!-- Live Tenant DB Counts -->
-                        <div class="grid grid-cols-4 gap-2 pt-1 text-center">
-                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.students || 0}</div>
-                            <div class="text-[10.5px] font-semibold text-slate-500">Students</div>
-                          </div>
-                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.teachers || 0}</div>
-                            <div class="text-[10.5px] font-semibold text-slate-500">Teachers</div>
-                          </div>
-                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                            <div class="text-sm font-extrabold text-slate-900">${sc.stats?.classes || 0}</div>
-                            <div class="text-[10.5px] font-semibold text-slate-500">Classes</div>
-                          </div>
-                          <div class="p-2 rounded-xl bg-slate-50 border border-slate-200">
-                            <div class="text-sm font-extrabold text-emerald-700">${pOn}/${pTot} • ${mOn}/${mTot}</div>
-                            <div class="text-[10.5px] font-semibold text-slate-500">Sys • Mods</div>
+                          <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            ${sc.is_default ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200"><i class="bi bi-star-fill text-amber-500 text-[9px]"></i>Default</span>' : ''}
+                            <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70' : 'bg-slate-100 text-slate-700 border border-slate-200'}">
+                              ${sc.school_type === 'LOW_FEE_PRIVATE' ? 'Private' : 'Govt'}
+                            </span>
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${sc.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-rose-50 text-rose-700 border border-rose-200/80'}">
+                              <span class="w-1.5 h-1.5 rounded-full ${sc.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${sc.status === 'ACTIVE' ? 'Active' : 'Suspended'}
+                            </span>
                           </div>
                         </div>
 
-                        <!-- Dedicated School Launchers & Custom Slug Login Links -->
-                        <div class="space-y-2 pt-1">
-                          <div class="flex flex-wrap gap-1.5">
-                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/management" target="_blank" rel="noreferrer"
-                              class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold">
-                              🏫 Mgmt Login ↗
-                            </a>
-                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/teacher" target="_blank" rel="noreferrer"
-                              class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[11px] font-bold">
-                              👩‍🏫 Teacher Login ↗
-                            </a>
-                            <a href="/${encodeURIComponent(sc.slug || 'school')}/login/student" target="_blank" rel="noreferrer"
-                              class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
-                              🎓 Student Login ↗
-                            </a>
+                        <!-- Compact Live Tenant Metrics -->
+                        <div class="grid grid-cols-4 gap-2 text-center">
+                          <div class="py-2 px-1.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="text-sm font-bold text-slate-900">${sc.stats?.students || 0}</div>
+                            <div class="text-[10.5px] font-medium text-slate-500">Students</div>
                           </div>
-                          <div class="flex flex-wrap gap-2">
-                            <a href="${schoolProtoUrl(sc)}" target="_blank" rel="noreferrer"
-                              class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs">
-                              🚀 Open Prototype ↗
-                            </a>
-                            <a href="${schoolAppUrl(sc)}" data-open-app-sc="${sc.id}" target="_blank"
-                              class="open-react-app-btn px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
-                              💻 Open React App ↗
-                            </a>
-                            <a href="${API_BASE}/export/udise?school_id=${sc.id}"
-                              class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold">
-                              ⬇ DB CSV
-                            </a>
+                          <div class="py-2 px-1.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="text-sm font-bold text-slate-900">${sc.stats?.teachers || 0}</div>
+                            <div class="text-[10.5px] font-medium text-slate-500">Teachers</div>
+                          </div>
+                          <div class="py-2 px-1.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="text-sm font-bold text-slate-900">${sc.stats?.classes || 0}</div>
+                            <div class="text-[10.5px] font-medium text-slate-500">Classes</div>
+                          </div>
+                          <div class="py-2 px-1.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="text-sm font-bold text-emerald-700">${mOn}/${mTot}</div>
+                            <div class="text-[10.5px] font-medium text-slate-500">Modules</div>
                           </div>
                         </div>
+
+                        <!-- Primary Workspace Launchers & Details Toggle -->
+                        <div class="flex flex-wrap items-center gap-2">
+                          <a href="${schoolProtoUrl(sc)}" target="_blank" rel="noreferrer"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition">
+                            <i class="bi bi-box-arrow-up-right text-[11px]"></i> Open Dashboard
+                          </a>
+                          <a href="${schoolAppUrl(sc)}" data-open-app-sc="${sc.id}" target="_blank"
+                            class="open-react-app-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold cursor-pointer transition">
+                            <i class="bi bi-window-sidebar text-emerald-600"></i> Open App
+                          </a>
+                          <a href="${API_BASE}/export/udise?school_id=${sc.id}"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 text-xs font-semibold transition">
+                            <i class="bi bi-download"></i> UDISE CSV
+                          </a>
+                          <button type="button" data-view-sc="${sc.id}"
+                            class="toggle-view-sc-btn ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                              expanded ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'text-slate-600 hover:text-indigo-700 hover:bg-slate-50'
+                            }">
+                            <span>${expanded ? 'Hide Details' : 'Details & Logins'}</span>
+                            <i class="bi ${expanded ? 'bi-chevron-up' : 'bi-chevron-down'} text-[11px]"></i>
+                          </button>
+                        </div>
+
+                        <!-- Collapsible School Details & Custom-Slug Login Links -->
+                        ${expanded ? `
+                          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-3">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">School Domain Email</div>
+                                <div class="font-mono font-semibold text-slate-800 break-all mt-0.5">${escapeHtml(sc.domain_email || '—')}</div>
+                              </div>
+                              <div>
+                                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Custom Dashboard URL</div>
+                                <div class="font-mono font-semibold text-indigo-700 break-all mt-0.5">/${escapeHtml(sc.slug || 'school')}/dashboard</div>
+                              </div>
+                              <div>
+                                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">School UPI ID</div>
+                                <div class="font-mono text-slate-700 mt-0.5">${escapeHtml(sc.upi_id || 'Not configured')}</div>
+                              </div>
+                              <div>
+                                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Brand Accent &amp; Accounts</div>
+                                <div class="flex items-center gap-2 mt-0.5">
+                                  <span class="inline-block w-3 h-3 rounded-full border border-slate-300 shrink-0" style="background:${escapeHtml(sc.primary_color || '#4f46e5')}"></span>
+                                  <span class="text-slate-700">${sc.stats?.auth_users || 0} logins • ${sc.stats?.management_members || 0} mgmt</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div class="pt-2.5 border-t border-slate-200/80 space-y-1.5">
+                              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Direct Role Login Portals</div>
+                              ${[
+                                ['management', 'Management', 'bi-building-gear text-indigo-600'],
+                                ['teacher', 'Teacher', 'bi-person-badge text-sky-600'],
+                                ['student', 'Student', 'bi-mortarboard text-emerald-600'],
+                              ].map(([rKey, rLbl, rIcon]) => {
+                                const rel = (sc.login_urls && sc.login_urls[rKey]) || `/${sc.slug || 'school'}/login/${rKey}`;
+                                const fullUrl = `${IS_HTTP ? window.location.origin : 'http://localhost'}${rel}`;
+                                return `
+                                  <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200/80">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                      <i class="bi ${rIcon}"></i>
+                                      <span class="font-semibold text-[11.5px] text-slate-700 shrink-0">${rLbl}</span>
+                                      <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="font-mono text-[11px] text-indigo-600 hover:underline truncate">${escapeHtml(rel)}</a>
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                      <button type="button" data-copy-url="${escapeHtml(fullUrl)}" class="copy-login-url-btn px-2 py-0.5 rounded border border-slate-200 hover:bg-slate-50 text-[10.5px] font-semibold text-slate-600 cursor-pointer">Copy</button>
+                                      <a href="${escapeHtml(rel)}" target="_blank" rel="noreferrer" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-[10.5px] font-semibold">Open</a>
+                                    </div>
+                                  </div>
+                                `;
+                              }).join('')}
+                            </div>
+                            ${sc.address ? `
+                              <div class="pt-2 border-t border-slate-200/80 text-[11.5px] text-slate-600">
+                                <span class="font-semibold text-slate-500">Address:</span> ${escapeHtml(sc.address)}
+                              </div>` : ''}
+                          </div>
+                        ` : ''}
                       </div>
 
-                      <!-- Admin Actions Footer -->
+                      <!-- Clean Card Footer -->
                       <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1.5">
                           ${!allGranted ? `
-                            <button type="button" data-grant-all="${sc.id}" class="grant-all-btn px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer">
-                              ✓ Grant All Access
+                            <button type="button" data-grant-all="${sc.id}" class="grant-all-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold cursor-pointer">
+                              <i class="bi bi-check2-all"></i> Grant Full Access
                             </button>
-                          ` : '<span class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">✓ Full Access Granted</span>'}
+                          ` : '<span class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><i class="bi bi-patch-check-fill text-emerald-500"></i> Full Access</span>'}
                           ${!sc.is_default ? `
-                            <button type="button" data-set-def="${sc.id}" class="set-def-btn px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer">
+                            <button type="button" data-set-def="${sc.id}" class="set-def-btn px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-800 border border-slate-200 hover:border-amber-200 text-xs font-semibold cursor-pointer transition">
                               Set Default
                             </button>
                           ` : ''}
                         </div>
-                        <div class="flex items-center gap-1.5">
-                          <button type="button" data-manage-access="${sc.id}" class="manage-access-btn px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">
-                            🔐 Access
+                        <div class="flex items-center gap-1">
+                          <button type="button" data-manage-access="${sc.id}" class="manage-access-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200/80 text-xs font-semibold cursor-pointer transition">
+                            <i class="bi bi-sliders text-[11px]"></i> Access
                           </button>
-                          <button type="button" data-edit-sc="${sc.id}" class="edit-sc-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
-                            Edit
+                          <button type="button" data-edit-sc="${sc.id}" class="edit-sc-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-xs font-semibold cursor-pointer transition">
+                            <i class="bi bi-pencil text-[11px]"></i> Edit
                           </button>
-                          <button type="button" data-del-sc="${sc.id}" class="del-sc-btn px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
-                            Delete
+                          <button type="button" data-del-sc="${sc.id}" class="del-sc-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200/80 hover:border-rose-200 text-xs font-semibold cursor-pointer transition" title="Delete School">
+                            <i class="bi bi-trash3 text-[11px]"></i>
                           </button>
                         </div>
                       </div>
@@ -1044,7 +1150,7 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-2xl font-extrabold text-slate-900">🔐 Feature, Prototype, App &amp; Database Access Matrix</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Feature &amp; System Grants</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Grant or toggle access for each school across the Prototype, React App, Main System, and PostgreSQL Database.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -1052,7 +1158,7 @@
                   ${state.schools.map((x) => `<option value="${x.id}" ${x.id === sc.id ? 'selected' : ''}>${escapeHtml(x.short_name)} (${escapeHtml(x.udise)})</option>`).join('')}
                 </select>
                 <button id="access-grant-all-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
-                  ✓ Grant All Features &amp; Systems
+                  <i class="bi bi-check2-all me-1"></i> Grant All Access
                 </button>
               </div>
             </div>
@@ -1091,7 +1197,7 @@
                   ${MODULE_META.map((m) => `
                     <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer text-xs sm:text-sm font-semibold text-slate-800">
                       <input type="checkbox" class="mat-mod-chk w-4 h-4 accent-emerald-600" data-mod="${m.key}" ${fa.modules?.[m.key] !== false ? 'checked' : ''} />
-                      <span>${m.emoji} ${m.label}</span>
+                      <i class="bi ${m.icon} text-slate-500"></i><span>${m.label}</span>
                     </label>
                   `).join('')}
                 </div>
@@ -1117,7 +1223,7 @@
 
               <div class="flex justify-end pt-2 border-t border-slate-100">
                 <button id="save-access-matrix-btn" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">
-                  💾 Save Access Grants &amp; UI Preferences for ${escapeHtml(sc.short_name)}
+                  <i class="bi bi-check2-circle me-1"></i> Save Grants &amp; Preferences
                 </button>
               </div>
             </div>
@@ -1214,18 +1320,18 @@
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div class="text-xs font-bold uppercase tracking-wider text-teal-700">Live Synchronized Timetable • Admin, Management &amp; App</div>
-                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🗓️ Weekly Schedule</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Weekly Schedule</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
                   ${activeT ? `${escapeHtml(sd.school_name || '')} • ${escapeHtml(activeT.full_name)} (${escapeHtml(activeT.emp_code || 'Staff')} • ${escapeHtml(activeT.subject || 'Faculty')})` : 'Select a school and teacher to view or manage their Mon–Sat timetable'}
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <select id="adm-sch-school" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
-                  ${schools.map((s) => `<option value="${s.id}" ${Number(sid) === Number(s.id) ? 'selected' : ''}>🏫 ${escapeHtml(s.short_name)}</option>`).join('')}
+                  ${schools.map((s) => `<option value="${s.id}" ${Number(sid) === Number(s.id) ? 'selected' : ''}>${escapeHtml(s.short_name)}</option>`).join('')}
                 </select>
                 ${teachersList.length ? `
                   <select id="adm-sch-teacher" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
-                    ${teachersList.map((tr) => `<option value="${tr.id}" ${activeT && String(tr.id) === String(activeT.id) ? 'selected' : ''}>👩‍🏫 ${tr.emp_code ? escapeHtml(tr.emp_code) + ' • ' : ''}${escapeHtml(tr.full_name)} (${escapeHtml(tr.subject || 'Faculty')})</option>`).join('')}
+                    ${teachersList.map((tr) => `<option value="${tr.id}" ${activeT && String(tr.id) === String(activeT.id) ? 'selected' : ''}>${tr.emp_code ? escapeHtml(tr.emp_code) + ' • ' : ''}${escapeHtml(tr.full_name)} (${escapeHtml(tr.subject || 'Faculty')})</option>`).join('')}
                   </select>
                 ` : ''}
                 <div class="inline-flex bg-white p-0.5 rounded-xl border border-slate-200">
@@ -1446,13 +1552,12 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-indigo-600">Level 3 — Central Trust / Main Admin Approval Authority</div>
-                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">📝 Leave Approvals — Management, Teachers &amp; Students</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Leave Approvals</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Approve Principal/Management leaves &amp; escalated staff requests across all provisioned schools (auto-syncs with attendance)</p>
               </div>
               <div class="flex items-center gap-2">
-                <button id="adm-lv-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold cursor-pointer">🔄 Refresh</button>
-                <button id="adm-lv-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">⬇ Export CSV</button>
+                <button id="adm-lv-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold cursor-pointer"><i class="bi bi-arrow-clockwise me-1"></i> Refresh</button>
+                <button id="adm-lv-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"><i class="bi bi-download me-1"></i> Export CSV</button>
               </div>
             </div>
 
@@ -1471,9 +1576,9 @@
               </select>
               <select id="adm-lv-role" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold">
                 <option value="ALL" ${fRole === 'ALL' ? 'selected' : ''}>All Roles</option>
-                <option value="management" ${fRole === 'management' ? 'selected' : ''}>🏛️ Management / Principals</option>
-                <option value="teacher" ${fRole === 'teacher' ? 'selected' : ''}>👩‍🏫 Teachers</option>
-                <option value="student" ${fRole === 'student' ? 'selected' : ''}>🎓 Students</option>
+                <option value="management" ${fRole === 'management' ? 'selected' : ''}>Management / Principals</option>
+                <option value="teacher" ${fRole === 'teacher' ? 'selected' : ''}>Teachers</option>
+                <option value="student" ${fRole === 'student' ? 'selected' : ''}>Students</option>
               </select>
               <select id="adm-lv-status" class="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold">
                 <option value="ALL" ${fStatus === 'ALL' ? 'selected' : ''}>All Statuses</option>
@@ -1498,15 +1603,17 @@
                           <span class="text-xs font-semibold text-indigo-700">${escapeHtml(lr.school_name || '')}</span>
                           ${lr.grade ? `<span class="text-xs text-slate-500">• Class ${escapeHtml(lr.grade)}</span>` : ''}
                         </div>
-                        <div class="text-xs font-semibold text-slate-700 mt-1">
-                          📅 ${escapeHtml(lr.start_date)}${lr.end_date !== lr.start_date ? ' → ' + escapeHtml(lr.end_date) : ''} (${lr.total_days} day${lr.total_days === 1 ? '' : 's'} • ${escapeHtml(lr.leave_type)})
-                          ${lr.handover_to ? `<span class="ml-2 text-indigo-700">🤝 Acting-in-Charge: ${escapeHtml(lr.handover_to)}</span>` : ''}
-                          ${lr.substitute_teacher_name ? `<span class="ml-2 text-sky-700">🔄 Substitute: ${escapeHtml(lr.substitute_teacher_name)}</span>` : ''}
+                        <div class="text-xs font-medium text-slate-600 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                          <span class="font-mono"><i class="bi bi-calendar3 text-slate-400 me-1"></i>${escapeHtml(lr.start_date)}${lr.end_date !== lr.start_date ? ' → ' + escapeHtml(lr.end_date) : ''}</span>
+                          <span>(${lr.total_days}d • ${escapeHtml(lr.leave_type)})</span>
+                          ${lr.approval_chain ? `<span class="text-indigo-700 font-semibold"><i class="bi bi-diagram-3 me-1"></i>${escapeHtml(lr.approval_chain)}</span>` : ''}
+                          ${lr.handover_to ? `<span class="text-indigo-700">Handover: ${escapeHtml(lr.handover_to)}</span>` : ''}
+                          ${lr.substitute_teacher_name ? `<span class="text-sky-700">Sub: ${escapeHtml(lr.substitute_teacher_name)}</span>` : ''}
                         </div>
                       </div>
                       <div class="text-right">
-                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${stCls(lr.status)}">${escapeHtml(lr.status)}</span>
-                        <div class="text-[10.5px] text-slate-500 mt-1">Stage: <strong>${escapeHtml(({ L1_TEACHER: 'L1: Class Teacher', L2_MANAGEMENT: 'L2: Principal / VP', L2_PRINCIPAL_VP: 'L2: Principal / VP', L2_PRINCIPAL: 'L2: Principal', L3_ADMIN: 'L3: Main Admin', COMPLETED: 'Closed' }[lr.approval_stage] || lr.approval_stage))}</strong></div>
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${stCls(lr.status)}">${escapeHtml(lr.status)}</span>
+                        <div class="text-[10.5px] text-slate-500 mt-1">${escapeHtml(lr.stage_label || ({ L1_CLASS_TEACHER: 'Awaiting Class Teacher', L1_TEACHER: 'Awaiting Class Teacher', L1_SUB_COORDINATOR: 'Awaiting Sub-Coordinator', L1_HR: 'Awaiting HR', L2_HR: 'Forwarded to HR', L2_MANAGEMENT: 'Awaiting Principal / VP', L2_PRINCIPAL_VP: 'Awaiting Principal / VP', L3_PRINCIPAL_VP: 'Awaiting Principal / VP', L2_VICE_PRINCIPAL: 'Awaiting Vice-Principal', L2_PRINCIPAL: 'Awaiting Principal', L3_ADMIN: 'Awaiting Main Admin', COMPLETED: 'Closed' }[lr.approval_stage] || lr.approval_stage))}</div>
                       </div>
                     </div>
                     <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800">
@@ -1573,13 +1680,12 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Admin &amp; Management Audit Monitor</div>
-                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">📜 Log Status — Teacher &amp; Student Changes</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Activity Log Status</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Track all additions, updates, entries, and deletions by Teachers &amp; Students across provisioned schools</p>
               </div>
               <div class="flex items-center gap-2">
-                <button id="adm-log-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold cursor-pointer">🔄 Refresh</button>
-                <button id="adm-log-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">⬇ Export CSV</button>
+                <button id="adm-log-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold cursor-pointer"><i class="bi bi-arrow-clockwise me-1"></i> Refresh</button>
+                <button id="adm-log-csv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"><i class="bi bi-download me-1"></i> Export CSV</button>
               </div>
             </div>
 
@@ -1659,7 +1765,7 @@
                         <td class="px-4 py-3">
                           <div class="font-bold text-slate-900">${escapeHtml(l.actor_name || l.actor_role)}</div>
                           <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${l.actor_role === 'teacher' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">
-                            ${l.actor_role === 'teacher' ? '👩‍🏫 Teacher' : '🎓 Student'}
+                            ${l.actor_role === 'teacher' ? 'Teacher' : 'Student'}
                           </span>
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${badgeCls(l.action_type)}">${escapeHtml(l.action_type)}</span></td>
@@ -1685,11 +1791,11 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-2xl font-extrabold text-slate-900">🗄️ Main System &amp; PostgreSQL Database Overview</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">System &amp; Database Overview</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Live telemetry from your central FastAPI backend and PostgreSQL database.</p>
               </div>
               <button id="refresh-db-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">
-                🔄 Refresh Live Stats
+                <i class="bi bi-arrow-clockwise me-1"></i> Refresh Live Stats
               </button>
             </div>
 
@@ -1741,7 +1847,7 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">🏛️ Management Details</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Management Details</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Manage Principal &amp; School Management profiles + passport photo — Admin &amp; Management access only</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -1758,7 +1864,7 @@
                   ${list.length === 0 ? '<div class="p-6 text-center text-xs text-slate-500">No management members yet.</div>' : list.map((item) => `
                     <div data-adm-pick-mg="${item.id}" class="adm-pick-mg px-4 py-3 cursor-pointer flex items-center gap-3 ${sel && sel.id === item.id ? 'bg-indigo-50 border-l-4 border-indigo-700' : 'hover:bg-slate-50'}">
                       <div class="w-9 h-11 rounded-md border border-slate-300 bg-slate-100 overflow-hidden flex items-center justify-center shrink-0">
-                        ${item.photo_data ? `<img src="${item.photo_data}" class="w-full h-full object-cover">` : '<span>🏛️</span>'}
+                        ${item.photo_data ? `<img src="${item.photo_data}" class="w-full h-full object-cover">` : '<i class="bi bi-person text-slate-400 text-lg"></i>'}
                       </div>
                       <div class="min-w-0">
                         <div class="font-bold text-sm text-slate-900 truncate">${escapeHtml(item.full_name)}</div>
@@ -1779,7 +1885,7 @@
                       <div class="font-extrabold text-sm text-slate-900">${m.id ? 'Edit Management Member' : 'Add Management Member'}</div>
                       <div class="flex flex-wrap gap-2">
                         <label class="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">
-                          <span>📷 Upload Passport Photo</span>
+                          <i class="bi bi-camera me-1"></i><span>Upload Passport Photo</span>
                           <input id="adm-mg-photo-input" type="file" accept="image/*" class="hidden">
                         </label>
                         ${m.photo_data ? '<button id="adm-mg-photo-clear" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Remove Photo</button>' : ''}
@@ -1792,7 +1898,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <label class="block text-xs font-bold text-slate-600">Emp Code<input id="amg-code" value="${escapeHtml(m.emp_code || '')}" placeholder="M-01" class="${inp}"></label>
                   <label class="block text-xs font-bold text-slate-600">Full Name *<input id="amg-name" required value="${escapeHtml(m.full_name || '')}" class="${inp}"></label>
-                  <label class="block text-xs font-bold text-slate-600">Designation *<input id="amg-desig" list="adm-mg-desig-list" value="${escapeHtml(m.designation || 'Principal')}" placeholder="Principal / Vice Principal / HR Manager / Admin Officer" class="${inp}"><datalist id="adm-mg-desig-list"><option value="Principal"><option value="Vice Principal"><option value="HR Manager"><option value="HR Executive"><option value="Admin Officer"><option value="Office Manager"><option value="Accountant"><option value="Operations Coordinator"></datalist></label>
+                  <label class="block text-xs font-bold text-slate-600">Designation *<input id="amg-desig" list="adm-mg-desig-list" value="${escapeHtml(m.designation || 'Principal')}" placeholder="Principal / Vice Principal / HR Manager / Admin Officer" class="${inp}"><datalist id="adm-mg-desig-list"><option value="Principal"><option value="Vice Principal"><option value="HR Staff"><option value="HR Manager"><option value="Sub-Coordinator"><option value="Admin Officer"><option value="Office Manager"><option value="Accountant"></datalist></label>
                   <label class="block text-xs font-bold text-slate-600">Email<input id="amg-email" type="email" value="${escapeHtml(m.email || '')}" class="${inp}"></label>
                   <label class="block text-xs font-bold text-slate-600">Phone<input id="amg-phone" value="${escapeHtml(m.phone || '')}" class="${inp}"></label>
                   <label class="block text-xs font-bold text-slate-600">Alt Phone<input id="amg-altphone" value="${escapeHtml(m.alt_phone || '')}" class="${inp}"></label>
@@ -1804,7 +1910,7 @@
                 </div>
                 <label class="block text-xs font-bold text-slate-600">Residential Address<textarea id="amg-addr" rows="2" class="${inp}">${escapeHtml(m.address || '')}</textarea></label>
                 <div class="flex justify-end">
-                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer">💾 Save Management Details</button>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer"><i class="bi bi-check2-circle me-1"></i> Save Management Details</button>
                 </div>
               </form>
             </div>
@@ -1829,7 +1935,7 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900">👩‍🏫 Teacher Details</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Teacher Details</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Class &amp; Section, Primary/Subject Teacher, Experience, Education &amp; Passport Photo — synced across Teacher View, Student View, App &amp; Database</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -1863,7 +1969,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
                   <div>
                     <div class="font-extrabold text-sm text-slate-900">${tr.id ? 'Edit Teacher: ' + escapeHtml(tr.full_name) : 'Add New Teacher'}</div>
-                    <div class="text-[11px] text-slate-500">🔒 Passport photos uploaded here are viewable strictly in Teacher View.</div>
+                    <div class="text-[11px] text-slate-500"><i class="bi bi-lock me-1"></i>Passport photos uploaded here are viewable strictly in Teacher View.</div>
                   </div>
                   ${tr.id ? '<button id="adm-del-tr-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Delete Teacher</button>' : ''}
                 </div>
@@ -1903,13 +2009,14 @@
                   <label class="block text-xs font-bold text-slate-600">Login PIN<input id="atr-pin" maxlength="12" value="${escapeHtml(tr.login_pin || '1234')}" class="${inp} font-mono"></label>
                   <label class="block text-xs font-bold text-slate-600 sm:col-span-2">Emergency Contact<input id="atr-emerg" value="${escapeHtml(tr.emergency_contact || '')}" class="${inp}"></label>
                 </div>
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-5 text-xs sm:text-sm font-bold text-slate-800">
-                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-pri" type="checkbox" ${tr.is_primary_teacher ? 'checked' : ''}><span>⭐ Primary / Class Teacher</span></label>
-                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-sub" type="checkbox" ${tr.is_subject_teacher !== false ? 'checked' : ''}><span>📚 Subject Teacher</span></label>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap gap-5 text-xs sm:text-sm font-semibold text-slate-800">
+                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-pri" type="checkbox" class="accent-indigo-600" ${tr.is_primary_teacher ? 'checked' : ''}><span>Class Teacher</span></label>
+                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-sub" type="checkbox" class="accent-indigo-600" ${tr.is_subject_teacher !== false ? 'checked' : ''}><span>Subject Teacher</span></label>
+                  <label class="inline-flex items-center gap-2 cursor-pointer"><input id="atr-is-sub-coord" type="checkbox" class="accent-indigo-600" ${tr.is_sub_coordinator ? 'checked' : ''}><span>Sub-Coordinator</span></label>
                 </div>
                 <label class="block text-xs font-bold text-slate-600">Residential Address<textarea id="atr-addr" rows="2" class="${inp}">${escapeHtml(tr.address || '')}</textarea></label>
                 <div class="flex justify-end">
-                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer">💾 Save &amp; Sync Teacher Details</button>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer"><i class="bi bi-check2-circle me-1"></i> Save &amp; Sync Teacher Details</button>
                 </div>
               </form>
             </div>
@@ -1931,15 +2038,14 @@
         return `
           <div class="space-y-5 max-w-3xl">
             <div>
-              <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">Main Administrator Profile</div>
-              <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🛡️ Admin Details</h1>
+              <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Admin Details</h1>
               <p class="text-xs sm:text-sm text-slate-500 mt-1">Manage your Main Admin username, registered mobile number, and email address (used for Admin login &amp; Forgot Password recovery).</p>
             </div>
 
             <form id="admin-details-form" class="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5" novalidate>
               <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
                 <div class="flex items-center gap-3">
-                  <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-900 to-emerald-600 text-white flex items-center justify-center text-xl shadow-sm">🛡️</div>
+                  <div class="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center text-lg"><i class="bi bi-shield-check"></i></div>
                   <div>
                     <div class="font-extrabold text-base text-slate-900">${escapeHtml(adm.display_name || 'ShikshaLite Main Admin')}</div>
                     <div class="text-xs text-slate-500">
@@ -1972,12 +2078,12 @@
               </div>
 
               <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900">
-                🔑 <strong>Forgot Password Recovery:</strong> Your registered mobile number and email address above are verified when using the <em>Forgot Password</em> flow on <code>/login/admin</code>.
+                <i class="bi bi-key me-1"></i><strong>Forgot Password Recovery:</strong> Your registered mobile number and email address above are verified when using the <em>Forgot Password</em> flow on <code>/login/admin</code>.
               </div>
 
               <div class="flex justify-end pt-2 border-t border-slate-100">
                 <button type="submit" id="save-admin-details-btn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">
-                  💾 Save Admin Details
+                  <i class="bi bi-check2-circle me-1"></i> Save Admin Details
                 </button>
               </div>
             </form>
@@ -2071,11 +2177,10 @@
           <div class="space-y-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Central Admin Database (auth_users)</div>
-                <h1 class="text-2xl font-extrabold text-slate-900 mt-0.5">🔑 All User Login Credentials</h1>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">User Logins Directory</h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Domain-mapped usernames for Management &amp; Teachers, email usernames for Students, and recovery contacts stored centrally.</p>
               </div>
-              <button id="refresh-users-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer">🔄 Refresh Directory</button>
+              <button id="refresh-users-btn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"><i class="bi bi-arrow-clockwise me-1"></i> Refresh</button>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-wrap items-center gap-2.5">
@@ -2116,8 +2221,8 @@
                       </td>
                       <td class="px-4 py-3 font-mono text-xs font-bold text-indigo-800 break-all">${escapeHtml(u.username)}</td>
                       <td class="px-4 py-3 text-xs text-slate-700">
-                        ${u.mobile ? `<div>📱 <span class="font-mono">${escapeHtml(u.mobile)}</span></div>` : ''}
-                        ${u.parent_email ? `<div class="text-[11px] text-emerald-700">👪 ${escapeHtml(u.parent_email)}</div>` : (u.email && u.email !== u.username ? `<div class="text-[11px] text-slate-500">✉️ ${escapeHtml(u.email)}</div>` : '')}
+                        ${u.mobile ? `<div class="font-mono"><i class="bi bi-phone text-slate-400 me-1"></i>${escapeHtml(u.mobile)}</div>` : ''}
+                        ${u.parent_email ? `<div class="text-[11px] text-emerald-700"><i class="bi bi-envelope text-emerald-500 me-1"></i>${escapeHtml(u.parent_email)}</div>` : (u.email && u.email !== u.username ? `<div class="text-[11px] text-slate-500"><i class="bi bi-envelope text-slate-400 me-1"></i>${escapeHtml(u.email)}</div>` : '')}
                         ${!u.mobile && !u.parent_email && (!u.email || u.email === u.username) ? '<span class="text-slate-400">—</span>' : ''}
                       </td>
                       <td class="px-4 py-3">
@@ -2378,6 +2483,7 @@
               emergency_contact: document.getElementById('atr-emerg').value.trim(),
               is_primary_teacher: Boolean(document.getElementById('atr-is-pri').checked),
               is_subject_teacher: Boolean(document.getElementById('atr-is-sub').checked),
+              is_sub_coordinator: Boolean(document.getElementById('atr-is-sub-coord')?.checked),
               address: document.getElementById('atr-addr').value.trim(),
             };
             try {
@@ -2743,7 +2849,7 @@
             state.realtimeConnected = true;
             const pill = document.getElementById('db-health-pill');
             if (pill && state.schools.length) {
-              pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>⚡ Real-Time Live • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
+              pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>Real-Time • ${state.schools.length} School${state.schools.length === 1 ? '' : 's'}</span>`;
             }
           });
           es.addEventListener('sync', (ev) => {
@@ -2785,6 +2891,22 @@
         const hdr = document.querySelector('#admin-app-shell header');
         if (hdr && typeof ResizeObserver !== 'undefined') new ResizeObserver(syncAdminHeaderHeight).observe(hdr);
       } catch (_) {}
+
+      // Header Endpoint Settings Popover & Admin Profile shortcut
+      const popBtn = document.getElementById('btn-toggle-app-url-pop');
+      const popBox = document.getElementById('app-url-popover');
+      if (popBtn && popBox) {
+        popBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          popBox.classList.toggle('hidden');
+        });
+        popBox.addEventListener('click', (e) => e.stopPropagation());
+        document.addEventListener('click', () => popBox.classList.add('hidden'));
+      }
+      document.getElementById('admin-user-pill')?.addEventListener('click', () => {
+        state.activeTab = 'admin_details';
+        loadAdminDetails().then(renderAll);
+      });
 
       verifyAdminSession();
     })();
