@@ -255,6 +255,32 @@
         COMPOSITE: { label: 'Composite Campus', cls: 'bg-teal-50 text-teal-700 border-teal-200' },
       };
 
+      function getSelectedSchoolObj() {
+        return state.schools.find((s) => s.id === state.selectedSchoolId) || state.schools[0] || null;
+      }
+
+      function getSchoolFacultyTerms(sc) {
+        const el = String(sc?.education_level || 'K10_SCHOOL').toUpperCase();
+        if (el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE') {
+          return { isCollege: true, single: 'Lecturer/Professor', plural: 'Lecturers/Professors', title: 'Lecturer/Professor Details', short: 'Lecturers' };
+        }
+        if (el === 'COMPOSITE') {
+          return { isCollege: true, single: 'Teacher / Lecturer', plural: 'Teachers / Lecturers', title: 'Teacher & Lecturer Details', short: 'Faculty' };
+        }
+        return { isCollege: false, single: 'Teacher', plural: 'Teachers', title: 'Teacher Details', short: 'Teachers' };
+      }
+
+      function inferCollegeLevelFromName(name) {
+        const s = String(name || '');
+        if (/\b(pu\s*(?:&|and)\s*degree|puc\s*(?:&|and)\s*degree|composite\s*(?:pu|college|campus)|school\s*(?:&|and)\s*(?:pu|college))\b/i.test(s)) return 'COMPOSITE';
+        const isPu = /\b(pu\s*college|p\.u\.?\s*college|puc|pre[- ]?university|junior\s*college|independent\s*pu)\b/i.test(s);
+        const isDeg = /\b(degree\s*college|first\s*grade\s*college|fgc|arts\s*(?:&|and)\s*science\s*college|commerce\s*college|science\s*college|engineering\s*college|institute\s*of\s*technology|university|ug\s*college|b\.?sc|b\.?com|bca|bba|b\.?tech)\b/i.test(s);
+        if (isPu && isDeg) return 'COMPOSITE';
+        if (isPu) return 'PU_COLLEGE';
+        if (isDeg) return 'DEGREE_COLLEGE';
+        return 'K10_SCHOOL';
+      }
+
       const DEFAULT_APP_HOST = (HOST === '127.0.0.1' || HOST === '0.0.0.0') ? 'localhost' : HOST;
       const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '0.0.0.0'].includes(HOST) || /^192\.168\.|^10\./.test(HOST);
       const DEFAULT_REACT_APP_URL = '/app';
@@ -741,8 +767,9 @@
         document.getElementById('sc-grant-all-checks')?.addEventListener('click', () => {
           document.querySelectorAll('.sc-plat-chk, .sc-mod-chk').forEach((c) => { c.checked = true; });
         });
-        document.getElementById('sc-ed-level')?.addEventListener('change', (e) => {
-          const el = e.target.value;
+        const applyModalCollegeLevel = (el) => {
+          const edSel = document.getElementById('sc-ed-level');
+          if (edSel) edSel.value = el;
           const setMod = (k, val) => {
             const chk = document.querySelector(`.sc-mod-chk[data-mod="${k}"]`);
             if (chk) chk.checked = val;
@@ -751,6 +778,16 @@
           setMod('degree_college', el === 'DEGREE_COLLEGE' || el === 'COMPOSITE');
           setMod('college_academics', el !== 'K10_SCHOOL');
           setMod('college_compliance', el !== 'K10_SCHOOL');
+        };
+        let edLevelManuallyPicked = isEdit;
+        document.getElementById('sc-ed-level')?.addEventListener('change', (e) => {
+          edLevelManuallyPicked = true;
+          applyModalCollegeLevel(e.target.value);
+        });
+        document.getElementById('sc-name')?.addEventListener('input', (e) => {
+          if (edLevelManuallyPicked) return;
+          const inferred = inferCollegeLevelFromName(e.target.value);
+          applyModalCollegeLevel(inferred);
         });
         const colPick = document.getElementById('sc-color-picker');
         const colTxt = document.getElementById('sc-color');
@@ -883,7 +920,7 @@
             title: 'People & Profiles',
             items: [
               { id: 'management_details', label: 'Management Details', shortLabel: 'Mgmt', icon: 'bi-building-gear' },
-              { id: 'teacher_details', label: 'Teacher Details', shortLabel: 'Teachers', icon: 'bi-person-badge' },
+              { id: 'teacher_details', label: getSchoolFacultyTerms(getSelectedSchoolObj()).title, shortLabel: getSchoolFacultyTerms(getSelectedSchoolObj()).short, icon: 'bi-person-badge' },
               { id: 'admin_details', label: 'Admin Details', shortLabel: 'Admin', icon: 'bi-shield-check' },
             ],
           },
@@ -2022,30 +2059,31 @@
           experience_years: '', education: '', email: '', phone: '', alt_phone: '',
           dob: '', joining_date: '', address: '', emergency_contact: '', login_pin: '1234', has_photo: false,
         };
+        const ft = getSchoolFacultyTerms(sc);
         const classes = state.schoolClasses.length ? state.schoolClasses : (sc.education_level === 'PU_COLLEGE' ? [{ label: '1st PUC PCMB-A' }, { label: '2nd PUC PCMB-A' }] : (sc.education_level === 'DEGREE_COLLEGE' ? [{ label: 'B.Sc PMCs S1-A' }, { label: 'B.Com Sem-1 (A)' }] : Array.from({ length: 10 }, (_, i) => ({ label: `${i + 1}-A` }))));
         const inp = 'mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900';
         return `
           <div class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Teacher Details</h1>
-                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Class &amp; Section, Primary/Subject Teacher, Experience, Education &amp; Passport Photo — synced across Teacher View, Student View, App &amp; Database</p>
+                <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">${escapeHtml(ft.title)}</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-0.5">${ft.isCollege ? 'Stream/Batch Assignments, Department Subject, Experience, Qualification &amp; Passport Photo — synced across Faculty, Student &amp; Database' : 'Class &amp; Section, Primary/Subject Teacher, Experience, Education &amp; Passport Photo — synced across Teacher View, Student View, App &amp; Database'}</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <select id="admin-staff-school-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900">
                   ${state.schools.map((s) => `<option value="${s.id}" ${s.id === sc.id ? 'selected' : ''}>${escapeHtml(s.short_name)} (${escapeHtml(s.udise)})</option>`).join('')}
                 </select>
-                <button id="admin-new-teacher-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs cursor-pointer">+ Add Teacher</button>
+                <button id="admin-new-teacher-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs cursor-pointer">+ Add ${escapeHtml(ft.single)}</button>
               </div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">${escapeHtml(sc.short_name)} Teachers (${list.length})</div>
+                <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">${escapeHtml(sc.short_name)} ${escapeHtml(ft.plural)} (${list.length})</div>
                 <div class="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
                   ${list.length === 0 ? `
                     <div class="p-6 text-center space-y-1.5">
-                      <div class="text-xs font-semibold text-slate-600">No teachers added yet</div>
-                      <div class="text-[11px] text-slate-400">Use the form on the right or click &ldquo;+ Add Teacher&rdquo; to add faculty manually.</div>
+                      <div class="text-xs font-semibold text-slate-600">No ${escapeHtml(ft.plural.toLowerCase())} added yet</div>
+                      <div class="text-[11px] text-slate-400">Use the form on the right or click &ldquo;+ Add ${escapeHtml(ft.single)}&rdquo; to add faculty manually.</div>
                     </div>
                   ` : list.map((item) => `
                     <div data-adm-pick-tr="${item.id}" class="adm-pick-tr px-4 py-3 cursor-pointer ${sel && sel.id === item.id ? 'bg-sky-50 border-l-4 border-sky-600' : 'hover:bg-slate-50'}">
@@ -2073,10 +2111,10 @@
               <form id="admin-teacher-form" class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
                   <div>
-                    <div class="font-extrabold text-sm text-slate-900">${tr.id ? 'Edit Teacher: ' + escapeHtml(tr.full_name) : 'Add New Teacher'}</div>
-                    <div class="text-[11px] text-slate-500"><i class="bi bi-lock me-1"></i>Passport photos uploaded here are viewable strictly in Teacher View.</div>
+                    <div class="font-extrabold text-sm text-slate-900">${tr.id ? `Edit ${escapeHtml(ft.single)}: ` + escapeHtml(tr.full_name) : `Add New ${escapeHtml(ft.single)}`}</div>
+                    <div class="text-[11px] text-slate-500"><i class="bi bi-lock me-1"></i>Passport photos uploaded here are viewable strictly in ${ft.isCollege ? 'Faculty' : 'Teacher'} View.</div>
                   </div>
-                  ${tr.id ? '<button id="adm-del-tr-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Delete Teacher</button>' : ''}
+                  ${tr.id ? `<button id="adm-del-tr-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">Delete ${escapeHtml(ft.single)}</button>` : ''}
                 </div>
                 ${tr.id ? `
                   <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2.5">
@@ -2121,7 +2159,7 @@
                 </div>
                 <label class="block text-xs font-bold text-slate-600">Residential Address<textarea id="atr-addr" rows="2" class="${inp}">${escapeHtml(tr.address || '')}</textarea></label>
                 <div class="flex justify-end">
-                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer"><i class="bi bi-check2-circle me-1"></i> Save &amp; Sync Teacher Details</button>
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer"><i class="bi bi-check2-circle me-1"></i> Save &amp; Sync ${escapeHtml(ft.title)}</button>
                 </div>
               </form>
             </div>

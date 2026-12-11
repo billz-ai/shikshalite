@@ -10,7 +10,7 @@
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=72" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=73" />
 </head>
 <body>
 
@@ -1716,50 +1716,51 @@
       <form class="modal-content" id="form-bulk-students">
         <div class="modal-header">
           <div>
-            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-primary me-2"></i>Bulk CSV Import — Students</h5>
-            <div class="small text-muted">Upload a .csv file or paste spreadsheet rows to add or update students in one batch</div>
+            <h5 class="modal-title fw-bold" id="bsi-modal-title"><i class="bi bi-file-earmark-arrow-up text-primary me-2"></i>Import Students — Word, PDF, Excel &amp; CSV</h5>
+            <div class="small text-muted" id="bsi-modal-subtitle">Only the student’s <strong>Full Name</strong> is required. Roll / Register numbers are auto-assigned if omitted.</div>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 rounded-3 bg-light border mb-3">
             <div class="small">
-              <div class="fw-bold text-dark">Step 1: Prepare your CSV file</div>
-              <div class="text-muted">Required columns: <code>roll_no</code>, <code>full_name</code>. Optional: <code>grade</code>, <code>dob</code> (DDMMYYYY or YYYY-MM-DD), parent phones, address, pincode, commute.</div>
+              <div class="fw-bold text-dark">Supported Formats: Word (<code>.docx</code>), PDF (<code>.pdf</code>), Excel (<code>.xlsx</code>, <code>.xls</code>), &amp; CSV (<code>.csv</code>)</div>
+              <div class="text-muted" id="bsi-format-hint">Required: <strong>Full Name</strong> only. All other columns (Roll/Reg No, Class/Batch, DOB, parent phones, email, electives) are optional. Even a simple list of student names works!</div>
             </div>
-            <a href="/api/v1/students/import-template.csv" class="btn btn-outline-primary btn-sm fw-semibold shrink-0">
+            <a id="bsi-template-link" href="/api/v1/students/import-template.csv" class="btn btn-outline-primary btn-sm fw-semibold shrink-0">
               <i class="bi bi-download me-1"></i>Download Sample CSV
             </a>
           </div>
 
           <div class="row g-3 mb-3">
             <div class="col-md-5">
-              <label class="form-label small fw-semibold mb-1">Choose CSV File (.csv)</label>
-              <input type="file" id="bsi-file" accept=".csv,text/csv" class="form-control form-control-sm" />
+              <label class="form-label small fw-semibold mb-1">Upload File (Word, PDF, Excel, or CSV)</label>
+              <input type="file" id="bsi-file" accept=".docx,.pdf,.xlsx,.xls,.csv,.txt,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="form-control form-control-sm" />
+              <div id="bsi-file-badge" class="d-none mt-1 small text-success fw-semibold"></div>
             </div>
             <div class="col-6 col-md-3">
-              <label class="form-label small fw-semibold mb-1">Default Class (if blank in CSV)</label>
+              <label class="form-label small fw-semibold mb-1" id="bsi-default-grade-label">Default Class / Batch (if blank)</label>
               <select id="bsi-default-grade" class="form-select form-select-sm"></select>
             </div>
             <div class="col-6 col-md-4 d-flex align-items-end">
               <div class="form-check form-switch mb-1">
                 <input class="form-check-input" type="checkbox" id="bsi-update-existing" />
-                <label class="form-check-label small fw-semibold" for="bsi-update-existing">Update existing students (same Class + Roll)</label>
+                <label class="form-check-label small fw-semibold" for="bsi-update-existing">Update existing students (same Class + Roll/Name)</label>
               </div>
             </div>
           </div>
 
           <div class="mb-3">
-            <label class="form-label small fw-semibold mb-1">Or Paste CSV Rows Directly</label>
-            <textarea id="bsi-csv-text" class="form-control form-control-sm font-monospace" rows="4" placeholder="roll_no,full_name,grade,dob,father_name,father_phone&#10;01,Aarav Sharma,5-A,15082016,Rajesh Sharma,9845011201"></textarea>
+            <label class="form-label small fw-semibold mb-1">Or Paste Student Names / CSV Rows Directly (one name per line or CSV)</label>
+            <textarea id="bsi-csv-text" class="form-control form-control-sm font-monospace" rows="4" placeholder="Aarav Sharma&#10;Ananya Gowda&#10;OR CSV: full_name,roll_no,father_phone&#10;Aarav Sharma,01,9845011201"></textarea>
           </div>
 
           <div id="bsi-preview-box" class="d-none mb-3">
             <div class="d-flex justify-content-between align-items-center mb-1">
-              <span class="small fw-bold text-primary"><i class="bi bi-table me-1"></i>Live CSV Preview (first 5 rows)</span>
+              <span class="small fw-bold text-primary" id="bsi-preview-heading"><i class="bi bi-table me-1"></i>Live Import Preview</span>
               <span class="badge text-bg-light border text-dark" id="bsi-preview-count">0 rows</span>
             </div>
-            <div class="table-responsive border rounded-3" style="max-height: 200px;">
+            <div class="table-responsive border rounded-3" style="max-height: 220px;">
               <table class="table table-sm table-striped align-middle mb-0 small" id="bsi-preview-table"></table>
             </div>
           </div>
@@ -1782,7 +1783,7 @@
       <form class="modal-content" id="form-bulk-teachers">
         <div class="modal-header">
           <div>
-            <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-arrow-up text-info me-2"></i>Bulk CSV Import — Teachers</h5>
+            <h5 class="modal-title fw-bold" id="bti-modal-title"><i class="bi bi-file-earmark-arrow-up text-info me-2"></i>Bulk CSV Import — Teachers</h5>
             <div class="small text-muted">Admin &amp; Management only — auto-provisions domain logins, starter weekly timetables &amp; WhatsApp rosters</div>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -2266,7 +2267,7 @@
 
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
-  <script src="/static/i18n.js?v=72"></script>
-  <script src="/static/app.js?v=72"></script>
+  <script src="/static/i18n.js?v=73"></script>
+  <script src="/static/app.js?v=73"></script>
 </body>
 </html>

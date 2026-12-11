@@ -433,7 +433,12 @@
   "PU & Degree College Workspace": "पीयू एवं डिग्री कॉलेज कार्यक्षेत्र",
   "Streams & Subjects": "स्ट्रीम एवं विषय",
   "IA + SEE & SGPA": "आईए + एसईई एवं एसजीपीए",
-  "75% Eligibility, Hall Tickets & Outcomes": "75% पात्रता, हॉल टिकट एवं परिणाम"
+  "75% Eligibility, Hall Tickets & Outcomes": "75% पात्रता, हॉल टिकट एवं परिणाम",
+  "Lecturer/Professor Details": "व्याख्याता/प्रोफेसर विवरण",
+  "Lecturers, professors & department profiles": "व्याख्याता, प्रोफेसर एवं विभाग प्रोफ़ाइल",
+  "Add Lecturer/Professor": "व्याख्याता/प्रोफेसर जोड़ें",
+  "Import Students": "छात्र आयात करें",
+  "Import Students — Word, PDF, Excel & CSV": "छात्र आयात — वर्ड, पीडीएफ, एक्सेल और सीएसवी"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -859,7 +864,12 @@
   "PU & Degree College Workspace": "ಪಿಯು ಮತ್ತು ಪದವಿ ಕಾಲೇಜು ಕಾರ್ಯಕ್ಷೇತ್ರ",
   "Streams & Subjects": "ವಿಭಾಗಗಳು ಮತ್ತು ವಿಷಯಗಳು",
   "IA + SEE & SGPA": "ಐಎ + ಎಸ್‌ಇಇ ಮತ್ತು ಎಸ್‌ಜಿಪಿಎ",
-  "75% Eligibility, Hall Tickets & Outcomes": "75% ಅರ್ಹತೆ, ಹಾಲ್ ಟಿಕೆಟ್ ಮತ್ತು ಫಲಿತಾಂಶ"
+  "75% Eligibility, Hall Tickets & Outcomes": "75% ಅರ್ಹತೆ, ಹಾಲ್ ಟಿಕೆಟ್ ಮತ್ತು ಫಲಿತಾಂಶ",
+  "Lecturer/Professor Details": "ಉಪನ್ಯಾಸಕ/ಪ್ರಾಧ್ಯಾಪಕ ವಿವರಗಳು",
+  "Lecturers, professors & department profiles": "ಉಪನ್ಯಾಸಕರು, ಪ್ರಾಧ್ಯಾಪಕರು ಮತ್ತು ವಿಭಾಗ ವಿವರಗಳು",
+  "Add Lecturer/Professor": "ಉಪನ್ಯಾಸಕ/ಪ್ರಾಧ್ಯಾಪಕ ಸೇರಿಸಿ",
+  "Import Students": "ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಆಮದು ಮಾಡಿ",
+  "Import Students — Word, PDF, Excel & CSV": "ವಿದ್ಯಾರ್ಥಿಗಳ ಆಮದು — ವರ್ಡ್, ಪಿಡಿಎಫ್, ಎಕ್ಸೆಲ್ ಮತ್ತು ಸಿಎಸ್‌ವಿ"
 },
   };
 

@@ -5,6 +5,9 @@ import csv
 import io
 import re
 import json
+import base64
+import zipfile
+import xml.etree.ElementTree as ET
 import hashlib
 import hmac
 import secrets
@@ -1261,6 +1264,90 @@ def normalize_role_permissions(raw: Optional[dict]) -> dict:
 
 ALLOWED_EDUCATION_LEVELS = ("K10_SCHOOL", "PU_COLLEGE", "DEGREE_COLLEGE", "COMPOSITE")
 
+_PU_NAME_RE = re.compile(
+    r"\b(pu\s*college|p\.u\.?\s*college|puc|pre[- ]?university|junior\s*college|independent\s*pu)\b",
+    re.IGNORECASE,
+)
+_DEGREE_NAME_RE = re.compile(
+    r"\b(degree\s*college|first\s*grade\s*college|fgc|arts\s*(?:&|and)\s*science\s*college|"
+    r"commerce\s*college|science\s*college|engineering\s*college|institute\s*of\s*technology|"
+    r"polytechnic|university|ug\s*college|pg\s*college|b\.?sc|b\.?com|bca|bba|b\.?tech)\b",
+    re.IGNORECASE,
+)
+_COMPOSITE_NAME_RE = re.compile(
+    r"\b(pu\s*(?:&|and)\s*degree|puc\s*(?:&|and)\s*degree|composite\s*(?:pu|college|campus)|"
+    r"school\s*(?:&|and)\s*(?:pu|college))\b",
+    re.IGNORECASE,
+)
+
+
+def infer_education_level(
+    name: str = "",
+    short_name: str = "",
+    explicit_level: Optional[str] = None,
+    feature_access: Optional[dict] = None,
+    allow_explicit_k10: bool = False,
+) -> str:
+    """
+    Automatically distinguish K-10 School, PU College, Degree College, and Composite Campus
+    for both existing and newly added institutions.
+    """
+    exp = str(explicit_level or "").strip().upper()
+    if exp in ("PU_COLLEGE", "DEGREE_COLLEGE", "COMPOSITE"):
+        return exp
+
+    mods = (feature_access.get("modules") if isinstance(feature_access, dict) else None) or {}
+    has_pu_flag = bool(mods.get("pu_college"))
+    has_deg_flag = bool(mods.get("degree_college"))
+
+    if has_pu_flag and has_deg_flag:
+        return "COMPOSITE"
+    if has_pu_flag:
+        return "PU_COLLEGE"
+    if has_deg_flag:
+        return "DEGREE_COLLEGE"
+
+    if allow_explicit_k10 and exp == "K10_SCHOOL":
+        return "K10_SCHOOL"
+
+    combined = f"{name or ''} {short_name or ''}".strip()
+    if _COMPOSITE_NAME_RE.search(combined):
+        return "COMPOSITE"
+    has_pu_name = bool(_PU_NAME_RE.search(combined))
+    has_deg_name = bool(_DEGREE_NAME_RE.search(combined))
+    if has_pu_name and has_deg_name:
+        return "COMPOSITE"
+    if has_pu_name:
+        return "PU_COLLEGE"
+    if has_deg_name:
+        return "DEGREE_COLLEGE"
+    return "K10_SCHOOL"
+
+
+def get_institution_faculty_labels(education_level: str) -> dict:
+    el = str(education_level or "K10_SCHOOL").strip().upper()
+    if el in ("PU_COLLEGE", "DEGREE_COLLEGE"):
+        return {
+            "is_college": True,
+            "faculty_label": "Lecturer/Professor",
+            "faculty_plural": "Lecturers/Professors",
+            "faculty_details_title": "Lecturer/Professor Details",
+        }
+    if el == "COMPOSITE":
+        return {
+            "is_college": True,
+            "faculty_label": "Teacher / Lecturer",
+            "faculty_plural": "Teachers / Lecturers",
+            "faculty_details_title": "Teacher & Lecturer Details",
+        }
+    return {
+        "is_college": False,
+        "faculty_label": "Teacher",
+        "faculty_plural": "Teachers",
+        "faculty_details_title": "Teacher Details",
+    }
+
+
 COLLEGE_FEATURE_KEYS = ("pu_college", "degree_college", "college_academics", "college_compliance")
 
 
@@ -2048,8 +2135,15 @@ def serialize_school_row(row, stats: Optional[dict] = None):
     d["login_urls"] = build_school_login_urls(d["slug"])
     d["status"] = (d.get("status") or "ACTIVE").upper()
     d["is_default"] = bool(d.get("is_default"))
-    el = str(d.get("education_level") or "K10_SCHOOL").strip().upper()
-    d["education_level"] = el if el in ALLOWED_EDUCATION_LEVELS else "K10_SCHOOL" 
+    el = infer_education_level(
+        d.get("name") or "",
+        d.get("short_name") or "",
+        explicit_level=d.get("education_level"),
+        feature_access=d["feature_access"],
+        allow_explicit_k10=True,
+    )
+    d["education_level"] = el if el in ALLOWED_EDUCATION_LEVELS else "K10_SCHOOL"
+    d.update(get_institution_faculty_labels(d["education_level"]))
     if stats is not None:
         d["stats"] = stats
     return d
@@ -3291,23 +3385,32 @@ def _run_init_db_once(cur):
             "ON college_academic_records (school_id, grade);"
         )
 
-        # Auto-tag existing PU/Degree named colleges BEFORE syncing class structure
-        cur.execute("SELECT id, name, education_level, feature_access FROM schools;")
+        # Auto-detect & align existing PU / Degree / Composite institutions BEFORE syncing class structure
+        cur.execute("SELECT id, name, short_name, education_level, feature_access FROM schools;")
         for _sc in cur.fetchall():
-            _nm = (_sc.get("name") or "").lower()
-            _el = (_sc.get("education_level") or "K10_SCHOOL").upper()
+            _cur_el = str(_sc.get("education_level") or "K10_SCHOOL").strip().upper()
             _fa = normalize_feature_access(_sc.get("feature_access"))
-            if _el == "K10_SCHOOL" and not any(_fa["modules"].get(k) for k in COLLEGE_FEATURE_KEYS):
-                if re.search(r"\b(pu\s*college|puc|pre[- ]?university)\b", _nm):
-                    _fa["modules"]["pu_college"] = True
-                    _fa["modules"]["college_academics"] = True
-                    _fa["modules"]["college_compliance"] = True
-                    cur.execute("UPDATE schools SET education_level = 'PU_COLLEGE', feature_access = %s WHERE id = %s;", (Json(_fa), _sc["id"]))
-                elif re.search(r"\b(degree\s*college|university|b\.?sc|b\.?com|bca|bba|engineering\s*college)\b", _nm):
-                    _fa["modules"]["degree_college"] = True
-                    _fa["modules"]["college_academics"] = True
-                    _fa["modules"]["college_compliance"] = True
-                    cur.execute("UPDATE schools SET education_level = 'DEGREE_COLLEGE', feature_access = %s WHERE id = %s;", (Json(_fa), _sc["id"]))
+            _inferred = infer_education_level(
+                _sc.get("name") or "",
+                _sc.get("short_name") or "",
+                explicit_level=_cur_el,
+                feature_access=_fa,
+                allow_explicit_k10=False,
+            )
+            _changed = False
+            if _inferred != _cur_el:
+                _cur_el = _inferred
+                _changed = True
+            if _cur_el in ("PU_COLLEGE", "DEGREE_COLLEGE", "COMPOSITE") and not any(_fa["modules"].get(k) for k in COLLEGE_FEATURE_KEYS):
+                _def_fa = _default_feature_access_for_level(_cur_el)
+                for _ck in COLLEGE_FEATURE_KEYS:
+                    _fa["modules"][_ck] = _def_fa["modules"][_ck]
+                _changed = True
+            if _changed:
+                cur.execute(
+                    "UPDATE schools SET education_level = %s, feature_access = %s WHERE id = %s;",
+                    (_cur_el, Json(_fa), _sc["id"]),
+                )
 
         # Sync class/section structure per institution type (without re-seeding deleted exams or calendar events)
         cur.execute("SELECT id, short_name, school_type, education_level FROM schools;")
@@ -3981,8 +4084,510 @@ class SeedScheduleRequest(BaseModel):
 class BulkCsvImportPayload(BaseModel):
     school_id: Optional[int] = None
     default_grade: Optional[str] = "5-A"
-    csv_text: str
+    csv_text: Optional[str] = ""
+    file_name: Optional[str] = ""
+    file_base64: Optional[str] = ""
     update_existing: bool = False
+
+
+MAX_DOC_IMPORT_BYTES = 8 * 1024 * 1024  # 8 MB for Word / PDF / Excel / CSV
+
+STUDENT_KNOWN_HEADERS = {
+    "full_name", "student_name", "name", "candidate_name", "pupil_name", "learner_name",
+    "student", "name_of_student", "name_of_the_student", "student_full_name",
+    "roll_no", "roll", "roll_number", "rollno", "reg_no", "register_no", "register_number",
+    "registration_no", "usn", "admission_no", "sl_no", "sr_no", "s_no", "serial_no",
+    "grade", "class", "class_section", "section_label", "batch", "pu_class", "puc_class",
+    "program", "semester", "course_batch", "class_batch", "section",
+    "dob", "date_of_birth", "dob_ddmmyyyy", "birth_date", "admission_date", "joining_date",
+    "father_name", "father", "father_phone", "father_mobile", "father_occupation",
+    "mother_name", "mother", "mother_phone", "mother_mobile", "mother_occupation",
+    "guardian_name", "guardian", "guardian_relation", "guardian_phone", "guardian_mobile",
+    "parent_name", "parent_phone", "phone", "mobile", "contact", "contact_no", "phone_number",
+    "email", "student_email", "login_email", "parent_email", "guardian_email",
+    "address", "address_line1", "address_1", "address_line2", "address_2",
+    "city", "town", "state", "pincode", "pin", "pin_code", "postal_code",
+    "commute_mode", "transport", "transport_mode", "commute_details", "bus_route",
+    "second_language", "lang2", "open_elective", "elective", "skill_course",
+    "mentor_name", "mentor", "exam_prep_track", "prep_track", "project_title",
+    "internship_org", "placement_status", "stream", "combination",
+}
+
+_NOISE_NAME_RE = re.compile(
+    r"^(?:page\s*\d+|student\s*(?:list|roster|details|directory|import|master)|"
+    r"class\s+\d|std\.?\s*\d|1st\s+puc|2nd\s+puc|semester\s+\d|academic\s+year|"
+    r"principal\s*signature|signature|date\s*:|total\s*(?:students)?\s*:|"
+    r"sl\.?\s*no\.?$|sr\.?\s*no\.?$|s\.?\s*no\.?$|roll\s*no\.?$|full\s*name$|student\s*name$|name$)",
+    re.IGNORECASE,
+)
+
+
+def _cell_to_str(val) -> str:
+    if val is None:
+        return ""
+    if isinstance(val, datetime):
+        return val.strftime("%Y-%m-%d")
+    if hasattr(val, "strftime") and not isinstance(val, str):
+        try:
+            return val.strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    if isinstance(val, float) and val.is_integer():
+        return str(int(val))
+    return " ".join(str(val).replace("\xa0", " ").split())
+
+
+def _is_header_row(cells: list[str]) -> bool:
+    norm = [_normalize_csv_header(c) for c in cells if str(c or "").strip()]
+    if not norm:
+        return False
+    hits = sum(1 for h in norm if h in STUDENT_KNOWN_HEADERS)
+    if hits >= 2:
+        return True
+    if len(norm) == 1 and norm[0] in ("full_name", "student_name", "name", "candidate_name", "name_of_student", "name_of_the_student", "student_full_name"):
+        return True
+    return False
+
+
+def _clean_list_line_to_student(line: str) -> Optional[dict]:
+    """Convert a plain or numbered text line (from Word/PDF/CSV/TXT) into a student dict."""
+    s = " ".join(str(line or "").replace("\xa0", " ").split()).strip()
+    if not s or len(s) < 2:
+        return None
+    if _NOISE_NAME_RE.match(s):
+        return None
+    s = re.sub(r"^[•●▪◦\-*>]+\s*", "", s).strip()
+    if not s:
+        return None
+
+    if re.search(r"\b(?:name|student)\s*[:=]", s, re.IGNORECASE):
+        rec = {}
+        parts = re.split(r"[|;,]+", s)
+        for p in parts:
+            if ":" in p or "=" in p:
+                k, v = re.split(r"[:=]", p, maxsplit=1)
+                nk = _normalize_csv_header(k)
+                if nk in STUDENT_KNOWN_HEADERS and v.strip():
+                    rec[nk] = v.strip()
+        if rec.get("full_name") or rec.get("student_name") or rec.get("name"):
+            return rec
+
+    for sep in ("\t", "|", ","):
+        if sep in s:
+            cols = [c.strip() for c in s.split(sep)]
+            non_empty = [c for c in cols if c]
+            if len(non_empty) >= 2:
+                first, second = non_empty[0], non_empty[1]
+                if re.fullmatch(r"[A-Za-z0-9\-/]{1,12}\.?", first) and re.search(r"[A-Za-z]{2,}", second) and not _NOISE_NAME_RE.match(second):
+                    rec = {"full_name": second}
+                    clean_r = first.rstrip(".")
+                    if not re.fullmatch(r"\d{1,3}", clean_r) or len(clean_r) >= 2:
+                        rec["roll_no"] = clean_r[:10]
+                    for extra in non_empty[2:]:
+                        dig = re.sub(r"\D+", "", extra)
+                        if "@" in extra:
+                            rec.setdefault("email", extra)
+                        elif len(dig) == 10:
+                            rec.setdefault("parent_phone", dig)
+                        elif re.fullmatch(r"\d{1,2}-[A-Za-z0-9 ]+", extra) or re.match(r"^(?:1st|2nd)\s+PUC|^(?:B\.?Sc|B\.?Com|BCA|BBA|B\.?A\.?)", extra, re.I):
+                            rec.setdefault("grade", extra)
+                    return rec
+                if re.search(r"[A-Za-z]{2,}", first) and not _NOISE_NAME_RE.match(first):
+                    rec = {"full_name": first}
+                    for extra in non_empty[1:]:
+                        dig = re.sub(r"\D+", "", extra)
+                        if "@" in extra:
+                            rec.setdefault("email", extra)
+                        elif len(dig) == 10:
+                            rec.setdefault("parent_phone", dig)
+                        elif re.fullmatch(r"\d{1,2}-[A-Za-z0-9 ]+", extra) or re.match(r"^(?:1st|2nd)\s+PUC|^(?:B\.?Sc|B\.?Com|BCA|BBA|B\.?A\.?)", extra, re.I):
+                            rec.setdefault("grade", extra)
+                    return rec
+
+    roll_hint = ""
+    m_num = re.match(r"^([A-Za-z0-9\-]{1,12})[.)\-:]\s+(.+)$", s)
+    if m_num:
+        prefix, rest = m_num.group(1).strip(), m_num.group(2).strip()
+        if re.search(r"[A-Za-z]{2,}", rest):
+            s = rest
+            if re.search(r"[A-Za-z]", prefix):
+                roll_hint = prefix[:10]
+    else:
+        m_sp = re.match(r"^(\d{1,3})\s+([A-Za-z][A-Za-z .'-]{1,})$", s)
+        if m_sp:
+            s = m_sp.group(2).strip()
+
+    phone_hint = ""
+    m_ph = re.search(r"\b(\d{10})\b", s)
+    if m_ph:
+        phone_hint = m_ph.group(1)
+        s = re.sub(r"\b\d{10}\b", "", s).strip(" -|,;:")
+
+    if len(s) < 2 or not re.search(r"[A-Za-z]{2,}", s) or _NOISE_NAME_RE.match(s):
+        return None
+    if len(s) > 120:
+        return None
+    rec = {"full_name": s}
+    if roll_hint:
+        rec["roll_no"] = roll_hint
+    if phone_hint:
+        rec["parent_phone"] = phone_hint
+    return rec
+
+
+def _matrix_to_student_rows(matrix: list[list[str]]) -> tuple[list[str], list[tuple[int, dict]]]:
+    """Convert any 2D cell matrix (from Excel, Word table, PDF table, or CSV) into normalized student rows."""
+    cleaned_matrix: list[tuple[int, list[str]]] = []
+    for idx, raw_r in enumerate(matrix, start=1):
+        cells = [_cell_to_str(c) for c in (raw_r or [])]
+        if any(cells):
+            cleaned_matrix.append((idx, cells))
+    if not cleaned_matrix:
+        return [], []
+
+    header_pos = None
+    for pos in range(min(6, len(cleaned_matrix))):
+        if _is_header_row(cleaned_matrix[pos][1]):
+            header_pos = pos
+            break
+
+    if header_pos is not None:
+        raw_headers = cleaned_matrix[header_pos][1]
+        norm_headers = [_normalize_csv_header(h) for h in raw_headers]
+        rows_out: list[tuple[int, dict]] = []
+        for orig_idx, cells in cleaned_matrix[header_pos + 1:]:
+            if _is_header_row(cells):
+                continue
+            d: dict[str, str] = {}
+            for ci, nk in enumerate(norm_headers):
+                if not nk or ci >= len(cells):
+                    continue
+                val = cells[ci].strip()
+                if val and (nk not in d or not d[nk]):
+                    d[nk] = val
+            if d:
+                rows_out.append((orig_idx, d))
+                if len(rows_out) >= MAX_CSV_IMPORT_ROWS:
+                    break
+        return [h for h in norm_headers if h], rows_out
+
+    rows_out = []
+    for orig_idx, cells in cleaned_matrix:
+        non_empty = [c for c in cells if c]
+        if not non_empty:
+            continue
+        if len(non_empty) == 1:
+            rec = _clean_list_line_to_student(non_empty[0])
+        else:
+            rec = _clean_list_line_to_student("\t".join(non_empty))
+        if rec:
+            rows_out.append((orig_idx, rec))
+            if len(rows_out) >= MAX_CSV_IMPORT_ROWS:
+                break
+    headers_seen = []
+    for _, rd in rows_out[:20]:
+        for k in rd.keys():
+            if k not in headers_seen:
+                headers_seen.append(k)
+    return headers_seen or ["full_name"], rows_out
+
+
+def _parse_xlsx_bytes(raw_bytes: bytes) -> list[list[str]]:
+    """Parse .xlsx using openpyxl if installed, else pure-Python stdlib ZIP+XML fallback."""
+    try:
+        import openpyxl  # type: ignore
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
+        try:
+            for ws in wb.worksheets:
+                mat = [[_cell_to_str(c) for c in row] for row in ws.iter_rows(values_only=True)]
+                if any(any(r) for r in mat):
+                    return mat
+            return []
+        finally:
+            wb.close()
+    except ImportError:
+        pass
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read Excel (.xlsx) workbook: {str(exc)[:160]}")
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            shared_strings: list[str] = []
+            if "xl/sharedStrings.xml" in zf.namelist():
+                ss_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                for si in ss_root.iter():
+                    if si.tag.endswith("}si") or si.tag == "si":
+                        txt = "".join(t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        shared_strings.append(txt)
+            sheet_names = sorted(n for n in zf.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+            if not sheet_names:
+                return []
+            ws_root = ET.fromstring(zf.read(sheet_names[0]))
+            mat: list[list[str]] = []
+
+            def _col_to_idx(ref: str) -> int:
+                letters = re.match(r"^([A-Za-z]+)", ref or "")
+                if not letters:
+                    return -1
+                idx = 0
+                for ch in letters.group(1).upper():
+                    idx = idx * 26 + (ord(ch) - ord("A") + 1)
+                return idx - 1
+
+            for row_el in ws_root.iter():
+                if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+                    continue
+                row_vals: list[str] = []
+                for c_el in row_el:
+                    if not (c_el.tag.endswith("}c") or c_el.tag == "c"):
+                        continue
+                    c_idx = _col_to_idx(c_el.attrib.get("r", ""))
+                    c_type = c_el.attrib.get("t", "")
+                    val_txt = ""
+                    if c_type == "inlineStr":
+                        val_txt = "".join(t.text or "" for t in c_el.iter() if t.tag.endswith("}t") or t.tag == "t")
+                    else:
+                        v_el = next((ch for ch in c_el if ch.tag.endswith("}v") or ch.tag == "v"), None)
+                        if v_el is not None and v_el.text is not None:
+                            if c_type == "s":
+                                try:
+                                    val_txt = shared_strings[int(v_el.text)]
+                                except Exception:
+                                    val_txt = v_el.text
+                            else:
+                                val_txt = v_el.text
+                    if c_idx >= 0:
+                        while len(row_vals) <= c_idx:
+                            row_vals.append("")
+                        row_vals[c_idx] = _cell_to_str(val_txt)
+                    else:
+                        row_vals.append(_cell_to_str(val_txt))
+                if any(row_vals):
+                    mat.append(row_vals)
+            return mat
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="Invalid Excel file. Please upload a valid .xlsx file (or save legacy .xls as .xlsx / .csv).")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to parse Excel workbook: {str(exc)[:160]}")
+
+
+def _parse_docx_bytes(raw_bytes: bytes) -> tuple[list[list[str]], list[str]]:
+    """Parse Word (.docx) tables and paragraphs using python-docx if installed, else stdlib ZIP+XML fallback."""
+    table_rows: list[list[str]] = []
+    para_lines: list[str] = []
+    try:
+        import docx  # type: ignore
+        doc = docx.Document(io.BytesIO(raw_bytes))
+        for tbl in doc.tables:
+            for row in tbl.rows:
+                cells = [_cell_to_str(cell.text) for cell in row.cells]
+                if any(cells):
+                    table_rows.append(cells)
+        for p in doc.paragraphs:
+            t = _cell_to_str(p.text)
+            if t:
+                para_lines.append(t)
+        return table_rows, para_lines
+    except ImportError:
+        pass
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read Word (.docx) document: {str(exc)[:160]}")
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            if "word/document.xml" not in zf.namelist():
+                raise HTTPException(status_code=400, detail="Invalid Word (.docx) file: missing document content.")
+            root = ET.fromstring(zf.read("word/document.xml"))
+            ns_w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+            def _extract_p_text(p_el) -> str:
+                return _cell_to_str("".join(t.text or "" for t in p_el.iter(f"{ns_w}t")))
+
+            body = root.find(f"{ns_w}body")
+            if body is not None:
+                for child in body:
+                    if child.tag == f"{ns_w}tbl":
+                        for tr in child.findall(f"{ns_w}tr"):
+                            cells = []
+                            for tc in tr.findall(f"{ns_w}tc"):
+                                txt = " ".join(filter(None, (_extract_p_text(p) for p in tc.findall(f"{ns_w}p"))))
+                                cells.append(_cell_to_str(txt))
+                            if any(cells):
+                                table_rows.append(cells)
+                    elif child.tag == f"{ns_w}p":
+                        txt = _extract_p_text(child)
+                        if txt:
+                            para_lines.append(txt)
+            return table_rows, para_lines
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile:
+        raise HTTPException(status_code=400, detail="Invalid Word file. Please upload a .docx file (legacy .doc files should be saved as .docx).")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to parse Word document: {str(exc)[:160]}")
+
+
+def _parse_pdf_bytes(raw_bytes: bytes) -> tuple[list[list[str]], list[str]]:
+    """Extract tables and text lines from a PDF using pdfplumber -> pypdf fallback."""
+    table_rows: list[list[str]] = []
+    text_lines: list[str] = []
+
+    try:
+        import pdfplumber  # type: ignore
+        with pdfplumber.open(io.BytesIO(raw_bytes)) as pdf:
+            for page in pdf.pages:
+                for tbl in (page.extract_tables() or []):
+                    for row in (tbl or []):
+                        cells = [_cell_to_str(c) for c in (row or [])]
+                        if any(cells):
+                            table_rows.append(cells)
+                txt = page.extract_text() or ""
+                for ln in txt.splitlines():
+                    cl = _cell_to_str(ln)
+                    if cl:
+                        text_lines.append(cl)
+        return table_rows, text_lines
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    try:
+        from pypdf import PdfReader  # type: ignore
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        for page in reader.pages:
+            txt = page.extract_text() or ""
+            for ln in txt.splitlines():
+                cl = _cell_to_str(ln)
+                if cl:
+                    text_lines.append(cl)
+        return table_rows, text_lines
+    except ImportError:
+        raise HTTPException(
+            status_code=500,
+            detail="PDF parser library (pypdf / pdfplumber) is not installed on this server. Run: pip install -r backend/requirements.txt",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read PDF file: {str(exc)[:160]}")
+
+
+def _extract_student_rows_from_input(
+    csv_text: Optional[str] = "",
+    file_name: Optional[str] = "",
+    file_base64: Optional[str] = "",
+) -> tuple[str, list[str], list[tuple[int, dict]]]:
+    """
+    Unified student extractor supporting:
+      - Word documents (.docx) — tables & numbered/plain name lists
+      - PDF files (.pdf)       — tables & text lists
+      - Excel files (.xlsx)    — structured sheets & single-column name lists
+      - CSV / TXT files or pasted text — structured CSV or plain line-by-line name lists
+    """
+    fname = (file_name or "").strip()
+    ext = os.path.splitext(fname.lower())[1] if fname else ""
+
+    if file_base64 and str(file_base64).strip():
+        b64_str = str(file_base64).strip()
+        if "," in b64_str and b64_str.lower().startswith("data:"):
+            b64_str = b64_str.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(b64_str, validate=False)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid base64 file payload.")
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        if len(raw_bytes) > MAX_DOC_IMPORT_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file is too large (max 8 MB).")
+
+        if ext == ".doc":
+            raise HTTPException(status_code=400, detail="Legacy .doc format is not supported directly. Please save as .docx in Word and upload again.")
+        if ext == ".xls":
+            if raw_bytes[:2] == b"PK":
+                ext = ".xlsx"
+            else:
+                try:
+                    import xlrd  # type: ignore
+                    wb = xlrd.open_workbook(file_contents=raw_bytes)
+                    sh = wb.sheet_by_index(0)
+                    mat = [[_cell_to_str(sh.cell_value(r, c)) for c in range(sh.ncols)] for r in range(sh.nrows)]
+                    hdrs, rows = _matrix_to_student_rows(mat)
+                    if not rows:
+                        raise HTTPException(status_code=400, detail="No student records found in Excel (.xls) file.")
+                    return "EXCEL (.xls)", hdrs, rows
+                except ImportError:
+                    raise HTTPException(status_code=400, detail="Please save legacy .xls files as .xlsx (Excel Workbook) or .csv and upload again.")
+
+        if ext == ".xlsx":
+            mat = _parse_xlsx_bytes(raw_bytes)
+            hdrs, rows = _matrix_to_student_rows(mat)
+            if not rows:
+                raise HTTPException(status_code=400, detail="No student names or rows found in the Excel (.xlsx) workbook.")
+            return "EXCEL (.xlsx)", hdrs, rows
+
+        if ext == ".docx":
+            tbl_rows, para_lines = _parse_docx_bytes(raw_bytes)
+            hdrs, rows = _matrix_to_student_rows(tbl_rows) if tbl_rows else ([], [])
+            if not rows and para_lines:
+                line_mat = [[ln] for ln in para_lines]
+                hdrs, rows = _matrix_to_student_rows(line_mat)
+            if not rows:
+                raise HTTPException(status_code=400, detail="No student names found in the Word (.docx) document.")
+            return "WORD (.docx)", hdrs, rows
+
+        if ext == ".pdf":
+            tbl_rows, text_lines = _parse_pdf_bytes(raw_bytes)
+            hdrs, rows = _matrix_to_student_rows(tbl_rows) if tbl_rows else ([], [])
+            if not rows and text_lines:
+                split_mat = []
+                for ln in text_lines:
+                    if "\t" in ln:
+                        split_mat.append(ln.split("\t"))
+                    elif "|" in ln:
+                        split_mat.append(ln.split("|"))
+                    elif "," in ln:
+                        split_mat.append(next(csv.reader([ln])))
+                    else:
+                        split_mat.append([ln])
+                hdrs, rows = _matrix_to_student_rows(split_mat)
+            if not rows:
+                raise HTTPException(status_code=400, detail="No readable student names found in the PDF. Ensure the PDF contains selectable text or tables (not a blank scanned image).")
+            return "PDF (.pdf)", hdrs, rows
+
+        try:
+            csv_text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            csv_text = raw_bytes.decode("latin-1", errors="ignore")
+
+    raw_txt = str(csv_text or "").lstrip("\ufeff")
+    if not raw_txt.strip():
+        raise HTTPException(status_code=400, detail="Upload a Word (.docx), PDF (.pdf), Excel (.xlsx), or CSV file, or paste student names / CSV rows.")
+    if len(raw_txt.encode("utf-8")) > MAX_CSV_IMPORT_BYTES:
+        raise HTTPException(status_code=413, detail="Pasted text is too large (max 2 MB).")
+
+    parsed_mat = [row for row in csv.reader(io.StringIO(raw_txt)) if any(str(c or "").strip() for c in row)]
+    hdrs, rows = _matrix_to_student_rows(parsed_mat)
+    if not rows:
+        raise HTTPException(status_code=400, detail="No valid student rows found. Make sure each row includes at least the student's Full Name.")
+    fmt_label = f"CSV ({fname})" if fname else "CSV / Text"
+    return fmt_label, hdrs, rows
+
+
+def _next_auto_roll_no(existing_rolls: set[str], grade_counters: dict[str, int], grade: str) -> str:
+    """Allocate the next collision-free zero-padded sequential roll number for a class/batch."""
+    if grade not in grade_counters:
+        max_n = 0
+        for r in existing_rolls:
+            m = re.fullmatch(r"0*(\d+)", str(r or "").strip())
+            if m:
+                max_n = max(max_n, int(m.group(1)))
+        grade_counters[grade] = max_n + 1
+    while True:
+        cand_num = grade_counters[grade]
+        grade_counters[grade] = cand_num + 1
+        cand = f"{cand_num:02d}"
+        if cand.lower() not in existing_rolls:
+            existing_rolls.add(cand.lower())
+            return cand
 
 
 MAX_CSV_IMPORT_BYTES = 2 * 1024 * 1024  # 2 MB
@@ -6636,38 +7241,84 @@ def list_students(
 
 
 @app.get("/api/v1/students/import-template.csv")
-def download_students_import_template():
-    """Download ready-to-fill CSV template for bulk student import."""
+def download_students_import_template(school_id: Optional[int] = None):
+    """Download ready-to-fill institution-tailored CSV template for student import (only full_name is required)."""
+    ed_level = "K10_SCHOOL"
+    sample_grade = "5-A"
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = school_id if school_id is not None else default_school_id(cur)
+        if sid is not None:
+            ed_level = _get_school_education_level(cur, sid)
+            cur.execute("SELECT label FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC LIMIT 1;", (sid,))
+            r = cur.fetchone()
+            if r and r.get("label"):
+                sample_grade = r["label"]
+    finally:
+        cur.close()
+        conn.close()
+
     buf = io.StringIO()
     buf.write("\ufeff")
     writer = csv.writer(buf)
-    writer.writerow([
-        "roll_no", "full_name", "grade", "admission_date", "dob",
-        "father_name", "father_phone", "father_occupation",
-        "mother_name", "mother_phone", "mother_occupation",
-        "guardian_name", "guardian_relation", "guardian_phone",
-        "email", "parent_email",
-        "address_line1", "address_line2", "city", "state", "pincode",
-        "commute_mode", "commute_details",
-    ])
-    writer.writerow([
-        "01", "Aarav Sharma", "5-A", "2026-06-01", "15082016",
-        "Rajesh Sharma", "9845011201", "Engineer",
-        "Priya Sharma", "9845011202", "Teacher",
-        "", "", "",
-        "", "rajesh.sharma@example.com",
-        "12 MG Road", "Benson Town", "Bengaluru", "Karnataka", "560046",
-        "School Bus", "Route 2 - Benson Town Stop",
-    ])
-    writer.writerow([
-        "02", "Ananya Gowda", "5-A", "2026-06-01", "22112015",
-        "Mahesh Gowda", "9845011203", "Business",
-        "Lakshmi Gowda", "9845011204", "Homemaker",
-        "", "", "",
-        "", "mahesh.gowda@example.com",
-        "44 Indiranagar 2nd Stage", "", "Bengaluru", "Karnataka", "560038",
-        "Walk", "Parent Pickup",
-    ])
+    if ed_level == "PU_COLLEGE":
+        writer.writerow([
+            "full_name", "roll_no", "grade", "second_language", "exam_prep_track",
+            "dob", "father_name", "father_phone", "mother_name", "mother_phone",
+            "email", "parent_email", "city", "pincode",
+        ])
+        writer.writerow([
+            "Aarav Sharma", "", sample_grade, "Kannada", "KCET / NEET",
+            "15082009", "Rajesh Sharma", "9845011201", "Priya Sharma", "9845011202",
+            "", "rajesh.sharma@example.com", "Bengaluru", "560046",
+        ])
+        writer.writerow([
+            "Ananya Gowda", "", sample_grade, "Hindi", "JEE / Board Focus",
+            "22112009", "Mahesh Gowda", "9845011203", "Lakshmi Gowda", "9845011204",
+            "", "mahesh.gowda@example.com", "Bengaluru", "560038",
+        ])
+    elif ed_level == "DEGREE_COLLEGE":
+        writer.writerow([
+            "full_name", "roll_no", "grade", "open_elective", "skill_course", "mentor_name",
+            "dob", "father_name", "father_phone", "email", "parent_email", "city", "pincode",
+        ])
+        writer.writerow([
+            "Aarav Sharma", "", sample_grade, "Data Literacy", "Python Lab", "Prof. Meenakshi Rao",
+            "15082006", "Rajesh Sharma", "9845011201", "", "rajesh.sharma@example.com", "Bengaluru", "560046",
+        ])
+        writer.writerow([
+            "Ananya Gowda", "", sample_grade, "Financial Markets", "Digital Fluency", "Prof. Suresh Babu",
+            "22112006", "Mahesh Gowda", "9845011203", "", "mahesh.gowda@example.com", "Bengaluru", "560038",
+        ])
+    else:
+        writer.writerow([
+            "full_name", "roll_no", "grade", "admission_date", "dob",
+            "father_name", "father_phone", "father_occupation",
+            "mother_name", "mother_phone", "mother_occupation",
+            "guardian_name", "guardian_relation", "guardian_phone",
+            "email", "parent_email",
+            "address_line1", "address_line2", "city", "state", "pincode",
+            "commute_mode", "commute_details",
+        ])
+        writer.writerow([
+            "Aarav Sharma", "", sample_grade, "2026-06-01", "15082016",
+            "Rajesh Sharma", "9845011201", "Engineer",
+            "Priya Sharma", "9845011202", "Teacher",
+            "", "", "",
+            "", "rajesh.sharma@example.com",
+            "12 MG Road", "Benson Town", "Bengaluru", "Karnataka", "560046",
+            "School Bus", "Route 2 - Benson Town Stop",
+        ])
+        writer.writerow([
+            "Ananya Gowda", "", sample_grade, "2026-06-01", "22112015",
+            "Mahesh Gowda", "9845011203", "Business",
+            "Lakshmi Gowda", "9845011204", "Homemaker",
+            "", "", "",
+            "", "mahesh.gowda@example.com",
+            "44 Indiranagar 2nd Stage", "", "Bengaluru", "Karnataka", "560038",
+            "Walk", "Parent Pickup",
+        ])
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
@@ -6676,16 +7327,59 @@ def download_students_import_template():
     )
 
 
+@app.post("/api/v1/students/bulk-import/preview")
+def preview_bulk_import_students(
+    payload: BulkCsvImportPayload,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+):
+    """Parse Word (.docx), PDF (.pdf), Excel (.xlsx/.xls), or CSV and return a live preview before importing."""
+    enforce_school_scope(session, payload.school_id)
+    source_format, headers, rows = _extract_student_rows_from_input(
+        csv_text=payload.csv_text,
+        file_name=payload.file_name,
+        file_base64=payload.file_base64,
+    )
+    preview_rows = []
+    valid_count = 0
+    for row_num, r in rows:
+        full_name = clean_text(_pick_csv_val(r, ("full_name", "student_name", "name", "candidate_name", "pupil_name", "learner_name", "student", "name_of_student", "name_of_the_student", "student_full_name")), 120)
+        if len(full_name) >= 2:
+            valid_count += 1
+        if len(preview_rows) < 8:
+            preview_rows.append({
+                "row": row_num,
+                "full_name": full_name,
+                "roll_no": _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno", "reg_no", "register_no", "register_number", "registration_no", "usn", "admission_no"))[:10] or "(Auto)",
+                "grade": clean_text(_pick_csv_val(r, ("grade", "class", "class_section", "section_label", "batch", "pu_class", "puc_class", "program", "semester", "course_batch", "class_batch")) or (payload.default_grade or ""), 60),
+                "phone": _pick_csv_val(r, ("father_phone", "mother_phone", "guardian_phone", "parent_phone", "phone", "mobile", "contact", "contact_no")),
+                "email": _pick_csv_val(r, ("email", "student_email", "login_email", "parent_email")),
+            })
+    return {
+        "source_format": source_format,
+        "headers": headers,
+        "total_rows": len(rows),
+        "valid_rows": valid_count,
+        "preview": preview_rows,
+    }
+
+
 @app.post("/api/v1/students/bulk-import")
 def bulk_import_students(
     payload: BulkCsvImportPayload,
     session: dict = Depends(require_roles("admin", "management", "teacher")),
     x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
 ):
-    """Bulk import or upsert students from CSV text with row-level validation and partial acceptance."""
+    """
+    Universal student import supporting Word (.docx), PDF (.pdf), Excel (.xlsx/.xls), and CSV files.
+    ONLY the student's Full Name is required; roll numbers are auto-assigned sequentially when omitted.
+    Automatically applies institution-appropriate defaults for Schools, PU Colleges, and Degree Colleges.
+    """
     scoped_sid = enforce_school_scope(session, payload.school_id)
-    _, rows = _parse_bulk_csv(payload.csv_text)
-    fallback_grade = clean_text(payload.default_grade or "5-A", 40) or "5-A"
+    source_format, _, rows = _extract_student_rows_from_input(
+        csv_text=payload.csv_text,
+        file_name=payload.file_name,
+        file_base64=payload.file_base64,
+    )
 
     conn = get_conn()
     cur = conn.cursor()
@@ -6704,56 +7398,115 @@ def bulk_import_students(
         if not sc_row:
             raise HTTPException(status_code=404, detail="School not found")
         sc_dict = dict(sc_row)
+        ed_level = infer_education_level(
+            sc_dict.get("name") or "",
+            sc_dict.get("short_name") or "",
+            explicit_level=sc_dict.get("education_level"),
+            feature_access=sc_dict.get("feature_access"),
+            allow_explicit_k10=True,
+        )
+
+        cur.execute("SELECT * FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC;", (sid,))
+        school_classes = [dict(c) for c in cur.fetchall()]
+        class_by_label = {c["label"].strip().lower(): c for c in school_classes}
+        first_class_label = school_classes[0]["label"] if school_classes else ("1st PUC PCMB-A" if ed_level == "PU_COLLEGE" else ("B.Sc PMCs S1-A" if ed_level == "DEGREE_COLLEGE" else "5-A"))
+        fallback_grade = clean_text(payload.default_grade or first_class_label, 60) or first_class_label
+
+        cur.execute("SELECT grade, roll_no FROM students WHERE school_id = %s;", (sid,))
+        rolls_by_grade: dict[str, set[str]] = {}
+        for sr in cur.fetchall():
+            g_k = str(sr.get("grade") or "")
+            rolls_by_grade.setdefault(g_k, set()).add(str(sr.get("roll_no") or "").strip().lower())
+        grade_counters: dict[str, int] = {}
 
         for row_num, r in rows:
-            roll_no = _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno"))[:10]
-            full_name = clean_text(_pick_csv_val(r, ("full_name", "student_name", "name")), 120)
-            grade = clean_text(_pick_csv_val(r, ("grade", "class", "class_section", "section_label")) or fallback_grade, 40) or fallback_grade
+            full_name = clean_text(
+                _pick_csv_val(r, (
+                    "full_name", "student_name", "name", "candidate_name", "pupil_name",
+                    "learner_name", "student", "name_of_student", "name_of_the_student", "student_full_name",
+                )),
+                120,
+            )
+            explicit_roll = _pick_csv_val(r, (
+                "roll_no", "roll", "roll_number", "rollno", "reg_no", "register_no",
+                "register_number", "registration_no", "usn", "admission_no",
+            ))[:10]
+            raw_grade = clean_text(
+                _pick_csv_val(r, (
+                    "grade", "class", "class_section", "section_label", "batch",
+                    "pu_class", "puc_class", "program", "semester", "course_batch", "class_batch",
+                )) or fallback_grade,
+                60,
+            ) or fallback_grade
 
-            if not roll_no:
-                errors.append({"row": row_num, "identifier": full_name or f"Row {row_num}", "error": "Missing roll_no"})
-                continue
+            matched_cls = class_by_label.get(raw_grade.lower())
+            grade = matched_cls["label"] if matched_cls else raw_grade
+
             if len(full_name) < 2:
-                errors.append({"row": row_num, "identifier": f"Roll #{roll_no}", "error": "Missing or invalid full_name (min 2 chars)"})
+                errors.append({"row": row_num, "identifier": explicit_roll or f"Row {row_num}", "error": "Missing required Student Full Name (min 2 chars)"})
                 continue
 
             cur.execute("SAVEPOINT sp_stu_import;")
             try:
-                dob = _parse_csv_dob(_pick_csv_val(r, ("dob", "date_of_birth", "dob_ddmmyyyy", "birth_date")))
-                pincode = validate_pincode(_pick_csv_val(r, ("pincode", "pin", "pin_code", "postal_code")))
+                dob_raw = _pick_csv_val(r, ("dob", "date_of_birth", "dob_ddmmyyyy", "birth_date"))
+                dob = ""
+                if dob_raw:
+                    try:
+                        dob = _parse_csv_dob(dob_raw)
+                    except HTTPException:
+                        dob = ""
+
+                pin_raw = _pick_csv_val(r, ("pincode", "pin", "pin_code", "postal_code"))
+                pincode = ""
+                if pin_raw:
+                    try:
+                        pincode = validate_pincode(pin_raw)
+                    except HTTPException:
+                        pincode = ""
+
                 admission_date = clean_text(_pick_csv_val(r, ("admission_date", "joining_date", "admitted_on")), 20)
                 address_line1 = clean_text(_pick_csv_val(r, ("address_line1", "address_1", "address")), 200)
                 address_line2 = clean_text(_pick_csv_val(r, ("address_line2", "address_2")), 200)
                 city = clean_text(_pick_csv_val(r, ("city", "town")), 80)
                 state_name = clean_text(_pick_csv_val(r, ("state",)), 80)
                 father_name = clean_text(_pick_csv_val(r, ("father_name", "father")), 120)
-                father_phone = clean_phone(_pick_csv_val(r, ("father_phone", "father_mobile")))
+                father_phone = clean_phone(_pick_csv_val(r, ("father_phone", "father_mobile"))[:15])
                 father_occupation = clean_text(_pick_csv_val(r, ("father_occupation",)), 100)
                 mother_name = clean_text(_pick_csv_val(r, ("mother_name", "mother")), 120)
-                mother_phone = clean_phone(_pick_csv_val(r, ("mother_phone", "mother_mobile")))
+                mother_phone = clean_phone(_pick_csv_val(r, ("mother_phone", "mother_mobile"))[:15])
                 mother_occupation = clean_text(_pick_csv_val(r, ("mother_occupation",)), 100)
                 guardian_name = clean_text(_pick_csv_val(r, ("guardian_name", "guardian")), 120)
                 guardian_relation = clean_text(_pick_csv_val(r, ("guardian_relation", "relation")), 60)
-                guardian_phone = clean_phone(_pick_csv_val(r, ("guardian_phone", "guardian_mobile")))
+                guardian_phone = clean_phone(_pick_csv_val(r, ("guardian_phone", "guardian_mobile"))[:15])
                 stu_email = clean_text(_pick_csv_val(r, ("email", "student_email", "login_email")), 160).lower()
                 parent_email = clean_text(_pick_csv_val(r, ("parent_email", "guardian_email")), 160).lower()
                 commute_mode = clean_text(_pick_csv_val(r, ("commute_mode", "transport", "transport_mode")), 60)
                 commute_details = clean_text(_pick_csv_val(r, ("commute_details", "route", "bus_route")), 240)
-                raw_parent_phone = clean_phone(_pick_csv_val(r, ("parent_phone", "phone", "mobile")))
+                raw_parent_phone = clean_phone(_pick_csv_val(r, ("parent_phone", "phone", "mobile", "contact", "contact_no", "phone_number"))[:15])
                 primary_phone = raw_parent_phone or father_phone or mother_phone or guardian_phone or ""
                 primary_parent = clean_text(_pick_csv_val(r, ("parent_name",)), 120) or father_name or mother_name or guardian_name or None
 
-                _ensure_class_for_grade_label(cur, sid, grade)
+                if ed_level in ("K10_SCHOOL", "COMPOSITE"):
+                    _ensure_class_for_grade_label(cur, sid, grade)
 
-                cur.execute(
-                    "SELECT id FROM students WHERE school_id = %s AND grade = %s AND roll_no = %s LIMIT 1;",
-                    (sid, grade, roll_no),
-                )
-                existing = cur.fetchone()
+                existing = None
+                if explicit_roll:
+                    cur.execute(
+                        "SELECT id, roll_no FROM students WHERE school_id = %s AND grade = %s AND LOWER(roll_no) = LOWER(%s) LIMIT 1;",
+                        (sid, grade, explicit_roll),
+                    )
+                    existing = cur.fetchone()
+                elif payload.update_existing:
+                    cur.execute(
+                        "SELECT id, roll_no FROM students WHERE school_id = %s AND grade = %s AND LOWER(full_name) = LOWER(%s) LIMIT 1;",
+                        (sid, grade, full_name),
+                    )
+                    existing = cur.fetchone()
+
                 if existing:
                     if not payload.update_existing:
                         skipped_cnt += 1
-                        errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": "Duplicate roll number in class (skipped)"})
+                        errors.append({"row": row_num, "identifier": f"{grade} #{explicit_roll} ({full_name})", "error": "Duplicate roll number in class/batch (skipped)"})
                         cur.execute("RELEASE SAVEPOINT sp_stu_import;")
                         continue
                     cur.execute(
@@ -6800,6 +7553,10 @@ def bulk_import_students(
                     sync_student_auth_user(cur, stu_row, sc_dict)
                     updated_cnt += 1
                 else:
+                    grade_set = rolls_by_grade.setdefault(grade, set())
+                    roll_no = explicit_roll if explicit_roll else _next_auto_roll_no(grade_set, grade_counters, grade)
+                    grade_set.add(roll_no.lower())
+
                     cur.execute(
                         """
                         INSERT INTO students (
@@ -6836,16 +7593,62 @@ def bulk_import_students(
                     sync_student_auth_user(cur, stu_row, sc_dict)
                     created_cnt += 1
 
+                cohort_info = class_by_label.get(grade.lower())
+                cohort_prog = str((cohort_info.get("program_level") if cohort_info else "") or "").upper()
+                is_col_row = ed_level in ("PU_COLLEGE", "DEGREE_COLLEGE") or cohort_prog in ("PU", "DEGREE")
+                if is_col_row:
+                    prog_lvl = cohort_prog if cohort_prog in ("PU", "DEGREE") else ("DEGREE" if ed_level == "DEGREE_COLLEGE" else "PU")
+                    c_stream = clean_text(_pick_csv_val(r, ("stream",)) or (cohort_info.get("stream") if cohort_info else ""), 60)
+                    c_comb = clean_text(_pick_csv_val(r, ("combination",)) or (cohort_info.get("combination") if cohort_info else ""), 80)
+                    c_sem = int((cohort_info.get("semester_no") if cohort_info else 0) or 0)
+                    c_lang2 = clean_text(_pick_csv_val(r, ("second_language", "lang2")), 60)
+                    c_elec = clean_text(_pick_csv_val(r, ("open_elective", "elective")), 120)
+                    c_skill = clean_text(_pick_csv_val(r, ("skill_course",)), 120)
+                    c_mentor = clean_text(_pick_csv_val(r, ("mentor_name", "mentor")), 120)
+                    c_prep = clean_text(_pick_csv_val(r, ("exam_prep_track", "prep_track")), 80)
+                    c_proj = clean_text(_pick_csv_val(r, ("project_title",)), 200)
+                    c_intern = clean_text(_pick_csv_val(r, ("internship_org",)), 160)
+                    c_place = clean_text(_pick_csv_val(r, ("placement_status",)), 40).upper()
+                    if c_place not in ("NOT_APPLICABLE", "PREPARING", "SHORTLISTED", "PLACED", "HIGHER_STUDIES", "ENTREPRENEURSHIP"):
+                        c_place = "NOT_APPLICABLE"
+                    cur.execute(
+                        """
+                        INSERT INTO college_academic_records (
+                            school_id, student_id, grade, program_level, stream, combination, semester_no,
+                            second_language, open_elective, skill_course, mentor_name, project_title,
+                            internship_org, exam_prep_track, placement_status, hall_ticket_status, updated_at
+                        )
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'AUTO',CURRENT_TIMESTAMP)
+                        ON CONFLICT (student_id, grade)
+                        DO UPDATE SET
+                            program_level = EXCLUDED.program_level,
+                            stream = COALESCE(NULLIF(EXCLUDED.stream, ''), college_academic_records.stream),
+                            combination = COALESCE(NULLIF(EXCLUDED.combination, ''), college_academic_records.combination),
+                            second_language = COALESCE(NULLIF(EXCLUDED.second_language, ''), college_academic_records.second_language),
+                            open_elective = COALESCE(NULLIF(EXCLUDED.open_elective, ''), college_academic_records.open_elective),
+                            skill_course = COALESCE(NULLIF(EXCLUDED.skill_course, ''), college_academic_records.skill_course),
+                            mentor_name = COALESCE(NULLIF(EXCLUDED.mentor_name, ''), college_academic_records.mentor_name),
+                            project_title = COALESCE(NULLIF(EXCLUDED.project_title, ''), college_academic_records.project_title),
+                            internship_org = COALESCE(NULLIF(EXCLUDED.internship_org, ''), college_academic_records.internship_org),
+                            exam_prep_track = COALESCE(NULLIF(EXCLUDED.exam_prep_track, ''), college_academic_records.exam_prep_track),
+                            updated_at = CURRENT_TIMESTAMP;
+                        """,
+                        (
+                            sid, stu_row["id"], grade, prog_lvl, c_stream, c_comb, c_sem,
+                            c_lang2, c_elec, c_skill, c_mentor, c_proj, c_intern, c_prep, c_place,
+                        ),
+                    )
+
                 affected_grades.add(grade)
                 cur.execute("RELEASE SAVEPOINT sp_stu_import;")
             except HTTPException as hex_err:
                 cur.execute("ROLLBACK TO SAVEPOINT sp_stu_import;")
                 cur.execute("RELEASE SAVEPOINT sp_stu_import;")
-                errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": str(hex_err.detail)})
+                errors.append({"row": row_num, "identifier": f"{grade} ({full_name})", "error": str(hex_err.detail)})
             except Exception as exc:
                 cur.execute("ROLLBACK TO SAVEPOINT sp_stu_import;")
                 cur.execute("RELEASE SAVEPOINT sp_stu_import;")
-                errors.append({"row": row_num, "identifier": f"{grade} #{roll_no} ({full_name})", "error": str(exc)[:180]})
+                errors.append({"row": row_num, "identifier": f"{grade} ({full_name})", "error": str(exc)[:180]})
 
         for g in sorted(affected_grades):
             ensure_and_sync_whatsapp_group(cur, sid, g)
@@ -6853,13 +7656,15 @@ def bulk_import_students(
             ensure_and_sync_whatsapp_group(cur, sid, "ALL")
             record_activity_log(
                 cur, sid, session, "ADD", "Student Details",
-                f"Bulk CSV import: {created_cnt} added, {updated_cnt} updated, {skipped_cnt} skipped across {', '.join(sorted(affected_grades))}",
+                f"Bulk student import ({source_format}): {created_cnt} added, {updated_cnt} updated, {skipped_cnt} skipped across {', '.join(sorted(affected_grades))}",
                 grade=", ".join(sorted(affected_grades))[:40],
                 target_name=f"{created_cnt + updated_cnt} Student(s)",
                 actor_view=x_actor_view,
             )
         conn.commit()
         return {
+            "source_format": source_format,
+            "education_level": ed_level,
             "total_rows": len(rows),
             "created": created_cnt,
             "updated": updated_cnt,
@@ -7919,10 +8724,24 @@ def add_school(payload: SchoolCreate, _session: dict = Depends(require_roles("ad
                 raise HTTPException(status_code=400, detail="UDISE code must be exactly 11 digits (or leave blank to auto-assign)")
             udise = raw_udise
 
-        ed_level = str(payload.education_level or "K10_SCHOOL").strip().upper()
+        raw_fa = normalize_feature_access(payload.feature_access) if payload.feature_access is not None else None
+        ed_level = infer_education_level(
+            name,
+            short_name,
+            explicit_level=payload.education_level,
+            feature_access=raw_fa,
+            allow_explicit_k10=False,
+        )
         if ed_level not in ALLOWED_EDUCATION_LEVELS:
             ed_level = "K10_SCHOOL"
-        feat_access = normalize_feature_access(payload.feature_access) if payload.feature_access is not None else _default_feature_access_for_level(ed_level)
+        if raw_fa is not None:
+            feat_access = raw_fa
+            if ed_level != "K10_SCHOOL" and not any(feat_access["modules"].get(k) for k in COLLEGE_FEATURE_KEYS):
+                _def_fa = _default_feature_access_for_level(ed_level)
+                for _ck in COLLEGE_FEATURE_KEYS:
+                    feat_access["modules"][_ck] = _def_fa["modules"][_ck]
+        else:
+            feat_access = _default_feature_access_for_level(ed_level)
         desired_slug = (payload.slug or "").strip() or short_name
         slug = ensure_unique_school_slug(cur, desired_slug)
         domain_email = normalize_domain_email(payload.domain_email, slug, short_name, udise)

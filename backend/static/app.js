@@ -48,6 +48,7 @@
     collegeCatalogMode: 'PU',
     collegeCatalogStream: 'Science',
     cmTrack: 'SCHOOL',
+    bsiUpload: null,
     teachers: [],
     teacherAttDate: new Date().toISOString().slice(0, 10),
     teacherSubTab: 'attendance', // attendance | reviews
@@ -587,6 +588,39 @@
     return 'Class';
   }
 
+  function isCollegeInstitution() {
+    const el = getEducationLevel();
+    return el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE';
+  }
+
+  function getFacultyLabel(plural = false) {
+    const el = getEducationLevel();
+    if (el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE') return plural ? 'Lecturers/Professors' : 'Lecturer/Professor';
+    if (el === 'COMPOSITE') return plural ? 'Teachers / Lecturers' : 'Teacher / Lecturer';
+    return plural ? 'Teachers' : 'Teacher';
+  }
+
+  function getFacultyDetailsTitle() {
+    const el = getEducationLevel();
+    if (el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE') return 'Lecturer/Professor Details';
+    if (el === 'COMPOSITE') return 'Teacher & Lecturer Details';
+    return 'Teacher Details';
+  }
+
+  function getNavItemDisplay(item) {
+    if (!item) return item;
+    if (item.id === 'teacher_details') {
+      const el = getEducationLevel();
+      if (el === 'PU_COLLEGE' || el === 'DEGREE_COLLEGE') {
+        return { ...item, label: 'Lecturer/Professor Details', desc: 'Lecturers, professors & department profiles' };
+      }
+      if (el === 'COMPOSITE') {
+        return { ...item, label: 'Teacher & Lecturer Details', desc: 'School teachers, PU & degree faculty profiles' };
+      }
+    }
+    return item;
+  }
+
   function isNavItemVisible(item) {
     const isMgmt = canManageFees();
     const isStaff = canEditStaff();
@@ -963,7 +997,7 @@
   }
 
   function getFilteredWorkspaceModules(queryText = state.moduleSearch, categoryFilter = state.moduleCategory) {
-    const allVisible = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n));
+    const allVisible = NAV_ITEMS.filter((n) => n.id !== 'overview' && isNavItemVisible(n)).map(getNavItemDisplay);
     const catCounts = new Map();
     allVisible.forEach((m) => {
       const cat = m.group || 'General';
@@ -1670,13 +1704,17 @@
   }
 
   function viewTeacherDetails() {
+    const facTitle = getFacultyDetailsTitle();
+    const facSingle = getFacultyLabel(false);
+    const facPlural = getFacultyLabel(true);
+    const isCol = isCollegeInstitution();
     if (!canEditStaff()) {
-      return '<div class="alert alert-warning rounded-4">Teacher Details are only available in Admin, Management, and Teacher views.</div>';
+      return `<div class="alert alert-warning rounded-4">${esc(facTitle)} are only available in Admin, Management, and Faculty views.</div>`;
     }
     const canEdit = canEditAdminOrMgmt();
     const list = state.teachers || [];
 
-    // In Teacher View, show ONLY the logged-in teacher's own profile (never other teachers)
+    // In Teacher/Faculty View, show ONLY the logged-in member's own profile
     if (!canEdit) {
       const myTid = state.session?.role === 'teacher'
         ? (state.session?.subject_id || state.session?.meta?.teacher_id)
@@ -1686,7 +1724,7 @@
         : list[0];
 
       if (!ownTeacher) {
-        return '<div class="alert alert-info rounded-4">Your teacher profile could not be found. Please contact School Management.</div>';
+        return `<div class="alert alert-info rounded-4">Your ${esc(facSingle.toLowerCase())} profile could not be found. Please contact Management.</div>`;
       }
 
       const st = String(ownTeacher.date_status || ownTeacher.status || 'PRESENT').toUpperCase();
@@ -1695,8 +1733,8 @@
       return `
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
           <div>
-            <h4 class="fw-bold mb-0">My Teacher Profile</h4>
-            <div class="small text-muted">Your personal faculty record, class assignments &amp; login credentials (Read-Only)</div>
+            <h4 class="fw-bold mb-0">My ${esc(facSingle)} Profile</h4>
+            <div class="small text-muted">Your personal faculty record, ${isCol ? 'stream/batch assignments' : 'class assignments'} &amp; login credentials (Read-Only)</div>
           </div>
           <div class="d-flex flex-wrap align-items-center gap-2">
             <button type="button" class="btn btn-outline-primary btn-sm fw-semibold btn-edit-teacher" data-teacher-id="${ownTeacher.id}">
@@ -1772,9 +1810,9 @@
     return `
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-          <h4 class="fw-bold mb-0">Teacher Details</h4>
+          <h4 class="fw-bold mb-0">${esc(facTitle)}</h4>
           <div class="small text-muted">
-            ${canEdit ? 'Complete faculty directory, class assignments, credentials &amp; photos — Admin &amp; Management edit/delete access' : 'Faculty directory &amp; class assignments (Read-Only — only Admin &amp; Management can edit or delete)'}
+            ${canEdit ? `Complete ${isCol ? 'lecturer &amp; professor' : 'faculty'} directory, ${isCol ? 'stream/batch assignments' : 'class assignments'}, credentials &amp; photos — Admin &amp; Management edit/delete access` : `${esc(facPlural)} directory (Read-Only — only Admin &amp; Management can edit or delete)`}
           </div>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -1788,7 +1826,7 @@
               <i class="bi bi-file-earmark-arrow-up me-1"></i>Import CSV
             </button>
             <button type="button" id="btn-td-add-teacher" class="btn btn-primary btn-sm fw-semibold">
-              <i class="bi bi-person-plus me-1"></i>Add Teacher
+              <i class="bi bi-person-plus me-1"></i>Add ${esc(facSingle)}
             </button>` : ''}
         </div>
       </div>
@@ -1796,19 +1834,19 @@
       <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
           <div class="card sl-kpi-card"><div class="card-body py-3">
-            <div class="small text-muted fw-semibold">Total Faculty</div>
+            <div class="small text-muted fw-semibold">Total ${esc(facPlural)}</div>
             <div class="fs-4 fw-bold text-primary">${list.length}</div>
           </div></div>
         </div>
         <div class="col-6 col-md-3">
           <div class="card sl-kpi-card"><div class="card-body py-3">
-            <div class="small text-muted fw-semibold">Primary Class Teachers</div>
+            <div class="small text-muted fw-semibold">${isCol ? 'Batch Mentors / Advisors' : 'Primary Class Teachers'}</div>
             <div class="fs-4 fw-bold text-success">${primaryCnt}</div>
           </div></div>
         </div>
         <div class="col-6 col-md-3">
           <div class="card sl-kpi-card"><div class="card-body py-3">
-            <div class="small text-muted fw-semibold">Subject Teachers</div>
+            <div class="small text-muted fw-semibold">${isCol ? 'Subject Faculty' : 'Subject Teachers'}</div>
             <div class="fs-4 fw-bold text-info">${subjectCnt}</div>
           </div></div>
         </div>
@@ -1826,9 +1864,9 @@
             <thead class="table-light">
               <tr>
                 <th>Code</th>
-                <th>Teacher</th>
-                <th>Role &amp; Subject</th>
-                <th>Assigned Classes</th>
+                <th>${esc(facSingle)}</th>
+                <th>${isCol ? 'Department &amp; Subject' : 'Role &amp; Subject'}</th>
+                <th>${isCol ? 'Assigned Batches' : 'Assigned Classes'}</th>
                 <th>Education &amp; Exp.</th>
                 <th>Contact</th>
                 <th class="text-end">Actions</th>
@@ -1836,7 +1874,7 @@
             </thead>
             <tbody>
               ${filtered.length === 0 ? `
-                <tr><td colspan="7" class="text-center py-5 text-muted">${list.length === 0 ? 'No teachers added yet. Click <strong>Add Teacher</strong> or <strong>Import CSV</strong> to add faculty manually.' : 'No teachers match your search.'}</td></tr>
+                <tr><td colspan="7" class="text-center py-5 text-muted">${list.length === 0 ? `No ${esc(facPlural.toLowerCase())} added yet. Click <strong>Add ${esc(facSingle)}</strong> or <strong>Import CSV</strong> to add faculty manually.` : `No ${esc(facPlural.toLowerCase())} match your search.`}</td></tr>
               ` : filtered.map((t) => `
                 <tr>
                   <td class="fw-bold font-monospace small">${esc(t.emp_code || '—')}</td>
@@ -1906,7 +1944,7 @@
           </div>
           ${editable ? `
             <button type="button" id="btn-open-bulk-students" class="btn btn-outline-primary btn-sm fw-semibold">
-              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import CSV
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Import Students
             </button>
             <button type="button" id="btn-open-add-student" class="btn btn-primary btn-sm fw-semibold">
               <i class="bi bi-person-plus me-1"></i>Add Student
@@ -5530,11 +5568,16 @@
     const canEdit = canEditAdminOrMgmt();
     const isEdit = Boolean(t);
     if (!isEdit && !canEdit) return;
+    const facSingle = getFacultyLabel(false);
     document.getElementById('td-teacher-id').value = isEdit ? String(t.id) : '';
-    document.getElementById('td-modal-title').innerHTML = `<i class="bi bi-person-badge text-primary me-2"></i>${isEdit ? (canEdit ? 'Edit Teacher Profile' : 'Teacher Profile (Read-Only)') : 'Add New Teacher'}`;
+    document.getElementById('td-modal-title').innerHTML = `<i class="bi bi-person-badge text-primary me-2"></i>${isEdit ? (canEdit ? `Edit ${esc(facSingle)} Profile` : `${esc(facSingle)} Profile (Read-Only)`) : `Add New ${esc(facSingle)}`}`;
     document.getElementById('td-modal-subtitle').textContent = isEdit
       ? `${t.emp_code || ''}${canEdit && t.login_username ? ' • ' + t.login_username : ''}${!canEdit ? ' • Edit & Delete restricted to Admin & Management' : ''}`.trim()
-      : 'Auto-provisions teacher timetable & domain login';
+      : `Auto-provisions ${facSingle.toLowerCase()} timetable & domain login`;
+    const saveTdBtn = document.getElementById('btn-save-teacher-details');
+    if (saveTdBtn) saveTdBtn.textContent = `Save ${facSingle} Profile`;
+    const delTdBtn = document.getElementById('btn-modal-del-teacher');
+    if (delTdBtn) delTdBtn.innerHTML = `<i class="bi bi-trash me-1"></i>Delete ${esc(facSingle)}`;
     const sv = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
     sv('td-emp-code', isEdit ? t.emp_code : '');
     sv('td-full-name', isEdit ? t.full_name : '');
@@ -6099,19 +6142,73 @@
 
   function openBulkStudentImportModal() {
     if (!canEditStaff()) return;
+    state.bsiUpload = null;
     document.getElementById('form-bulk-students')?.reset();
     const sel = document.getElementById('bsi-default-grade');
     if (sel) sel.value = state.activeGrade;
+    const badgeEl = document.getElementById('bsi-file-badge');
+    if (badgeEl) { badgeEl.classList.add('d-none'); badgeEl.textContent = ''; }
+    const tplLink = document.getElementById('bsi-template-link');
+    if (tplLink) tplLink.href = `${API_BASE}/students/import-template.csv${state.school?.id ? `?school_id=${state.school.id}` : ''}`;
+    const el = getEducationLevel();
+    const lblEl = document.getElementById('bsi-default-grade-label');
+    if (lblEl) {
+      lblEl.textContent = el === 'PU_COLLEGE'
+        ? 'Default PU Class / Stream (if blank)'
+        : (el === 'DEGREE_COLLEGE' ? 'Default Program / Semester (if blank)' : 'Default Class (if blank)');
+    }
+    const hintEl = document.getElementById('bsi-format-hint');
+    if (hintEl) {
+      hintEl.innerHTML = el === 'PU_COLLEGE'
+        ? 'Required: <strong>Full Name</strong> only. Optional: Register/Roll No (auto-assigned if blank), PU Class, Second Language, Prep Track, DOB &amp; parent phones.'
+        : (el === 'DEGREE_COLLEGE'
+          ? 'Required: <strong>Full Name</strong> only. Optional: USN/Roll No (auto-assigned if blank), Program/Semester, Open Elective, Skill Course, Mentor, DOB &amp; contact.'
+          : 'Required: <strong>Full Name</strong> only. Optional: Roll No (auto-assigned if blank), Class/Section, DOB, parent phones, address &amp; commute.');
+    }
     document.getElementById('bsi-preview-box')?.classList.add('d-none');
     document.getElementById('bsi-result-box')?.classList.add('d-none');
     showModal('bulkStudentImportModal');
   }
 
-  function openBulkTeacherImportModal() {
-    if (!canEditAdminOrMgmt()) {
-      showToast('Only Admin & Management can import teacher details.', 'danger');
+  function renderServerStudentPreview(res) {
+    const box = document.getElementById('bsi-preview-box');
+    const hdr = document.getElementById('bsi-preview-heading');
+    const cnt = document.getElementById('bsi-preview-count');
+    const tbl = document.getElementById('bsi-preview-table');
+    if (!box || !tbl || !res) return;
+    const rows = Array.isArray(res.preview) ? res.preview : [];
+    if (!rows.length) {
+      box.classList.add('d-none');
       return;
     }
+    if (hdr) hdr.innerHTML = `<i class="bi bi-table me-1"></i>Live Preview — <span class="badge text-bg-primary-subtle text-primary-emphasis">${esc(res.source_format || 'File')}</span>`;
+    if (cnt) cnt.textContent = `${res.valid_rows || 0} valid of ${res.total_rows || 0} row(s)`;
+    tbl.innerHTML = `
+      <thead class="table-light">
+        <tr><th>#</th><th>Full Name *</th><th>Roll / Reg No</th><th>Class / Batch</th><th>Phone</th><th>Email</th></tr>
+      </thead>
+      <tbody>
+        ${rows.map((r, i) => `
+          <tr>
+            <td class="text-muted font-monospace">${i + 1}</td>
+            <td class="fw-semibold ${r.full_name ? 'text-dark' : 'text-danger'}">${esc(r.full_name || '(Missing Name)')}</td>
+            <td class="font-monospace small">${esc(r.roll_no || '(Auto)')}</td>
+            <td class="small">${esc(r.grade || state.activeGrade)}</td>
+            <td class="font-monospace small">${esc(r.phone || '—')}</td>
+            <td class="small text-truncate" style="max-width:160px;">${esc(r.email || '—')}</td>
+          </tr>`).join('')}
+      </tbody>`;
+    box.classList.remove('d-none');
+  }
+
+  function openBulkTeacherImportModal() {
+    const facPlural = getFacultyLabel(true);
+    if (!canEditAdminOrMgmt()) {
+      showToast(`Only Admin & Management can import ${facPlural.toLowerCase()}.`, 'danger');
+      return;
+    }
+    const btiTitle = document.getElementById('bti-modal-title');
+    if (btiTitle) btiTitle.innerHTML = `<i class="bi bi-file-earmark-arrow-up text-info me-2"></i>Bulk CSV Import — ${esc(facPlural)}`;
     document.getElementById('form-bulk-teachers')?.reset();
     document.getElementById('bti-preview-box')?.classList.add('d-none');
     document.getElementById('bti-result-box')?.classList.add('d-none');
@@ -7511,26 +7608,75 @@
 
 
 
-    // Bulk CSV Import: Students (File reader + live preview + submit)
+    // Universal Student Import: Word (.docx), PDF (.pdf), Excel (.xlsx/.xls), & CSV/Text
     document.getElementById('bsi-file')?.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (!file) return;
+      const badgeEl = document.getElementById('bsi-file-badge');
+      if (!file) {
+        state.bsiUpload = null;
+        if (badgeEl) badgeEl.classList.add('d-none');
+        return;
+      }
+      const lower = (file.name || '').toLowerCase();
+      const isBinaryDoc = /\.(docx|pdf|xlsx|xls)$/.test(lower);
       const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || '');
-        document.getElementById('bsi-csv-text').value = text;
-        renderCsvPreview('bsi', text);
-      };
-      reader.readAsText(file);
+      if (isBinaryDoc) {
+        reader.onload = async () => {
+          const dataUrl = String(reader.result || '');
+          const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          state.bsiUpload = { file_name: file.name, file_base64: b64 };
+          document.getElementById('bsi-csv-text').value = '';
+          if (badgeEl) {
+            badgeEl.innerHTML = `<i class="bi bi-file-earmark-check me-1"></i>Loaded: ${esc(file.name)} (${Math.max(1, Math.round(file.size / 1024))} KB)`;
+            badgeEl.classList.remove('d-none');
+          }
+          try {
+            const prev = await api('/students/bulk-import/preview', {
+              method: 'POST',
+              body: JSON.stringify({
+                school_id: state.school?.id,
+                default_grade: document.getElementById('bsi-default-grade')?.value || state.activeGrade,
+                file_name: file.name,
+                file_base64: b64,
+              }),
+            });
+            renderServerStudentPreview(prev);
+          } catch (err) {
+            document.getElementById('bsi-preview-box')?.classList.add('d-none');
+            showToast(err.message || 'Could not parse file preview.', 'warning');
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        reader.onload = () => {
+          state.bsiUpload = null;
+          const text = String(reader.result || '');
+          document.getElementById('bsi-csv-text').value = text;
+          if (badgeEl) {
+            badgeEl.innerHTML = `<i class="bi bi-file-earmark-text me-1"></i>Loaded: ${esc(file.name)}`;
+            badgeEl.classList.remove('d-none');
+          }
+          renderCsvPreview('bsi', text);
+        };
+        reader.readAsText(file);
+      }
     });
     document.getElementById('bsi-csv-text')?.addEventListener('input', (e) => {
+      if (e.target.value.trim()) {
+        state.bsiUpload = null;
+        document.getElementById('bsi-file-badge')?.classList.add('d-none');
+      }
       renderCsvPreview('bsi', e.target.value);
     });
     document.getElementById('form-bulk-students')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!canEditStaff()) return;
       const csvText = document.getElementById('bsi-csv-text').value.trim();
-      if (!csvText) { showToast('Choose a CSV file or paste CSV rows first.', 'warning'); return; }
+      const upload = state.bsiUpload;
+      if (!upload && !csvText) {
+        showToast('Upload a Word (.docx), PDF (.pdf), Excel (.xlsx), or CSV file — or paste student names first.', 'warning');
+        return;
+      }
       const btn = document.getElementById('btn-run-bulk-students');
       const prevHtml = btn.innerHTML;
       btn.disabled = true;
@@ -7541,11 +7687,13 @@
           body: JSON.stringify({
             school_id: state.school?.id,
             default_grade: document.getElementById('bsi-default-grade').value || state.activeGrade,
-            csv_text: csvText,
+            csv_text: upload ? '' : csvText,
+            file_name: upload ? upload.file_name : '',
+            file_base64: upload ? upload.file_base64 : '',
             update_existing: document.getElementById('bsi-update-existing').checked,
           }),
         });
-        renderBulkImportResult('bsi-result-box', res, 'Students');
+        renderBulkImportResult('bsi-result-box', res, `Students (${res.source_format || 'Import'})`);
         showToast(`Imported ${res.created || 0} added, ${res.updated || 0} updated`, (res.created + res.updated) > 0 ? 'success' : 'warning');
         await loadClasses();
         await loadAllData();
