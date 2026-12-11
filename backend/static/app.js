@@ -1924,23 +1924,25 @@
 
   function viewStudentDetails() {
     const editable = canEditStaff();
+    const showStuContact = isCollegeInstitution() || getEducationLevel() === 'COMPOSITE';
     const q = (state.studentSearch || '').trim().toLowerCase();
     const filtered = state.students.filter((s) => {
       if (!q) return true;
-      const hay = [s.roll_no, s.full_name, s.father_name, s.mother_name, s.guardian_name, s.father_phone, s.mother_phone, s.parent_phone, s.city, s.email].join(' ').toLowerCase();
+      const hay = [s.roll_no, s.full_name, s.student_phone, s.email, s.father_name, s.mother_name, s.guardian_name, s.father_phone, s.mother_phone, s.parent_phone, s.city].join(' ').toLowerCase();
       return hay.includes(q);
     });
+    const activeClsTitle = formatClassLabel(state.activeGrade);
 
     return `
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-          <h4 class="fw-bold mb-0">Class ${esc(state.activeGrade)} Student Details</h4>
-          <div class="small text-muted">Complete admission, parents, guardian, address, and commute directory</div>
+          <h4 class="fw-bold mb-0">${esc(activeClsTitle)} Student Details</h4>
+          <div class="small text-muted">${showStuContact ? 'Complete admission, student mobile &amp; email, parents, guardian, address, and commute directory' : 'Complete admission, parents, guardian, address, and commute directory'}</div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-          <div class="input-group input-group-sm" style="width: 230px;">
+          <div class="input-group input-group-sm" style="width: 245px;">
             <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-            <input type="search" id="student-search-input" class="form-control" placeholder="Search roll, name, parent…" value="${esc(state.studentSearch)}" />
+            <input type="search" id="student-search-input" class="form-control" placeholder="${showStuContact ? 'Search roll, name, mobile, email…' : 'Search roll, name, parent…'}" value="${esc(state.studentSearch)}" />
           </div>
           ${editable ? `
             <button type="button" id="btn-open-bulk-students" class="btn btn-outline-primary btn-sm fw-semibold">
@@ -1957,8 +1959,9 @@
           <table class="table table-hover align-middle mb-0">
             <thead class="table-light">
               <tr>
-                <th>Roll</th>
+                <th>${showStuContact ? 'Roll / Reg' : 'Roll'}</th>
                 <th>Student</th>
+                ${showStuContact ? '<th>Student Mobile &amp; Email</th>' : ''}
                 <th>Parents / Guardian</th>
                 <th>DOB &amp; Address</th>
                 <th>Commute</th>
@@ -1967,7 +1970,7 @@
             </thead>
             <tbody>
               ${filtered.length === 0 ? `
-                <tr><td colspan="6" class="text-center py-5 text-muted">No matching students found in Class ${esc(state.activeGrade)}.</td></tr>
+                <tr><td colspan="${showStuContact ? 7 : 6}" class="text-center py-5 text-muted">No matching students found in ${esc(activeClsTitle)}.</td></tr>
               ` : filtered.map((s) => {
                 const parentLine = [s.father_name && `F: ${s.father_name}`, s.mother_name && `M: ${s.mother_name}`, !s.father_name && !s.mother_name && s.guardian_name && `G: ${s.guardian_name}`].filter(Boolean).join(' • ') || '—';
                 const phoneLine = s.father_phone || s.mother_phone || s.guardian_phone || s.parent_phone || '';
@@ -1980,10 +1983,19 @@
                         ${s.photo_data ? `<img src="${esc(s.photo_data)}" alt="" class="sl-avatar" />` : `<div class="sl-brand-mark" style="width:36px;height:36px;font-size:0.8rem;">${esc((s.full_name || 'S').slice(0, 2).toUpperCase())}</div>`}
                         <div>
                           <div class="fw-semibold">${esc(s.full_name)}</div>
-                          <div class="small text-muted">${esc(s.email || `Class ${s.grade}`)}</div>
+                          <div class="small text-muted">${esc(showStuContact ? formatClassLabel(s.grade) : (s.email || formatClassLabel(s.grade)))}</div>
                         </div>
                       </div>
                     </td>
+                    ${showStuContact ? `
+                      <td class="small">
+                        <div class="font-monospace fw-semibold ${s.student_phone ? 'text-dark' : 'text-muted'}">
+                          <i class="bi bi-phone me-1 text-primary"></i>${esc(s.student_phone || 'No mobile')}
+                        </div>
+                        <div class="text-muted text-truncate" style="max-width: 210px;" title="${esc(s.email || '')}">
+                          <i class="bi bi-envelope me-1 text-secondary"></i>${esc(s.email || 'No email')}
+                        </div>
+                      </td>` : ''}
                     <td class="small">
                       <div class="fw-semibold text-dark">${esc(parentLine)}</div>
                       <div class="text-muted font-monospace">${esc(phoneLine || 'No phone')}</div>
@@ -5020,7 +5032,13 @@
     const isEdit = Boolean(stu);
     document.getElementById('sd-student-id').value = isEdit ? String(stu.id) : '';
     document.getElementById('stu-modal-title').innerHTML = `<i class="bi bi-person-vcard text-primary me-2"></i>${isEdit ? (editable ? 'Edit Student Profile' : 'Student Profile') : 'Add New Student'}`;
-    document.getElementById('stu-modal-subtitle').textContent = isEdit ? `Roll #${stu.roll_no} • Class ${stu.grade}` : `Adding to Class ${state.activeGrade}`;
+    const showStuPhone = isCollegeInstitution() || getEducationLevel() === 'COMPOSITE' || Boolean(isEdit && stu.student_phone);
+    document.getElementById('stu-modal-subtitle').textContent = isEdit
+      ? `Roll #${stu.roll_no} • ${formatClassLabel(stu.grade)}`
+      : `Adding to ${formatClassLabel(state.activeGrade)}`;
+    document.getElementById('sd-student-phone-wrap')?.classList.toggle('d-none', !showStuPhone);
+    const emailLbl = document.getElementById('sd-email-label');
+    if (emailLbl) emailLbl.textContent = showStuPhone ? 'Student Email Address' : 'Student Login Email';
 
     const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v ?? ''; };
     setVal('sd-roll', isEdit ? stu.roll_no : String(state.students.length + 1).padStart(2, '0'));
@@ -5028,6 +5046,7 @@
     setVal('sd-grade', isEdit ? stu.grade : state.activeGrade);
     setVal('sd-admission-date', isEdit ? stu.admission_date : todayIso());
     setVal('sd-dob', isEdit ? stu.dob : '');
+    setVal('sd-student-phone', isEdit ? stu.student_phone : '');
     setVal('sd-email', isEdit ? stu.email : '');
     setVal('sd-parent-email', isEdit ? stu.parent_email : '');
     setVal('sd-father-name', isEdit ? stu.father_name : '');
@@ -6160,9 +6179,9 @@
     const hintEl = document.getElementById('bsi-format-hint');
     if (hintEl) {
       hintEl.innerHTML = el === 'PU_COLLEGE'
-        ? 'Required: <strong>Full Name</strong> only. Optional: Register/Roll No (auto-assigned if blank), PU Class, Second Language, Prep Track, DOB &amp; parent phones.'
+        ? 'Required: <strong>Full Name</strong> only. Optional: Student Mobile, Student Email, Register/Roll No (auto-assigned if blank), PU Class, Second Language, Prep Track &amp; parent phones.'
         : (el === 'DEGREE_COLLEGE'
-          ? 'Required: <strong>Full Name</strong> only. Optional: USN/Roll No (auto-assigned if blank), Program/Semester, Open Elective, Skill Course, Mentor, DOB &amp; contact.'
+          ? 'Required: <strong>Full Name</strong> only. Optional: Student Mobile, Student Email, USN/Roll No (auto-assigned if blank), Program/Semester, Open Elective, Skill Course &amp; Mentor.'
           : 'Required: <strong>Full Name</strong> only. Optional: Roll No (auto-assigned if blank), Class/Section, DOB, parent phones, address &amp; commute.');
     }
     document.getElementById('bsi-preview-box')?.classList.add('d-none');
@@ -7360,6 +7379,7 @@
         grade: document.getElementById('sd-grade').value || state.activeGrade,
         admission_date: document.getElementById('sd-admission-date').value.trim(),
         dob: document.getElementById('sd-dob').value.trim(),
+        student_phone: document.getElementById('sd-student-phone')?.value.trim() || '',
         email: document.getElementById('sd-email').value.trim(),
         parent_email: document.getElementById('sd-parent-email').value.trim(),
         father_name: document.getElementById('sd-father-name').value.trim(),

@@ -10,7 +10,7 @@
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
   <link id="bi-css" rel="stylesheet" href="/static/vendor/bootstrap-icons.min.css"
         onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.2/font/bootstrap-icons.min.css';" />
-  <link rel="stylesheet" href="/static/dashboard.css?v=73" />
+  <link rel="stylesheet" href="/static/dashboard.css?v=74" />
 </head>
 <body>
 
@@ -196,9 +196,13 @@
               <label class="form-label small fw-semibold mb-1">DOB (DDMMYYYY)</label>
               <input type="text" class="form-control form-control-sm font-monospace" id="sd-dob" maxlength="8" placeholder="15082016" />
             </div>
+            <div class="col-6 col-md-4 d-none" id="sd-student-phone-wrap">
+              <label class="form-label small fw-semibold mb-1" id="sd-student-phone-label">Student Mobile Number</label>
+              <input type="tel" class="form-control form-control-sm font-monospace" id="sd-student-phone" maxlength="15" placeholder="e.g. 9845099101" />
+            </div>
             <div class="col-6 col-md-4">
-              <label class="form-label small fw-semibold mb-1">Student Login Email</label>
-              <input type="email" class="form-control form-control-sm" id="sd-email" maxlength="160" placeholder="Auto-generated if blank" />
+              <label class="form-label small fw-semibold mb-1" id="sd-email-label">Student Login Email</label>
+              <input type="email" class="form-control form-control-sm" id="sd-email" maxlength="160" placeholder="student@example.com (auto if blank)" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label small fw-semibold mb-1">Parent / Guardian Email</label>
@@ -2267,7 +2271,7 @@
 
   <script src="/static/vendor/bootstrap.bundle.min.js"
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js';document.head.appendChild(s);"></script>
-  <script src="/static/i18n.js?v=73"></script>
-  <script src="/static/app.js?v=73"></script>
+  <script src="/static/i18n.js?v=74"></script>
+  <script src="/static/app.js?v=74"></script>
 </body>
 </html>

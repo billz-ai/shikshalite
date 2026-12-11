@@ -1027,6 +1027,7 @@ def fields_set(model):
 
 
 STUDENT_DETAIL_TEXT_FIELDS = (
+    "student_phone",
     "email",
     "parent_email",
     "admission_date",
@@ -1142,6 +1143,20 @@ def build_alert_contacts(student_dict: dict) -> dict:
                 "name": legacy_name or "Parent / Guardian",
                 "phone": (student_dict.get("parent_phone") or "").strip(),
                 "wa_phone": legacy_wa,
+            }],
+            "guardian_fallback": None,
+        }
+
+    student_wa = normalize_wa_phone(student_dict.get("student_phone"))
+    if student_wa:
+        return {
+            "target_type": "STUDENT",
+            "recipients": [{
+                "role": "STUDENT",
+                "label": "Student",
+                "name": (student_dict.get("full_name") or "Student").strip(),
+                "phone": (student_dict.get("student_phone") or "").strip(),
+                "wa_phone": student_wa,
             }],
             "guardian_fallback": None,
         }
@@ -2174,7 +2189,7 @@ def redact_student_for_view(student_dict: dict, view: str, role_perms: dict) -> 
         for col in ("father_name", "father_occupation", "mother_name", "mother_occupation"):
             d[col] = ""
     if not fields_cfg.get("contacts", True):
-        for col in ("parent_phone", "father_phone", "mother_phone", "guardian_phone"):
+        for col in ("student_phone", "parent_phone", "father_phone", "mother_phone", "guardian_phone"):
             d[col] = ""
         # Keep alert_contacts intact ONLY if whatsapp_alerts feature is allowed for this role
         wa_allowed = bool(((role_perms.get(v) or {}).get("features") or {}).get("whatsapp_alerts", False))
@@ -2574,7 +2589,7 @@ def sync_student_auth_user(cur, student: dict, school_row: dict):
         cur.execute("UPDATE students SET email = %s WHERE id = %s;", (stu_email, sub_id))
 
     parent_mobile = ""
-    for col in ("father_phone", "mother_phone", "guardian_phone", "parent_phone"):
+    for col in ("father_phone", "mother_phone", "guardian_phone", "parent_phone", "student_phone"):
         dig = re.sub(r"\D+", "", student.get(col) or "")
         if len(dig) >= 10:
             parent_mobile = dig[-10:]
@@ -3181,6 +3196,7 @@ def _run_init_db_once(cur):
         _ensure_column(cur, "teachers", "photo_data", "TEXT DEFAULT '';")
 
         _ensure_column(cur, "students", "photo_data", "TEXT DEFAULT '';")
+        _ensure_column(cur, "students", "student_phone", "VARCHAR(15) DEFAULT '';")
         _ensure_column(cur, "students", "email", "VARCHAR(160) DEFAULT '';")
         _ensure_column(cur, "students", "parent_email", "VARCHAR(160) DEFAULT '';")
 
@@ -3524,6 +3540,7 @@ class StudentCreate(BaseModel):
     guardian_name: Optional[str] = ""
     guardian_relation: Optional[str] = ""
     guardian_phone: Optional[str] = ""
+    student_phone: Optional[str] = ""
     email: Optional[str] = ""
     parent_email: Optional[str] = ""
     commute_mode: Optional[str] = ""
@@ -3556,6 +3573,7 @@ class StudentUpdate(BaseModel):
     guardian_name: Optional[str] = None
     guardian_relation: Optional[str] = None
     guardian_phone: Optional[str] = None
+    student_phone: Optional[str] = None
     email: Optional[str] = None
     parent_email: Optional[str] = None
     commute_mode: Optional[str] = None
@@ -4103,8 +4121,10 @@ STUDENT_KNOWN_HEADERS = {
     "father_name", "father", "father_phone", "father_mobile", "father_occupation",
     "mother_name", "mother", "mother_phone", "mother_mobile", "mother_occupation",
     "guardian_name", "guardian", "guardian_relation", "guardian_phone", "guardian_mobile",
+    "student_phone", "student_mobile", "student_mobile_no", "student_mobile_number", "student_contact",
+    "mobile_no", "mobile_number",
     "parent_name", "parent_phone", "phone", "mobile", "contact", "contact_no", "phone_number",
-    "email", "student_email", "login_email", "parent_email", "guardian_email",
+    "email", "email_address", "student_email", "student_email_address", "login_email", "parent_email", "guardian_email",
     "address", "address_line1", "address_1", "address_line2", "address_2",
     "city", "town", "state", "pincode", "pin", "pin_code", "postal_code",
     "commute_mode", "transport", "transport_mode", "commute_details", "bus_route",
@@ -7264,32 +7284,32 @@ def download_students_import_template(school_id: Optional[int] = None):
     writer = csv.writer(buf)
     if ed_level == "PU_COLLEGE":
         writer.writerow([
-            "full_name", "roll_no", "grade", "second_language", "exam_prep_track",
+            "full_name", "student_phone", "email", "roll_no", "grade", "second_language", "exam_prep_track",
             "dob", "father_name", "father_phone", "mother_name", "mother_phone",
-            "email", "parent_email", "city", "pincode",
+            "parent_email", "city", "pincode",
         ])
         writer.writerow([
-            "Aarav Sharma", "", sample_grade, "Kannada", "KCET / NEET",
+            "Aarav Sharma", "9845099101", "aarav.sharma@example.com", "", sample_grade, "Kannada", "KCET / NEET",
             "15082009", "Rajesh Sharma", "9845011201", "Priya Sharma", "9845011202",
-            "", "rajesh.sharma@example.com", "Bengaluru", "560046",
+            "rajesh.sharma@example.com", "Bengaluru", "560046",
         ])
         writer.writerow([
-            "Ananya Gowda", "", sample_grade, "Hindi", "JEE / Board Focus",
+            "Ananya Gowda", "9845099102", "ananya.gowda@example.com", "", sample_grade, "Hindi", "JEE / Board Focus",
             "22112009", "Mahesh Gowda", "9845011203", "Lakshmi Gowda", "9845011204",
-            "", "mahesh.gowda@example.com", "Bengaluru", "560038",
+            "mahesh.gowda@example.com", "Bengaluru", "560038",
         ])
     elif ed_level == "DEGREE_COLLEGE":
         writer.writerow([
-            "full_name", "roll_no", "grade", "open_elective", "skill_course", "mentor_name",
-            "dob", "father_name", "father_phone", "email", "parent_email", "city", "pincode",
+            "full_name", "student_phone", "email", "roll_no", "grade", "open_elective", "skill_course", "mentor_name",
+            "dob", "father_name", "father_phone", "parent_email", "city", "pincode",
         ])
         writer.writerow([
-            "Aarav Sharma", "", sample_grade, "Data Literacy", "Python Lab", "Prof. Meenakshi Rao",
-            "15082006", "Rajesh Sharma", "9845011201", "", "rajesh.sharma@example.com", "Bengaluru", "560046",
+            "Aarav Sharma", "9845099101", "aarav.sharma@example.com", "", sample_grade, "Data Literacy", "Python Lab", "Prof. Meenakshi Rao",
+            "15082006", "Rajesh Sharma", "9845011201", "rajesh.sharma@example.com", "Bengaluru", "560046",
         ])
         writer.writerow([
-            "Ananya Gowda", "", sample_grade, "Financial Markets", "Digital Fluency", "Prof. Suresh Babu",
-            "22112006", "Mahesh Gowda", "9845011203", "", "mahesh.gowda@example.com", "Bengaluru", "560038",
+            "Ananya Gowda", "9845099102", "ananya.gowda@example.com", "", sample_grade, "Financial Markets", "Digital Fluency", "Prof. Suresh Babu",
+            "22112006", "Mahesh Gowda", "9845011203", "mahesh.gowda@example.com", "Bengaluru", "560038",
         ])
     else:
         writer.writerow([
@@ -7351,8 +7371,8 @@ def preview_bulk_import_students(
                 "full_name": full_name,
                 "roll_no": _pick_csv_val(r, ("roll_no", "roll", "roll_number", "rollno", "reg_no", "register_no", "register_number", "registration_no", "usn", "admission_no"))[:10] or "(Auto)",
                 "grade": clean_text(_pick_csv_val(r, ("grade", "class", "class_section", "section_label", "batch", "pu_class", "puc_class", "program", "semester", "course_batch", "class_batch")) or (payload.default_grade or ""), 60),
-                "phone": _pick_csv_val(r, ("father_phone", "mother_phone", "guardian_phone", "parent_phone", "phone", "mobile", "contact", "contact_no")),
-                "email": _pick_csv_val(r, ("email", "student_email", "login_email", "parent_email")),
+                "phone": _pick_csv_val(r, ("student_phone", "student_mobile", "student_mobile_no", "student_mobile_number", "student_contact", "mobile_no", "mobile_number", "father_phone", "mother_phone", "guardian_phone", "parent_phone", "phone", "mobile", "contact", "contact_no")),
+                "email": _pick_csv_val(r, ("email", "email_address", "student_email", "student_email_address", "login_email", "parent_email")),
             })
     return {
         "source_format": source_format,
@@ -7478,11 +7498,15 @@ def bulk_import_students(
                 guardian_name = clean_text(_pick_csv_val(r, ("guardian_name", "guardian")), 120)
                 guardian_relation = clean_text(_pick_csv_val(r, ("guardian_relation", "relation")), 60)
                 guardian_phone = clean_phone(_pick_csv_val(r, ("guardian_phone", "guardian_mobile"))[:15])
-                stu_email = clean_text(_pick_csv_val(r, ("email", "student_email", "login_email")), 160).lower()
+                stu_phone = clean_phone(_pick_csv_val(r, ("student_phone", "student_mobile", "student_mobile_no", "student_mobile_number", "student_contact", "mobile_no", "mobile_number"))[:15])
+                generic_phone = clean_phone(_pick_csv_val(r, ("phone", "mobile", "contact", "contact_no", "phone_number"))[:15])
+                if not stu_phone and ed_level in ("PU_COLLEGE", "DEGREE_COLLEGE") and generic_phone:
+                    stu_phone = generic_phone
+                stu_email = clean_text(_pick_csv_val(r, ("email", "email_address", "student_email", "student_email_address", "login_email")), 160).lower()
                 parent_email = clean_text(_pick_csv_val(r, ("parent_email", "guardian_email")), 160).lower()
                 commute_mode = clean_text(_pick_csv_val(r, ("commute_mode", "transport", "transport_mode")), 60)
                 commute_details = clean_text(_pick_csv_val(r, ("commute_details", "route", "bus_route")), 240)
-                raw_parent_phone = clean_phone(_pick_csv_val(r, ("parent_phone", "phone", "mobile", "contact", "contact_no", "phone_number"))[:15])
+                raw_parent_phone = clean_phone(_pick_csv_val(r, ("parent_phone",))[:15]) or ("" if ed_level in ("PU_COLLEGE", "DEGREE_COLLEGE") else generic_phone)
                 primary_phone = raw_parent_phone or father_phone or mother_phone or guardian_phone or ""
                 primary_parent = clean_text(_pick_csv_val(r, ("parent_name",)), 120) or father_name or mother_name or guardian_name or None
 
@@ -7513,6 +7537,7 @@ def bulk_import_students(
                         """
                         UPDATE students SET
                             full_name = %s,
+                            student_phone = COALESCE(NULLIF(%s, ''), student_phone),
                             parent_phone = COALESCE(NULLIF(%s, ''), parent_phone),
                             parent_name = COALESCE(%s, parent_name),
                             email = COALESCE(NULLIF(%s, ''), email),
@@ -7539,7 +7564,7 @@ def bulk_import_students(
                         RETURNING *;
                         """,
                         (
-                            full_name, primary_phone, primary_parent,
+                            full_name, stu_phone, primary_phone, primary_parent,
                             stu_email, parent_email,
                             admission_date, dob, address_line1, address_line2, city, state_name, pincode,
                             father_name, father_phone, father_occupation,
@@ -7560,7 +7585,7 @@ def bulk_import_students(
                     cur.execute(
                         """
                         INSERT INTO students (
-                            school_id, roll_no, full_name, grade, parent_phone, parent_name, status,
+                            school_id, roll_no, full_name, grade, student_phone, parent_phone, parent_name, status,
                             email, parent_email,
                             admission_date, dob, address_line1, address_line2, city, state, pincode,
                             father_name, father_phone, father_occupation,
@@ -7569,7 +7594,7 @@ def bulk_import_students(
                             commute_mode, commute_details
                         )
                         VALUES (
-                            %s, %s, %s, %s, %s, %s, 'PRESENT',
+                            %s, %s, %s, %s, %s, %s, %s, 'PRESENT',
                             %s, %s,
                             %s, %s, %s, %s, %s, %s, %s,
                             %s, %s, %s,
@@ -7580,7 +7605,7 @@ def bulk_import_students(
                         RETURNING *;
                         """,
                         (
-                            sid, roll_no, full_name, grade, primary_phone, primary_parent,
+                            sid, roll_no, full_name, grade, stu_phone, primary_phone, primary_parent,
                             stu_email, parent_email,
                             admission_date, dob, address_line1, address_line2, city, state_name, pincode,
                             father_name, father_phone, father_occupation,
@@ -7749,6 +7774,7 @@ def add_student(payload: StudentCreate, session: dict = Depends(require_roles("a
     guardian_name = clean_text(payload.guardian_name, 120)
     guardian_relation = clean_text(payload.guardian_relation, 60)
     guardian_phone = clean_phone(payload.guardian_phone)
+    student_phone = clean_phone(payload.student_phone)
     stu_email = clean_text(payload.email, 160).lower()
     parent_email = clean_text(payload.parent_email, 160).lower()
     commute_mode = clean_text(payload.commute_mode, 60)
@@ -7764,7 +7790,7 @@ def add_student(payload: StudentCreate, session: dict = Depends(require_roles("a
         cur.execute(
             """
             INSERT INTO students (
-                school_id, roll_no, full_name, grade, parent_phone, parent_name, status,
+                school_id, roll_no, full_name, grade, student_phone, parent_phone, parent_name, status,
                 email, parent_email,
                 admission_date, dob, address_line1, address_line2, city, state, pincode,
                 father_name, father_phone, father_occupation,
@@ -7773,7 +7799,7 @@ def add_student(payload: StudentCreate, session: dict = Depends(require_roles("a
                 commute_mode, commute_details
             )
             VALUES (
-                %s, %s, %s, %s, %s, %s, 'PRESENT',
+                %s, %s, %s, %s, %s, %s, %s, 'PRESENT',
                 %s, %s,
                 %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s,
@@ -7784,7 +7810,7 @@ def add_student(payload: StudentCreate, session: dict = Depends(require_roles("a
             RETURNING *;
             """,
             (
-                sid, roll_no, full_name, grade, primary_phone, primary_parent,
+                sid, roll_no, full_name, grade, student_phone, primary_phone, primary_parent,
                 stu_email, parent_email,
                 admission_date, dob, address_line1, address_line2, city, state_name, pincode,
                 father_name, father_phone, father_occupation,
@@ -7876,7 +7902,7 @@ def update_student(student_id: int, payload: StudentUpdate, _session: dict = Dep
             sets.append(f"{col} = %s")
             values.append(clean_text(data[col], limit))
 
-    for phone_col in ("father_phone", "mother_phone", "guardian_phone"):
+    for phone_col in ("student_phone", "father_phone", "mother_phone", "guardian_phone"):
         if phone_col in data:
             sets.append(f"{phone_col} = %s")
             values.append(clean_phone(data[phone_col]))

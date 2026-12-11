@@ -438,7 +438,10 @@
   "Lecturers, professors & department profiles": "व्याख्याता, प्रोफेसर एवं विभाग प्रोफ़ाइल",
   "Add Lecturer/Professor": "व्याख्याता/प्रोफेसर जोड़ें",
   "Import Students": "छात्र आयात करें",
-  "Import Students — Word, PDF, Excel & CSV": "छात्र आयात — वर्ड, पीडीएफ, एक्सेल और सीएसवी"
+  "Import Students — Word, PDF, Excel & CSV": "छात्र आयात — वर्ड, पीडीएफ, एक्सेल और सीएसवी",
+  "Student Mobile Number": "छात्र का मोबाइल नंबर",
+  "Student Email Address": "छात्र का ईमेल पता",
+  "Student Mobile & Email": "छात्र का मोबाइल एवं ईमेल"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -869,7 +872,10 @@
   "Lecturers, professors & department profiles": "ಉಪನ್ಯಾಸಕರು, ಪ್ರಾಧ್ಯಾಪಕರು ಮತ್ತು ವಿಭಾಗ ವಿವರಗಳು",
   "Add Lecturer/Professor": "ಉಪನ್ಯಾಸಕ/ಪ್ರಾಧ್ಯಾಪಕ ಸೇರಿಸಿ",
   "Import Students": "ವಿದ್ಯಾರ್ಥಿಗಳನ್ನು ಆಮದು ಮಾಡಿ",
-  "Import Students — Word, PDF, Excel & CSV": "ವಿದ್ಯಾರ್ಥಿಗಳ ಆಮದು — ವರ್ಡ್, ಪಿಡಿಎಫ್, ಎಕ್ಸೆಲ್ ಮತ್ತು ಸಿಎಸ್‌ವಿ"
+  "Import Students — Word, PDF, Excel & CSV": "ವಿದ್ಯಾರ್ಥಿಗಳ ಆಮದು — ವರ್ಡ್, ಪಿಡಿಎಫ್, ಎಕ್ಸೆಲ್ ಮತ್ತು ಸಿಎಸ್‌ವಿ",
+  "Student Mobile Number": "ವಿದ್ಯಾರ್ಥಿಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
+  "Student Email Address": "ವಿದ್ಯಾರ್ಥಿಯ ಇಮೇಲ್ ವಿಳಾಸ",
+  "Student Mobile & Email": "ವಿದ್ಯಾರ್ಥಿಯ ಮೊಬೈಲ್ ಮತ್ತು ಇಮೇಲ್"
 },
   };
 
