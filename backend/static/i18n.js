@@ -441,7 +441,12 @@
   "Import Students — Word, PDF, Excel & CSV": "छात्र आयात — वर्ड, पीडीएफ, एक्सेल और सीएसवी",
   "Student Mobile Number": "छात्र का मोबाइल नंबर",
   "Student Email Address": "छात्र का ईमेल पता",
-  "Student Mobile & Email": "छात्र का मोबाइल एवं ईमेल"
+  "Student Mobile & Email": "छात्र का मोबाइल एवं ईमेल",
+  "Principal Digest": "प्राचार्य साप्ताहिक सारांश",
+  "Printable 1-page Monday-morning weekly summary": "प्रिंट करने योग्य 1-पृष्ठ साप्ताहिक सारांश",
+  "Monday-Morning Principal Digest": "सोमवार-सुबह प्राचार्य सारांश",
+  "Excel Marks Grid": "एक्सेल अंक ग्रिड",
+  "Publish / Schedule Notice": "सूचना प्रकाशित / शेड्यूल करें"
 },
     kn: {
   "Central Infrastructure & Multi-School Provisioning": "ಕೇಂದ್ರೀಯ ಮೂಲಸೌಕರ್ಯ ಮತ್ತು ಬಹು-ಶಾಲಾ ನಿರ್ವಹಣೆ",
@@ -875,7 +880,12 @@
   "Import Students — Word, PDF, Excel & CSV": "ವಿದ್ಯಾರ್ಥಿಗಳ ಆಮದು — ವರ್ಡ್, ಪಿಡಿಎಫ್, ಎಕ್ಸೆಲ್ ಮತ್ತು ಸಿಎಸ್‌ವಿ",
   "Student Mobile Number": "ವಿದ್ಯಾರ್ಥಿಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
   "Student Email Address": "ವಿದ್ಯಾರ್ಥಿಯ ಇಮೇಲ್ ವಿಳಾಸ",
-  "Student Mobile & Email": "ವಿದ್ಯಾರ್ಥಿಯ ಮೊಬೈಲ್ ಮತ್ತು ಇಮೇಲ್"
+  "Student Mobile & Email": "ವಿದ್ಯಾರ್ಥಿಯ ಮೊಬೈಲ್ ಮತ್ತು ಇಮೇಲ್",
+  "Principal Digest": "ಪ್ರಾಂಶುಪಾಲರ ವಾರದ ಸಾರಾಂಶ",
+  "Printable 1-page Monday-morning weekly summary": "ಮುದ್ರಿಸಬಹುದಾದ 1-ಪುಟದ ವಾರದ ಸಾರಾಂಶ",
+  "Monday-Morning Principal Digest": "ಸೋಮವಾರ-ಬೆಳಗಿನ ಪ್ರಾಂಶುಪಾಲರ ಸಾರಾಂಶ",
+  "Excel Marks Grid": "ಎಕ್ಸೆಲ್ ಅಂಕಗಳ ಗ್ರಿಡ್",
+  "Publish / Schedule Notice": "ಸೂಚನೆ ಪ್ರಕಟಿಸಿ / ನಿಗದಿಪಡಿಸಿ"
 },
   };
 

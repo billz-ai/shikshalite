@@ -49,6 +49,12 @@
     collegeCatalogStream: 'Science',
     cmTrack: 'SCHOOL',
     bsiUpload: null,
+    noticeFilter: 'LIVE',
+    principalDigest: null,
+    digestLoading: false,
+    digestWeekEnd: '',
+    marksGridMode: 'auto',
+    marksGridDirtyKeys: {},
     teachers: [],
     teacherAttDate: new Date().toISOString().slice(0, 10),
     teacherSubTab: 'attendance', // attendance | reviews
@@ -84,6 +90,7 @@
 
   const NAV_ITEMS = [
     { id: 'overview', group: 'Command Center', label: 'Dashboard Hub', desc: 'School overview & quick actions', icon: 'bi-grid-1x2-fill', color: 'text-primary', tone: 'primary' },
+    { id: 'digest', group: 'Command Center', label: 'Principal Digest', desc: 'Printable 1-page Monday-morning weekly summary', icon: 'bi-newspaper', color: 'text-primary', tone: 'primary', mgmtOnly: true },
     { id: 'management_details', group: 'People & Directory', label: 'Management Details', desc: 'Principal, VP & leadership profiles', icon: 'bi-building-fill-gear', color: 'text-primary', tone: 'primary', mgmtOnly: true },
     { id: 'teacher_details', group: 'People & Directory', label: 'Teacher Details', desc: 'Faculty directory & profiles', icon: 'bi-person-badge-fill', color: 'text-info', tone: 'info', staffOnly: true },
     { id: 'students', group: 'People & Directory', label: 'Student Details', desc: 'Student records & guardian contacts', icon: 'bi-person-vcard-fill', color: 'text-primary', tone: 'primary' },
@@ -846,7 +853,7 @@
       canEditStaff() ? api(`/attendance/reports?${attRepParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       canEditStaff() ? api(`/attendance/reports?${attCustomParams.toString()}`).catch(() => ({ start_date: '', end_date: '', total_students: 0, records: [] })) : Promise.resolve({ start_date: '', end_date: '', total_students: 0, records: [] }),
       api(`/diary?${base.toString()}`).catch(() => []),
-      api(`/notices?${base.toString()}`).catch(() => []),
+      api(`/notices?${base.toString()}&include_scheduled=${canEditStaff() ? 'true' : 'false'}`).catch(() => []),
       api(`/leaves?${leaveParams.toString()}`).catch(() => ({ leaves: [], summary: {} })),
       (() => {
         const schQs = new URLSearchParams(base);
@@ -880,6 +887,12 @@
     state.attCustomReportData = attCustomRes || { start_date: '', end_date: '', total_students: 0, records: [] };
     state.diary = Array.isArray(diary) ? diary : [];
     state.notices = Array.isArray(notices) ? notices : [];
+    if (canManageFees() && state.activeTab === 'digest') {
+      const digQs = new URLSearchParams();
+      if (sid != null) digQs.set('school_id', String(sid));
+      if (state.digestWeekEnd) digQs.set('week_end', state.digestWeekEnd);
+      state.principalDigest = await api(`/principal-digest?${digQs.toString()}`).catch(() => null);
+    }
     state.leaves = Array.isArray(leavesRes?.leaves) ? leavesRes.leaves : [];
     const cgNow = getCollegeGrants();
     if (cgNow.any) {
@@ -983,6 +996,12 @@
     else if (state.activeTab === 'leaves') bodyHtml = viewLeaves();
     else if (state.activeTab === 'schedule') bodyHtml = viewSchedule();
     else if (state.activeTab === 'college') bodyHtml = viewCollegeSuite();
+    else if (state.activeTab === 'digest') {
+      if (!state.principalDigest && !state.digestLoading && canManageFees()) {
+        fetchPrincipalDigest();
+      }
+      bodyHtml = viewPrincipalDigest();
+    }
     else if (state.activeTab === 'udise') bodyHtml = viewUdiseValidator();
     else if (state.activeTab === 'permissions') bodyHtml = viewRolePermissions();
     else if (state.activeTab === 'activity') bodyHtml = viewActivityLogs();
@@ -2303,6 +2322,9 @@
               </button>` : ''}
           </div>
           ${editable ? `
+            <button type="button" id="btn-open-marks-grid" class="btn btn-success btn-sm fw-semibold" ${activeTest && subjects.length && reports.length ? '' : 'disabled'}>
+              <i class="bi bi-grid-3x3-gap-fill me-1"></i>Excel Marks Grid
+            </button>
             <button type="button" id="btn-open-bulk-marks" class="btn btn-primary btn-sm fw-semibold" ${activeTest ? '' : 'disabled'}>
               <i class="bi bi-file-earmark-arrow-up me-1"></i>Import Marks CSV
             </button>
@@ -4157,44 +4179,94 @@
     `;
   }
 
+  function fmtNoticeScheduleDt(s) {
+    if (!s) return '';
+    return String(s).replace('T', ' ');
+  }
+
   function viewNotices() {
     const editable = canEditStaff();
+    const allNotices = state.notices || [];
+    const counts = {
+      LIVE: allNotices.filter((n) => (n.schedule_status || 'LIVE') === 'LIVE').length,
+      SCHEDULED: allNotices.filter((n) => n.schedule_status === 'SCHEDULED').length,
+      EXPIRED: allNotices.filter((n) => n.schedule_status === 'EXPIRED').length,
+      ALL: allNotices.length,
+    };
+    const activeFilter = editable ? (state.noticeFilter || 'LIVE') : 'LIVE';
+    const visible = allNotices.filter((n) => {
+      const st = n.schedule_status || 'LIVE';
+      if (!editable) return st === 'LIVE';
+      if (activeFilter === 'ALL') return true;
+      return st === activeFilter;
+    });
+    const clsTitle = formatClassLabel(state.activeGrade);
+
     return `
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
           <h4 class="fw-bold mb-0">Notice Board &amp; Announcements</h4>
-          <div class="small text-muted">Class ${esc(state.activeGrade)} circulars and updates</div>
+          <div class="small text-muted">${esc(clsTitle)} circulars — supports scheduled publishing &amp; automatic expiry</div>
         </div>
         ${editable ? `
-          <button type="button" class="btn btn-danger btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#addNoticeModal">
-            <i class="bi bi-megaphone me-1"></i>Publish Notice
+          <button type="button" id="btn-open-new-notice" class="btn btn-danger btn-sm fw-semibold">
+            <i class="bi bi-megaphone me-1"></i>Publish / Schedule Notice
           </button>` : ''}
       </div>
 
-      ${state.notices.length === 0 ? `
-        <div class="alert alert-light border text-center py-4 text-muted">No notices posted for Class ${esc(state.activeGrade)}.</div>
+      ${editable ? `
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          ${[
+            { k: 'LIVE', lbl: 'Live Now', icon: 'bi-broadcast', cls: 'success' },
+            { k: 'SCHEDULED', lbl: 'Scheduled', icon: 'bi-clock-history', cls: 'primary' },
+            { k: 'EXPIRED', lbl: 'Expired', icon: 'bi-archive', cls: 'secondary' },
+            { k: 'ALL', lbl: 'All', icon: 'bi-list-ul', cls: 'dark' },
+          ].map((tb) => `
+            <button type="button" class="btn btn-sm ${activeFilter === tb.k ? `btn-${tb.cls}` : 'btn-white border'} fw-semibold btn-notice-filter" data-filter="${tb.k}">
+              <i class="bi ${tb.icon} me-1"></i>${tb.lbl} <span class="badge ${activeFilter === tb.k ? 'text-bg-light text-dark' : 'text-bg-light border text-dark'} ms-1">${counts[tb.k]}</span>
+            </button>`).join('')}
+        </div>` : ''}
+
+      ${visible.length === 0 ? `
+        <div class="alert alert-light border text-center py-4 text-muted">
+          ${activeFilter === 'SCHEDULED'
+            ? `No scheduled upcoming notices for ${esc(clsTitle)}.`
+            : activeFilter === 'EXPIRED'
+              ? `No expired notices archived for ${esc(clsTitle)}.`
+              : `No active notices posted for ${esc(clsTitle)}.`}
+        </div>
       ` : `<div class="d-flex flex-column gap-3">
-        ${state.notices.map((n) => `
-          <div class="card border-0 shadow-sm rounded-4 ${n.pinned ? 'border-start border-4 border-warning' : ''}">
+        ${visible.map((n) => {
+          const st = n.schedule_status || 'LIVE';
+          const statusBadge = st === 'SCHEDULED'
+            ? `<span class="badge text-bg-primary"><i class="bi bi-clock me-1"></i>Scheduled: ${esc(fmtNoticeScheduleDt(n.publish_at))}</span>`
+            : st === 'EXPIRED'
+              ? `<span class="badge text-bg-secondary"><i class="bi bi-archive me-1"></i>Expired: ${esc(fmtNoticeScheduleDt(n.expires_at))}</span>`
+              : '<span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-broadcast me-1"></i>Live</span>';
+          return `
+          <div class="card border-0 shadow-sm rounded-4 ${st === 'EXPIRED' ? 'opacity-75' : ''} ${n.pinned && st === 'LIVE' ? 'border-start border-4 border-warning' : (st === 'SCHEDULED' ? 'border-start border-4 border-primary' : '')}">
             <div class="card-body">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                <div class="d-flex align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
                   ${n.pinned ? '<span class="badge text-bg-warning">Pinned</span>' : ''}
                   <span class="badge text-bg-danger-subtle text-danger-emphasis">${esc(n.category)}</span>
+                  ${editable || st !== 'LIVE' ? statusBadge : ''}
+                  ${n.expires_at && st !== 'EXPIRED' ? `<span class="badge text-bg-light border text-secondary"><i class="bi bi-hourglass-split me-1"></i>Auto-expires ${esc(fmtNoticeScheduleDt(n.expires_at))}</span>` : ''}
                   <small class="text-muted">${esc(n.notice_date || '')}</small>
                 </div>
                 ${editable ? `
-                  <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary btn-pin-notice" data-id="${n.id}" data-pinned="${n.pinned ? '1' : '0'}">
-                      ${n.pinned ? 'Unpin' : 'Pin'}
-                    </button>
-                    <button type="button" class="btn btn-sm btn-outline-danger btn-del-notice" data-id="${n.id}">Delete</button>
+                  <div class="d-flex flex-wrap gap-1">
+                    ${st === 'SCHEDULED' ? `<button type="button" class="btn btn-sm btn-outline-success btn-publish-notice-now" data-id="${n.id}"><i class="bi bi-send me-1"></i>Publish Now</button>` : ''}
+                    <button type="button" class="btn btn-sm btn-outline-primary btn-edit-notice" data-id="${n.id}"><i class="bi bi-pencil"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-pin-notice" data-id="${n.id}" data-pinned="${n.pinned ? '1' : '0'}">${n.pinned ? 'Unpin' : 'Pin'}</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger btn-del-notice" data-id="${n.id}"><i class="bi bi-trash"></i></button>
                   </div>` : ''}
               </div>
               <h6 class="fw-bold mb-1">${esc(n.title)}</h6>
-              <p class="small text-muted mb-0">${esc(n.body)}</p>
+              <p class="small text-muted mb-0" style="white-space: pre-line;">${esc(n.body)}</p>
             </div>
-          </div>`).join('')}
+          </div>`;
+        }).join('')}
       </div>`}
     `;
   }
@@ -4603,6 +4675,10 @@
             <select id="col-exam-select" class="form-select form-select-sm fw-bold" style="width: auto; min-width: 190px;">
               ${tests.length ? tests.map((t) => `<option value="${t.id}" ${activeTest && t.id === activeTest.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('') : '<option value="">No Assessments Yet</option>'}
             </select>
+            ${editable ? `
+              <button type="button" id="btn-col-open-marks-grid" class="btn btn-success btn-sm fw-semibold" ${activeTest && rows.length ? '' : 'disabled'}>
+                <i class="bi bi-grid-3x3-gap-fill me-1"></i>Excel IA/SEE Grid
+              </button>` : ''}
           </div>
           <div class="d-flex flex-wrap gap-1 small">
             ${scale.slice(0, 6).map((sc) => `<span class="badge text-bg-light border text-dark">${esc(sc.grade)}=${sc.point} (${sc.min_pct}%+)</span>`).join('')}
@@ -4948,6 +5024,598 @@
         </div>
       </div>`;
     showModal('collegeHallTicketModal');
+  }
+
+
+  // ---------- Feature: Monday-Morning Principal Digest (1-Page Printable Weekly Summary) ----------
+  async function fetchPrincipalDigest() {
+    if (!canManageFees()) return;
+    state.digestLoading = true;
+    try {
+      const qs = new URLSearchParams();
+      if (state.school?.id != null) qs.set('school_id', String(state.school.id));
+      if (state.digestWeekEnd) qs.set('week_end', state.digestWeekEnd);
+      state.principalDigest = await api(`/principal-digest?${qs.toString()}`);
+    } catch (err) {
+      showToast(err.message || 'Could not compile Principal Digest.', 'danger');
+    } finally {
+      state.digestLoading = false;
+      if (state.activeTab === 'digest') renderView();
+    }
+  }
+
+  function viewPrincipalDigest() {
+    if (!canManageFees()) {
+      return '<div class="alert alert-warning rounded-4"><i class="bi bi-shield-lock me-2"></i>Monday-Morning Principal Digest is available for Admin &amp; Management portals only.</div>';
+    }
+    const d = state.principalDigest;
+    if (!d) {
+      return `
+        <div class="card border-0 shadow-sm rounded-4 p-5 text-center">
+          <div class="spinner-border text-primary mx-auto mb-3" role="status"></div>
+          <div class="fw-semibold text-muted">Compiling Monday-Morning Principal Digest…</div>
+        </div>`;
+    }
+
+    const inst = d.institution || {};
+    const att = d.attendance_trends || { daily: [] };
+    const fees = d.fees_summary || {};
+    const lv = d.pending_leaves || { by_role: {}, items: [] };
+    const b75 = d.below_75_students || { students: [] };
+    const unsub = d.unsubmitted_ia_marks || { items: [] };
+
+    const fmtInr = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    const deltaHtml = att.delta_pct != null
+      ? `<span class="badge ${att.delta_pct >= 0 ? 'text-bg-success-subtle text-success-emphasis' : 'text-bg-danger-subtle text-danger-emphasis'}">${att.delta_pct >= 0 ? '+' : ''}${att.delta_pct}% vs prior wk</span>`
+      : '<span class="text-muted small">No prior-wk data</span>';
+
+    return `
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+          <h4 class="fw-bold mb-0"><i class="bi bi-newspaper text-primary me-2"></i>Monday-Morning Principal Digest</h4>
+          <div class="small text-muted">Auto-compiled 1-page weekly campus executive summary (${esc(inst.week_start)} to ${esc(inst.week_end)})</div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="input-group input-group-sm" style="width: auto;">
+            <span class="input-group-text bg-white small fw-semibold">Week Ending</span>
+            <input type="date" id="digest-week-end" class="form-control form-control-sm" value="${esc(state.digestWeekEnd || inst.week_end || todayIso())}" />
+          </div>
+          <button type="button" id="btn-refresh-digest" class="btn btn-outline-secondary btn-sm fw-semibold">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+          </button>
+          <button type="button" id="btn-print-digest" class="btn btn-primary btn-sm fw-semibold">
+            <i class="bi bi-printer-fill me-1"></i>Print / Save 1-Page PDF
+          </button>
+        </div>
+      </div>
+
+      <div id="principal-digest-sheet" class="card border-0 shadow-sm rounded-4 bg-white p-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 border-bottom pb-3 mb-3">
+          <div>
+            <div class="text-uppercase fw-bold text-primary" style="font-size:0.72rem; letter-spacing:0.06em;">Monday-Morning Executive Brief • ${esc(inst.week_start)} to ${esc(inst.week_end)}</div>
+            <h5 class="fw-bold mb-0 text-dark">${esc(inst.name || state.school?.name || 'Institution')}</h5>
+            <div class="small text-muted">${esc(inst.branch || '')} • UDISE/Code: <span class="font-monospace">${esc(inst.udise || '—')}</span> • ${inst.total_students || 0} Students • ${inst.total_faculty || 0} ${esc(inst.faculty_plural || 'Faculty')} • ${inst.total_classes || 0} Classes/Batches</div>
+          </div>
+          <div class="text-end small text-muted">
+            <div class="fw-bold text-dark">Generated</div>
+            <div>${esc(inst.generated_at || '')}</div>
+          </div>
+        </div>
+
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-lg">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+              <div class="text-muted fw-semibold" style="font-size:0.72rem;">7-Day Attendance Avg</div>
+              <div class="fs-5 fw-bold ${att.week_avg_pct != null && att.week_avg_pct < 75 ? 'text-danger' : 'text-success'}">${att.week_avg_pct != null ? `${att.week_avg_pct}%` : '—'}</div>
+              <div style="font-size:0.72rem;">${deltaHtml}</div>
+            </div>
+          </div>
+          <div class="col-6 col-lg">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+              <div class="text-muted fw-semibold" style="font-size:0.72rem;">Fees Collected (Week / Total)</div>
+              <div class="fs-5 fw-bold text-success">${fmtInr(fees.collected_this_week)}</div>
+              <div class="text-muted" style="font-size:0.72rem;">Total: <strong>${fmtInr(fees.total_collected)}</strong> (${fees.collection_rate_pct ?? 100}%) • Due: ${fmtInr(fees.total_balance_due)}</div>
+            </div>
+          </div>
+          <div class="col-6 col-lg">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+              <div class="text-muted fw-semibold" style="font-size:0.72rem;">Pending Leave Approvals</div>
+              <div class="fs-5 fw-bold ${(lv.total_pending || 0) > 0 ? 'text-warning' : 'text-success'}">${lv.total_pending || 0}</div>
+              <div class="text-muted" style="font-size:0.72rem;">Stu: ${lv.by_role?.student || 0} • Fac: ${lv.by_role?.teacher || 0} • Mgmt: ${lv.by_role?.management || 0}</div>
+            </div>
+          </div>
+          <div class="col-6 col-lg">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+              <div class="text-muted fw-semibold" style="font-size:0.72rem;">Students Below 75%</div>
+              <div class="fs-5 fw-bold ${(b75.count || 0) > 0 ? 'text-danger' : 'text-success'}">${b75.count || 0}</div>
+              <div class="text-muted" style="font-size:0.72rem;">Shortage (&lt;65%): ${b75.shortage_count || 0} • Condon.: ${b75.condonation_count || 0}</div>
+            </div>
+          </div>
+          <div class="col-12 col-lg">
+            <div class="p-2 px-3 rounded-3 border bg-light h-100">
+              <div class="text-muted fw-semibold" style="font-size:0.72rem;">Unsubmitted IA / Exam Marks</div>
+              <div class="fs-5 fw-bold ${(unsub.gap_count || 0) > 0 ? 'text-danger' : 'text-success'}">${unsub.gap_count || 0} <span class="fs-6 fw-normal text-muted">subject(s)</span></div>
+              <div class="text-muted" style="font-size:0.72rem;">${unsub.total_missing_entries || 0} missing student mark cell(s)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="border rounded-3 p-3 mb-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+            <span class="fw-bold small text-uppercase text-muted"><i class="bi bi-graph-up-arrow text-primary me-1"></i>1. 7-Day Campus Attendance Trend</span>
+            <span class="small text-muted">Faculty Weekly Avg: <strong>${att.faculty_avg_pct != null ? `${att.faculty_avg_pct}%` : 'No logs'}</strong></span>
+          </div>
+          <div class="row g-2 text-center">
+            ${(att.daily || []).map((day) => {
+              const pct = day.pct;
+              const h = pct != null ? Math.max(10, Math.round(pct)) : 0;
+              const barColor = pct == null ? '#e2e8f0' : (pct >= 85 ? '#10b981' : (pct >= 75 ? '#3b82f6' : '#ef4444'));
+              return `
+                <div class="col">
+                  <div class="sl-digest-bar-track">
+                    <div class="sl-digest-bar-fill" style="height:${h}%; background:${barColor};" title="${esc(day.date)}: ${pct != null ? `${pct}% (${day.present}P/${day.half_day}H/${day.absent}A)` : 'No logs'}"></div>
+                  </div>
+                  <div class="fw-bold mt-1" style="font-size:0.76rem;">${pct != null ? `${pct}%` : '—'}</div>
+                  <div class="text-muted" style="font-size:0.68rem;">${esc(day.day_label)}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-lg-6 d-flex flex-column gap-3">
+            <div class="border rounded-3 overflow-hidden">
+              <div class="px-3 py-2 bg-light border-bottom d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-danger"><i class="bi bi-exclamation-octagon me-1"></i>2. Students Dropping Below 75% (${b75.count || 0})</span>
+                <span class="small text-muted">Lowest first</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" style="font-size:0.78rem;">
+                  <thead class="table-light"><tr><th>Student</th><th>Batch / Class</th><th class="text-end">Att. %</th><th class="text-end">Status</th></tr></thead>
+                  <tbody>
+                    ${(b75.students || []).length === 0 ? `
+                      <tr><td colspan="4" class="text-center py-3 text-success fw-semibold">All tracked students are at or above 75% attendance.</td></tr>
+                    ` : (b75.students || []).slice(0, 12).map((s) => `
+                      <tr>
+                        <td class="fw-semibold">#${esc(s.roll_no)} ${esc(s.full_name)}</td>
+                        <td>${esc(formatClassLabel(s.grade))}</td>
+                        <td class="text-end font-monospace fw-bold ${s.band === 'SHORTAGE' ? 'text-danger' : 'text-warning'}">${s.attendance_pct}%</td>
+                        <td class="text-end"><span class="badge ${s.band === 'SHORTAGE' ? 'text-bg-danger' : 'text-bg-warning'}">${esc(s.band)}</span></td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="border rounded-3 overflow-hidden">
+              <div class="px-3 py-2 bg-light border-bottom d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-warning-emphasis"><i class="bi bi-calendar2-check me-1"></i>3. Pending Leave Approvals (${lv.total_pending || 0})</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" style="font-size:0.78rem;">
+                  <thead class="table-light"><tr><th>Applicant</th><th>Role / Type</th><th>Dates</th><th class="text-end">Days</th></tr></thead>
+                  <tbody>
+                    ${(lv.items || []).length === 0 ? `
+                      <tr><td colspan="4" class="text-center py-3 text-success fw-semibold">Zero pending leave approvals.</td></tr>
+                    ` : (lv.items || []).slice(0, 8).map((r) => `
+                      <tr>
+                        <td class="fw-semibold">${esc(r.applicant_name)}</td>
+                        <td><span class="badge text-bg-light border text-dark">${esc(r.applicant_role)}</span> ${esc(r.leave_type)}</td>
+                        <td class="font-monospace">${esc(r.start_date)}</td>
+                        <td class="text-end fw-bold">${r.total_days}d</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6 d-flex flex-column gap-3">
+            <div class="border rounded-3 overflow-hidden">
+              <div class="px-3 py-2 bg-light border-bottom d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-primary"><i class="bi bi-clipboard2-x me-1"></i>4. Unsubmitted IA / Exam Marks (${unsub.gap_count || 0} Subject Gaps)</span>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" style="font-size:0.78rem;">
+                  <thead class="table-light"><tr><th>Batch / Exam</th><th>Subject</th><th class="text-end">Entered</th><th class="text-end">Missing</th></tr></thead>
+                  <tbody>
+                    ${(unsub.items || []).length === 0 ? `
+                      <tr><td colspan="4" class="text-center py-3 text-success fw-semibold">All active exam &amp; IA marks have been submitted!</td></tr>
+                    ` : (unsub.items || []).slice(0, 12).map((u) => `
+                      <tr>
+                        <td>
+                          <div class="fw-semibold">${esc(formatClassLabel(u.grade))}</div>
+                          <div class="text-muted" style="font-size:0.7rem;">${esc(u.test_name)}</div>
+                        </td>
+                        <td>${u.subject_code ? `<span class="font-monospace text-primary me-1">${esc(u.subject_code)}</span>` : ''}${esc(u.subject_name)}</td>
+                        <td class="text-end font-monospace">${u.entered_count}/${u.total_students}</td>
+                        <td class="text-end"><span class="badge text-bg-danger">${u.missing_count} pending</span></td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="border rounded-3 p-3 bg-light">
+              <div class="fw-bold small text-uppercase text-success mb-2"><i class="bi bi-cash-coin me-1"></i>5. Fee Collection Breakdown</div>
+              <div class="row g-2 text-center small">
+                <div class="col-3"><div class="bg-white rounded-2 border p-2"><div class="text-muted" style="font-size:0.68rem;">Paid</div><div class="fw-bold text-success">${fees.paid_count || 0}</div></div></div>
+                <div class="col-3"><div class="bg-white rounded-2 border p-2"><div class="text-muted" style="font-size:0.68rem;">Partial</div><div class="fw-bold text-warning">${fees.partial_count || 0}</div></div></div>
+                <div class="col-3"><div class="bg-white rounded-2 border p-2"><div class="text-muted" style="font-size:0.68rem;">Pending</div><div class="fw-bold text-danger">${fees.pending_count || 0}</div></div></div>
+                <div class="col-3"><div class="bg-white rounded-2 border p-2"><div class="text-muted" style="font-size:0.68rem;">Waiver</div><div class="fw-bold text-secondary">${fees.waiver_count || 0}</div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-end pt-3 mt-3 border-top small text-muted">
+          <div>ShikshaLite by Rabsen • Confidential Management Weekly Brief</div>
+          <div class="text-end"><div class="border-top border-dark pt-1 px-4 fw-bold text-dark">Principal / Head of Institution</div></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- Feature: Excel-Style Keyboard & Copy-Paste Marks Grid Engine ----------
+  function getMarksGridColumns(subjects, useSplit) {
+    const cols = [];
+    subjects.forEach((sub) => {
+      const imax = Number(sub.internal_max || 0);
+      const tot = Number(sub.default_total_marks || 100);
+      const emax = Number(sub.external_max || Math.max(0, tot - imax));
+      if (useSplit && imax > 0) {
+        cols.push({ kind: 'ia', subject: sub, max: imax, label: 'IA', subLabel: `${sub.subject_code || sub.name.slice(0, 10)}` });
+        cols.push({ kind: 'see', subject: sub, max: emax, label: 'SEE', subLabel: `${sub.subject_code || sub.name.slice(0, 10)}` });
+      } else {
+        cols.push({ kind: 'obt', subject: sub, max: tot, label: `/${tot}`, subLabel: sub.subject_code || sub.name });
+      }
+    });
+    return cols;
+  }
+
+  function validateMarksGridCell(inp) {
+    const raw = inp.value.trim();
+    const maxVal = Number(inp.dataset.max || 100);
+    const kind = inp.dataset.kind || 'obt';
+    const subName = inp.dataset.subName || 'Subject';
+    let errMsg = '';
+    if (raw !== '') {
+      const num = Number(raw);
+      if (Number.isNaN(num)) {
+        errMsg = `${subName}: "${raw}" is not a valid number`;
+      } else if (num < 0) {
+        errMsg = `${subName}: ${kind.toUpperCase()} marks cannot be negative`;
+      } else if (num > maxVal) {
+        errMsg = `${subName}: ${kind.toUpperCase()} marks (${num}) exceed max ${maxVal}`;
+      }
+    }
+    inp.classList.toggle('mg-invalid', Boolean(errMsg));
+    inp.title = errMsg || `Max ${maxVal} (${kind.toUpperCase()})`;
+    inp.dataset.error = errMsg;
+    return errMsg;
+  }
+
+  function refreshMarksGridRowSummary(tr) {
+    const rd = state.reportsData || {};
+    const subjects = rd.subjects || [];
+    let sumObt = 0; let sumTot = 0; let entered = 0;
+    let weightedGp = 0; let totalCredits = 0;
+
+    subjects.forEach((sub) => {
+      const sid = String(sub.id);
+      const tot = Number(sub.default_total_marks || 100);
+      const cr = Number(sub.credits || 0);
+      const iaInp = tr.querySelector(`.mg-cell[data-sub-id="${sid}"][data-kind="ia"]`);
+      const seeInp = tr.querySelector(`.mg-cell[data-sub-id="${sid}"][data-kind="see"]`);
+      const obtInp = tr.querySelector(`.mg-cell[data-sub-id="${sid}"][data-kind="obt"]`);
+
+      let obtVal = null;
+      if (iaInp && seeInp) {
+        const ir = iaInp.value.trim(); const sr = seeInp.value.trim();
+        if (ir !== '' || sr !== '') {
+          const iv = ir === '' ? 0 : Number(ir);
+          const sv = sr === '' ? 0 : Number(sr);
+          if (!Number.isNaN(iv) && !Number.isNaN(sv)) obtVal = Math.round((iv + sv) * 100) / 100;
+        }
+      } else if (obtInp && obtInp.value.trim() !== '') {
+        const ov = Number(obtInp.value.trim());
+        if (!Number.isNaN(ov)) obtVal = ov;
+      }
+
+      if (obtVal !== null) {
+        sumObt += obtVal;
+        sumTot += tot;
+        entered += 1;
+        if (cr > 0 && tot > 0) {
+          const pct = (obtVal / tot) * 100;
+          const gp = pct >= 90 ? 10 : pct >= 80 ? 9 : pct >= 70 ? 8 : pct >= 60 ? 7 : pct >= 55 ? 6 : pct >= 50 ? 5 : pct >= 40 ? 4 : 0;
+          totalCredits += cr;
+          weightedGp += cr * gp;
+        }
+      }
+    });
+
+    const pctEl = tr.querySelector('.mg-row-total');
+    const grdEl = tr.querySelector('.mg-row-grade');
+    const ovPct = sumTot > 0 ? Math.round((sumObt / sumTot) * 1000) / 10 : null;
+    const ovG = computeGrade(ovPct);
+    const sgpa = totalCredits > 0 ? (Math.round((weightedGp / totalCredits) * 100) / 100) : null;
+    if (pctEl) pctEl.textContent = entered > 0 ? `${sumObt}/${sumTot} (${ovPct}%)${sgpa != null ? ` • SGPA ${sgpa}` : ''}` : '—';
+    if (grdEl) {
+      grdEl.className = `badge mg-row-grade ${gradeBadgeClass(ovG)}`;
+      grdEl.textContent = ovG;
+    }
+  }
+
+  function refreshMarksGridStatus() {
+    const allCells = Array.from(document.querySelectorAll('#mg-grid-tbody .mg-cell'));
+    const invalidCells = allCells.filter((el) => Boolean(el.dataset.error));
+    const dirtyCount = Object.keys(state.marksGridDirtyKeys || {}).length;
+
+    const dirtyBadge = document.getElementById('mg-dirty-badge');
+    const errBadge = document.getElementById('mg-error-badge');
+    const jumpBtn = document.getElementById('btn-mg-jump-error');
+    const alertEl = document.getElementById('mg-inline-alert');
+    const saveBtn = document.getElementById('btn-mg-save-all');
+
+    if (dirtyBadge) {
+      dirtyBadge.textContent = `${dirtyCount} edited`;
+      dirtyBadge.classList.toggle('d-none', dirtyCount === 0);
+    }
+    if (errBadge) {
+      errBadge.textContent = `${invalidCells.length} invalid`;
+      errBadge.classList.toggle('d-none', invalidCells.length === 0);
+    }
+    if (jumpBtn) jumpBtn.classList.toggle('d-none', invalidCells.length === 0);
+    if (saveBtn) saveBtn.disabled = invalidCells.length > 0;
+    if (alertEl) {
+      if (invalidCells.length > 0) {
+        const previewErrs = invalidCells.slice(0, 3).map((c) => `<li>${esc(c.dataset.stuName || '')}: ${esc(c.dataset.error)}</li>`).join('');
+        alertEl.innerHTML = `<div class="fw-bold mb-1"><i class="bi bi-exclamation-octagon me-1"></i>Fix ${invalidCells.length} invalid mark cell(s) highlighted in red before saving:</div><ul class="mb-0 ps-3">${previewErrs}${invalidCells.length > 3 ? `<li>…and ${invalidCells.length - 3} more</li>` : ''}</ul>`;
+        alertEl.classList.remove('d-none');
+      } else {
+        alertEl.classList.add('d-none');
+      }
+    }
+  }
+
+  function renderMarksGridModalBody() {
+    const rd = state.reportsData || {};
+    const activeTest = rd.active_test;
+    const subjects = rd.subjects || [];
+    const reports = rd.reports || [];
+    if (!activeTest) return;
+
+    const hasSplitSubjects = subjects.some((s) => Number(s.internal_max || 0) > 0);
+    const modeWrap = document.getElementById('mg-mode-toggle-wrap');
+    if (modeWrap) modeWrap.classList.toggle('d-none', !hasSplitSubjects);
+
+    const useSplit = hasSplitSubjects && (state.marksGridMode === 'split' || (state.marksGridMode === 'auto' && (getCollegeGrants().acad || isCollegeInstitution())));
+    if (modeWrap) {
+      modeWrap.querySelectorAll('.btn-mg-mode').forEach((b) => {
+        const active = (b.dataset.mode === 'split') === useSplit;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-outline-primary', !active);
+      });
+    }
+
+    document.getElementById('mg-modal-title').innerHTML = `<i class="bi bi-grid-3x3-gap-fill text-primary me-2"></i>Excel Marks Grid — ${esc(activeTest.name)}`;
+    document.getElementById('mg-modal-subtitle').textContent = `${formatClassLabel(state.activeGrade)} • ${reports.length} Students × ${subjects.length} Subjects • Enter/Arrows navigate • Ctrl+V pastes directly from Excel or Google Sheets`;
+
+    const cols = getMarksGridColumns(subjects, useSplit);
+    const thead = document.getElementById('mg-grid-thead');
+    const tbody = document.getElementById('mg-grid-tbody');
+    if (!thead || !tbody) return;
+
+    if (useSplit) {
+      thead.innerHTML = `
+        <tr>
+          <th rowspan="2" class="sl-mg-sticky-col" style="min-width: 175px;">Student (Roll)</th>
+          ${subjects.map((s) => {
+            const imax = Number(s.internal_max || 0);
+            const tot = Number(s.default_total_marks || 100);
+            return imax > 0
+              ? `<th colspan="2" class="text-center bg-primary-subtle text-primary-emphasis">${esc(s.subject_code || s.name)}<div class="fw-normal" style="font-size:0.68rem;">${esc(s.name.slice(0, 22))}</div></th>`
+              : `<th rowspan="2" class="text-center">${esc(s.name)}<div class="text-muted fw-normal" style="font-size:0.68rem;">Max ${tot}</div></th>`;
+          }).join('')}
+          <th rowspan="2" class="text-end" style="min-width:130px;">Total / SGPA</th>
+          <th rowspan="2" class="text-center" style="width:65px;">Grade</th>
+        </tr>
+        <tr>
+          ${subjects.filter((s) => Number(s.internal_max || 0) > 0).map((s) => {
+            const imax = Number(s.internal_max || 0);
+            const emax = Number(s.external_max || Math.max(0, Number(s.default_total_marks || 100) - imax));
+            return `<th class="text-center text-muted" style="font-size:0.7rem;">IA /${imax}</th><th class="text-center text-muted" style="font-size:0.7rem;">SEE /${emax}</th>`;
+          }).join('')}
+        </tr>`;
+    } else {
+      thead.innerHTML = `
+        <tr>
+          <th class="sl-mg-sticky-col" style="min-width: 175px;">Student (Roll)</th>
+          ${cols.map((c) => `<th class="text-center">${esc(c.subject.subject_code || c.subject.name)}<div class="text-muted fw-normal" style="font-size:0.68rem;">Max ${c.max}</div></th>`).join('')}
+          <th class="text-end" style="min-width:130px;">Total / %</th>
+          <th class="text-center" style="width:65px;">Grade</th>
+        </tr>`;
+    }
+
+    state.marksGridDirtyKeys = {};
+    tbody.innerHTML = reports.map((rep, rIdx) => {
+      const subMap = new Map((rep.subjects || []).map((x) => [Number(x.subject_id), x]));
+      return `
+        <tr data-row-idx="${rIdx}" data-stu-id="${rep.student_id}">
+          <td class="sl-mg-sticky-col fw-semibold text-nowrap">
+            <span class="font-monospace text-muted me-1">#${esc(rep.roll_no)}</span>${esc(rep.full_name)}
+          </td>
+          ${cols.map((c, cIdx) => {
+            const entry = subMap.get(Number(c.subject.id)) || {};
+            let initVal = '';
+            if (c.kind === 'ia') {
+              initVal = entry.internal_marks !== null && entry.internal_marks !== undefined ? String(entry.internal_marks) : '';
+            } else if (c.kind === 'see') {
+              initVal = entry.external_marks !== null && entry.external_marks !== undefined
+                ? String(entry.external_marks)
+                : (entry.entered && entry.internal_marks == null && entry.obtained_marks != null ? String(entry.obtained_marks) : '');
+            } else {
+              initVal = entry.entered && entry.obtained_marks !== null && entry.obtained_marks !== undefined ? String(entry.obtained_marks) : '';
+            }
+            return `
+              <td class="p-1 text-center">
+                <input type="text" inputmode="decimal"
+                       class="form-control form-control-sm mg-cell"
+                       data-r="${rIdx}" data-c="${cIdx}"
+                       data-stu-id="${rep.student_id}" data-stu-name="${esc(rep.full_name)}"
+                       data-sub-id="${c.subject.id}" data-sub-name="${esc(c.subject.name)}"
+                       data-kind="${c.kind}" data-max="${c.max}" data-total-max="${Number(c.subject.default_total_marks || 100)}"
+                       data-orig="${esc(initVal)}"
+                       value="${esc(initVal)}"
+                       placeholder="—" />
+              </td>`;
+          }).join('')}
+          <td class="text-end font-monospace small mg-row-total">—</td>
+          <td class="text-center"><span class="badge mg-row-grade text-bg-secondary">N/A</span></td>
+        </tr>`;
+    }).join('');
+
+    const totalRows = reports.length;
+    const totalCols = cols.length;
+    const focusCell = (r, c) => {
+      const target = tbody.querySelector(`.mg-cell[data-r="${r}"][data-c="${c}"]`);
+      if (target) {
+        target.focus();
+        target.select();
+      }
+    };
+
+    const handleCellChange = (inp) => {
+      validateMarksGridCell(inp);
+      const key = `${inp.dataset.stuId}:${inp.dataset.subId}`;
+      const rowEl = inp.closest('tr');
+      const changed = inp.value.trim() !== (inp.dataset.orig || '');
+      inp.classList.toggle('mg-dirty', changed);
+      if (changed) state.marksGridDirtyKeys[key] = true;
+      else {
+        const pairInputs = Array.from(rowEl.querySelectorAll(`.mg-cell[data-sub-id="${inp.dataset.subId}"]`));
+        if (pairInputs.every((p) => p.value.trim() === (p.dataset.orig || ''))) {
+          delete state.marksGridDirtyKeys[key];
+        }
+      }
+      if (rowEl) refreshMarksGridRowSummary(rowEl);
+      refreshMarksGridStatus();
+    };
+
+    tbody.querySelectorAll('tr').forEach((tr) => refreshMarksGridRowSummary(tr));
+    tbody.querySelectorAll('.mg-cell').forEach((inp) => {
+      validateMarksGridCell(inp);
+      inp.addEventListener('focus', () => inp.select());
+      inp.addEventListener('input', () => handleCellChange(inp));
+
+      inp.addEventListener('keydown', (ev) => {
+        const r = Number(inp.dataset.r);
+        const c = Number(inp.dataset.c);
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          const nextR = ev.shiftKey ? Math.max(0, r - 1) : Math.min(totalRows - 1, r + 1);
+          focusCell(nextR, c);
+        } else if (ev.key === 'ArrowDown') {
+          ev.preventDefault();
+          if (r + 1 < totalRows) focusCell(r + 1, c);
+        } else if (ev.key === 'ArrowUp') {
+          ev.preventDefault();
+          if (r - 1 >= 0) focusCell(r - 1, c);
+        } else if (ev.key === 'ArrowRight') {
+          const atEnd = inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length;
+          const allSel = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+          if ((atEnd || allSel) && c + 1 < totalCols) {
+            ev.preventDefault();
+            focusCell(r, c + 1);
+          }
+        } else if (ev.key === 'ArrowLeft') {
+          const atStart = inp.selectionStart === 0 && inp.selectionEnd === 0;
+          const allSel = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+          if ((atStart || allSel) && c - 1 >= 0) {
+            ev.preventDefault();
+            focusCell(r, c - 1);
+          }
+        }
+      });
+
+      inp.addEventListener('paste', (ev) => {
+        const clip = (ev.clipboardData || window.clipboardData)?.getData('text') || '';
+        if (!clip.includes('\n') && !clip.includes('\t')) return;
+        ev.preventDefault();
+        const startR = Number(inp.dataset.r);
+        const startC = Number(inp.dataset.c);
+        const lines = clip.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+        if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+
+        let pastedCount = 0;
+        let invalidCount = 0;
+        const touchedRows = new Set();
+
+        lines.forEach((line, rOff) => {
+          const parts = line.split('\t');
+          parts.forEach((cellRaw, cOff) => {
+            const target = tbody.querySelector(`.mg-cell[data-r="${startR + rOff}"][data-c="${startC + cOff}"]`);
+            if (!target) return;
+            const cleaned = cellRaw.trim();
+            target.value = (cleaned === '-' || cleaned.toUpperCase() === 'N/A' || cleaned.toUpperCase() === 'AB') ? '' : cleaned;
+            const err = validateMarksGridCell(target);
+            if (err) invalidCount += 1;
+            const key = `${target.dataset.stuId}:${target.dataset.subId}`;
+            const isChg = target.value.trim() !== (target.dataset.orig || '');
+            target.classList.toggle('mg-dirty', isChg);
+            if (isChg) state.marksGridDirtyKeys[key] = true;
+            touchedRows.add(target.closest('tr'));
+            pastedCount += 1;
+          });
+        });
+
+        touchedRows.forEach((tr) => { if (tr) refreshMarksGridRowSummary(tr); });
+        refreshMarksGridStatus();
+        showToast(
+          invalidCount > 0
+            ? `Pasted ${pastedCount} cell(s) from Excel/Sheets — ${invalidCount} invalid cell(s) highlighted in red`
+            : `Pasted ${pastedCount} cell(s) directly from Excel/Sheets!`,
+          invalidCount > 0 ? 'warning' : 'success'
+        );
+      });
+    });
+
+    refreshMarksGridStatus();
+  }
+
+  function openMarksGridModal(forceMode = null) {
+    if (!canEditStaff()) return;
+    if (!state.reportsData?.active_test) {
+      showToast('Create or select an Exam / Test first.', 'warning');
+      return;
+    }
+    if (forceMode) state.marksGridMode = forceMode;
+    renderMarksGridModalBody();
+    showModal('marksGridModal');
+    setTimeout(() => {
+      const first = document.querySelector('#mg-grid-tbody .mg-cell');
+      if (first) { first.focus(); first.select(); }
+    }, 220);
+  }
+
+  function openNoticeModal(existing = null) {
+    const isEdit = Boolean(existing);
+    document.getElementById('notice-edit-id').value = isEdit ? String(existing.id) : '';
+    document.getElementById('notice-modal-title').innerHTML = `<i class="bi bi-megaphone text-danger me-2"></i>${isEdit ? 'Edit Notice & Schedule' : 'Publish / Schedule Notice'}`;
+    document.getElementById('btn-submit-notice').textContent = isEdit ? 'Save Notice Changes' : 'Publish Notice';
+    document.getElementById('notice-category').value = isEdit ? (existing.category || 'ANNOUNCEMENT') : 'ANNOUNCEMENT';
+    document.getElementById('notice-pinned').checked = isEdit ? Boolean(existing.pinned) : false;
+    document.getElementById('notice-title').value = isEdit ? (existing.title || '') : '';
+    document.getElementById('notice-body').value = isEdit ? (existing.body || '') : '';
+    const toLocalInput = (val) => {
+      const s = String(val || '').trim().replace(' ', 'T');
+      if (!s) return '';
+      return s.length === 10 ? `${s}T09:00` : s.slice(0, 16);
+    };
+    document.getElementById('notice-publish-at').value = isEdit ? toLocalInput(existing.publish_at) : '';
+    document.getElementById('notice-expires-at').value = isEdit ? toLocalInput(existing.expires_at) : '';
+    showModal('addNoticeModal');
   }
 
   function viewSchedule() {
@@ -6758,7 +7426,55 @@
         await loadAllData();
       } catch (err) { showToast(err.message, 'danger'); }
     });
+    document.getElementById('btn-open-marks-grid')?.addEventListener('click', () => openMarksGridModal('auto'));
+    document.getElementById('btn-col-open-marks-grid')?.addEventListener('click', () => openMarksGridModal('split'));
     document.getElementById('btn-open-bulk-marks')?.addEventListener('click', openBulkMarksImportModal);
+    document.getElementById('btn-open-new-notice')?.addEventListener('click', () => openNoticeModal(null));
+    document.querySelectorAll('.btn-notice-filter').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.noticeFilter = b.dataset.filter || 'LIVE';
+        renderView();
+      });
+    });
+    document.querySelectorAll('.btn-edit-notice').forEach((b) => {
+      b.addEventListener('click', () => {
+        const n = (state.notices || []).find((x) => String(x.id) === String(b.dataset.id));
+        if (n) openNoticeModal(n);
+      });
+    });
+    document.querySelectorAll('.btn-publish-notice-now').forEach((b) => {
+      b.addEventListener('click', async () => {
+        try {
+          await api(`/notices/${b.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ publish_at: '' }) });
+          showToast('Notice is now LIVE!');
+          await loadAllData();
+        } catch (err) { showToast(err.message, 'danger'); }
+      });
+    });
+    document.getElementById('digest-week-end')?.addEventListener('change', (e) => {
+      state.digestWeekEnd = e.target.value || '';
+      fetchPrincipalDigest();
+    });
+    document.getElementById('btn-refresh-digest')?.addEventListener('click', () => fetchPrincipalDigest());
+    document.getElementById('btn-print-digest')?.addEventListener('click', () => {
+      const sheet = document.getElementById('principal-digest-sheet');
+      if (!sheet) return;
+      const w = window.open('', '_blank', 'width=920,height=1050');
+      if (!w) return;
+      w.document.write(`<!doctype html><html><head><title>Monday-Morning Principal Digest</title>
+        <link rel="stylesheet" href="/static/vendor/bootstrap.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css';" />
+        <link rel="stylesheet" href="/static/dashboard.css?v=75" />
+        <style>
+          @page { size: A4 portrait; margin: 9mm; }
+          body { background: #fff !important; margin: 0; padding: 0; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          #principal-digest-sheet { border: none !important; box-shadow: none !important; padding: 0 !important; }
+          .sl-digest-bar-track { height: 54px !important; }
+          table { font-size: 10px !important; }
+          td, th { padding: 3px 5px !important; }
+        </style>
+        </head><body>${sheet.outerHTML}<script>window.onload=function(){setTimeout(function(){window.print();},280);};<\/script></body></html>`);
+      w.document.close();
+    });
 
     document.querySelectorAll('.btn-open-marks').forEach((b) => {
       b.addEventListener('click', () => openEditMarksModal(b.dataset.stuId));
@@ -8537,26 +9253,152 @@
       } catch (err) { showToast(err.message, 'danger'); }
     });
 
+    document.querySelectorAll('.btn-notice-exp-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const days = Number(btn.dataset.days || 0);
+        const expEl = document.getElementById('notice-expires-at');
+        if (!expEl) return;
+        if (days <= 0) {
+          expEl.value = '';
+          return;
+        }
+        const pubVal = document.getElementById('notice-publish-at')?.value;
+        const baseDt = pubVal ? new Date(pubVal) : new Date();
+        baseDt.setDate(baseDt.getDate() + days);
+        const pad = (n) => String(n).padStart(2, '0');
+        expEl.value = `${baseDt.getFullYear()}-${pad(baseDt.getMonth() + 1)}-${pad(baseDt.getDate())}T23:59`;
+      });
+    });
+
     document.getElementById('form-add-notice')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const editId = document.getElementById('notice-edit-id')?.value?.trim();
+      const pubAt = document.getElementById('notice-publish-at')?.value?.trim() || '';
+      const expAt = document.getElementById('notice-expires-at')?.value?.trim() || '';
+      const payload = {
+        school_id: state.school?.id,
+        grade: state.activeGrade,
+        category: document.getElementById('notice-category').value,
+        title: document.getElementById('notice-title').value.trim(),
+        body: document.getElementById('notice-body').value.trim(),
+        notice_date: pubAt ? pubAt.slice(0, 10) : todayIso(),
+        pinned: document.getElementById('notice-pinned').checked,
+        publish_at: pubAt,
+        expires_at: expAt,
+      };
       try {
-        await api('/notices', {
-          method: 'POST',
+        const saved = editId
+          ? await api(`/notices/${editId}`, { method: 'PATCH', body: JSON.stringify(payload) })
+          : await api('/notices', { method: 'POST', body: JSON.stringify(payload) });
+        e.target.reset();
+        document.getElementById('notice-edit-id').value = '';
+        hideModal('addNoticeModal');
+        const st = saved?.schedule_status || 'LIVE';
+        if (st === 'SCHEDULED') {
+          state.noticeFilter = 'SCHEDULED';
+          showToast(`Notice scheduled for ${fmtNoticeScheduleDt(saved.publish_at)}!`, 'info');
+        } else {
+          state.noticeFilter = 'LIVE';
+          showToast(editId ? 'Notice updated!' : 'Notice published!');
+        }
+        await loadAllData();
+      } catch (err) { showToast(err.message, 'danger'); }
+    });
+
+    // Excel Marks Grid static modal listeners
+    document.querySelectorAll('.btn-mg-mode').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.marksGridMode = btn.dataset.mode || 'auto';
+        renderMarksGridModalBody();
+      });
+    });
+    document.getElementById('btn-mg-jump-error')?.addEventListener('click', () => {
+      const bad = document.querySelector('#mg-grid-tbody .mg-cell.mg-invalid');
+      if (bad) {
+        bad.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        bad.focus();
+        bad.select();
+      }
+    });
+    document.getElementById('btn-mg-save-all')?.addEventListener('click', async () => {
+      const rd = state.reportsData || {};
+      const activeTest = rd.active_test;
+      if (!activeTest) return;
+      const allInputs = Array.from(document.querySelectorAll('#mg-grid-tbody .mg-cell'));
+      let badInput = null;
+      allInputs.forEach((inp) => {
+        const err = validateMarksGridCell(inp);
+        if (err && !badInput) badInput = inp;
+      });
+      refreshMarksGridStatus();
+      if (badInput) {
+        badInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        badInput.focus();
+        showToast(badInput.dataset.error || 'Fix highlighted invalid marks before saving.', 'danger');
+        return;
+      }
+
+      const dirtySet = new Set(Object.keys(state.marksGridDirtyKeys || {}));
+      if (dirtySet.size === 0) {
+        showToast('No marks were modified in the grid.', 'info');
+        return;
+      }
+
+      const cells = [];
+      dirtySet.forEach((pairKey) => {
+        const [stuIdStr, subIdStr] = pairKey.split(':');
+        const tr = document.querySelector(`#mg-grid-tbody tr[data-stu-id="${stuIdStr}"]`);
+        if (!tr) return;
+        const iaEl = tr.querySelector(`.mg-cell[data-sub-id="${subIdStr}"][data-kind="ia"]`);
+        const seeEl = tr.querySelector(`.mg-cell[data-sub-id="${subIdStr}"][data-kind="see"]`);
+        const obtEl = tr.querySelector(`.mg-cell[data-sub-id="${subIdStr}"][data-kind="obt"]`);
+        const totMax = Number((iaEl || obtEl)?.dataset.totalMax || 100);
+        if (iaEl && seeEl) {
+          const ir = iaEl.value.trim();
+          const sr = seeEl.value.trim();
+          cells.push({
+            student_id: Number(stuIdStr),
+            subject_id: Number(subIdStr),
+            internal_marks: ir === '' ? null : Number(ir),
+            external_marks: sr === '' ? null : Number(sr),
+            obtained_marks: (ir === '' && sr === '') ? null : Math.round(((Number(ir || 0) + Number(sr || 0)) * 100)) / 100,
+            total_marks: totMax,
+          });
+        } else if (obtEl) {
+          const oraw = obtEl.value.trim();
+          cells.push({
+            student_id: Number(stuIdStr),
+            subject_id: Number(subIdStr),
+            obtained_marks: oraw === '' ? null : Number(oraw),
+            total_marks: totMax,
+          });
+        }
+      });
+
+      const btn = document.getElementById('btn-mg-save-all');
+      const prevHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Saving…';
+      try {
+        const res = await api('/reports/grid', {
+          method: 'PUT',
           body: JSON.stringify({
             school_id: state.school?.id,
             grade: state.activeGrade,
-            category: document.getElementById('notice-category').value,
-            title: document.getElementById('notice-title').value.trim(),
-            body: document.getElementById('notice-body').value.trim(),
-            notice_date: todayIso(),
-            pinned: document.getElementById('notice-pinned').checked,
+            test_id: activeTest.id,
+            cells,
           }),
         });
-        e.target.reset();
-        hideModal('addNoticeModal');
-        showToast('Notice published!');
+        state.marksGridDirtyKeys = {};
+        hideModal('marksGridModal');
+        showToast(`Saved ${res.saved_count || 0} mark(s) across ${res.students_updated || 0} student(s)!`);
         await loadAllData();
-      } catch (err) { showToast(err.message, 'danger'); }
+      } catch (err) {
+        showToast(err.message, 'danger');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = prevHtml;
+      }
     });
 
     document.getElementById('form-apply-leave')?.addEventListener('submit', async (e) => {

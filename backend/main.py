@@ -2975,6 +2975,8 @@ def _run_init_db_once(cur):
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        _ensure_column(cur, "notices", "publish_at", "VARCHAR(30) DEFAULT '';")
+        _ensure_column(cur, "notices", "expires_at", "VARCHAR(30) DEFAULT '';")
 
         # School-defined fee structure components (for both Government and Private schools)
         cur.execute("""
@@ -4006,6 +4008,22 @@ class StudentReportUpsert(BaseModel):
     remark: Optional[str] = None
 
 
+class GridMarkCell(BaseModel):
+    student_id: int
+    subject_id: int
+    obtained_marks: Optional[float] = None
+    total_marks: float = 100
+    internal_marks: Optional[float] = None
+    external_marks: Optional[float] = None
+
+
+class MarksGridBatchUpsert(BaseModel):
+    school_id: Optional[int] = None
+    grade: str = "5-A"
+    test_id: int
+    cells: List[GridMarkCell] = []
+
+
 class DiaryCreate(BaseModel):
     school_id: Optional[int] = None
     grade: str = "5-A"
@@ -4033,6 +4051,8 @@ class NoticeCreate(BaseModel):
     body: str
     notice_date: Optional[str] = ""
     pinned: bool = False
+    publish_at: Optional[str] = ""   # Optional YYYY-MM-DD or YYYY-MM-DDTHH:MM
+    expires_at: Optional[str] = ""   # Optional YYYY-MM-DD or YYYY-MM-DDTHH:MM
 
 
 class NoticeUpdate(BaseModel):
@@ -4041,6 +4061,8 @@ class NoticeUpdate(BaseModel):
     body: Optional[str] = None
     notice_date: Optional[str] = None
     pinned: Optional[bool] = None
+    publish_at: Optional[str] = None
+    expires_at: Optional[str] = None
 
 
 class LeaveRequestCreate(BaseModel):
@@ -7055,6 +7077,141 @@ def bulk_import_exam_marks(
         conn.close()
 
 
+
+
+@app.put("/api/v1/reports/grid")
+def upsert_marks_grid_batch(
+    payload: MarksGridBatchUpsert,
+    session: dict = Depends(require_roles("admin", "management", "teacher")),
+    x_actor_view: Optional[str] = Header(default=None, alias="X-Actor-View"),
+):
+    """
+    Excel-style batch marks grid save endpoint.
+    Validates every cell against subject IA/SEE & total max marks before committing atomically.
+    """
+    scoped_sid = enforce_school_scope(session, payload.school_id)
+    if not payload.cells:
+        return {"saved_count": 0, "cleared_count": 0, "students_updated": 0}
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        cur.execute("SELECT * FROM tests WHERE id = %s AND school_id = %s;", (payload.test_id, sid))
+        test_row = cur.fetchone()
+        if not test_row:
+            raise HTTPException(status_code=404, detail="Selected exam/test not found for this institution.")
+
+        target_grade = test_row["grade"] or clean_text(payload.grade, 60)
+        cur.execute(
+            "SELECT * FROM subjects WHERE school_id = %s AND grade = %s;",
+            (sid, target_grade),
+        )
+        sub_by_id = {int(s["id"]): dict(s) for s in cur.fetchall()}
+
+        cur.execute(
+            "SELECT id, full_name, roll_no FROM students WHERE school_id = %s AND grade = %s;",
+            (sid, target_grade),
+        )
+        stu_by_id = {int(s["id"]): dict(s) for s in cur.fetchall()}
+
+        validation_errors = []
+        prepared = []
+        for idx, cell in enumerate(payload.cells):
+            stu = stu_by_id.get(int(cell.student_id))
+            sub = sub_by_id.get(int(cell.subject_id))
+            if not stu or not sub:
+                continue
+
+            sub_tot = float(cell.total_marks if cell.total_marks and cell.total_marks > 0 else sub["default_total_marks"])
+            sub_imax = float(sub.get("internal_max") or 0)
+            sub_emax = float(sub.get("external_max") or sub_tot)
+
+            imarks = cell.internal_marks
+            emarks = cell.external_marks
+            obt = cell.obtained_marks
+
+            if imarks is not None:
+                if imarks < 0:
+                    validation_errors.append(f"{stu['full_name']} ({sub['name']}): IA marks cannot be negative.")
+                    continue
+                if sub_imax > 0 and imarks > sub_imax:
+                    validation_errors.append(f"{stu['full_name']} ({sub['name']}): IA marks ({imarks:g}) exceed max {sub_imax:g}.")
+                    continue
+            if emarks is not None:
+                if emarks < 0:
+                    validation_errors.append(f"{stu['full_name']} ({sub['name']}): SEE/External marks cannot be negative.")
+                    continue
+                if sub_emax > 0 and emarks > sub_emax:
+                    validation_errors.append(f"{stu['full_name']} ({sub['name']}): SEE marks ({emarks:g}) exceed max {sub_emax:g}.")
+                    continue
+
+            if imarks is not None or emarks is not None:
+                obt = round(float(imarks or 0) + float(emarks or 0), 2)
+
+            if obt is None:
+                prepared.append(("DELETE", stu["id"], sub["id"], None, sub_tot, None, None))
+                continue
+
+            if obt < 0 or obt > sub_tot:
+                validation_errors.append(f"{stu['full_name']} ({sub['name']}): Obtained ({obt:g}) must be between 0 and {sub_tot:g}.")
+                continue
+
+            prepared.append(("UPSERT", stu["id"], sub["id"], round(float(obt), 2), round(sub_tot, 2), imarks, emarks))
+
+        if validation_errors:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid marks in grid: " + " | ".join(validation_errors[:5]) + (f" (+{len(validation_errors) - 5} more)" if len(validation_errors) > 5 else ""),
+            )
+
+        saved_cnt = 0
+        cleared_cnt = 0
+        touched_students = set()
+        for op, stu_id, sub_id, obt_v, tot_v, im_v, em_v in prepared:
+            touched_students.add(stu_id)
+            if op == "DELETE":
+                cur.execute(
+                    "DELETE FROM student_marks WHERE student_id = %s AND test_id = %s AND subject_id = %s;",
+                    (stu_id, payload.test_id, sub_id),
+                )
+                if cur.rowcount > 0:
+                    cleared_cnt += 1
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO student_marks (student_id, test_id, subject_id, obtained_marks, total_marks, internal_marks, external_marks)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (student_id, test_id, subject_id)
+                    DO UPDATE SET
+                        obtained_marks = EXCLUDED.obtained_marks,
+                        total_marks = EXCLUDED.total_marks,
+                        internal_marks = EXCLUDED.internal_marks,
+                        external_marks = EXCLUDED.external_marks;
+                    """,
+                    (stu_id, payload.test_id, sub_id, obt_v, tot_v, im_v, em_v),
+                )
+                saved_cnt += 1
+
+        record_activity_log(
+            cur, sid, session, "ENTRY", "Reports & Marks",
+            f"Saved Excel marks grid for '{test_row['name']}' ({target_grade}): {saved_cnt} mark(s) updated, {cleared_cnt} cleared across {len(touched_students)} student(s)",
+            grade=target_grade, target_name=test_row["name"], actor_view=x_actor_view,
+        )
+        conn.commit()
+        return {
+            "saved": True,
+            "test_id": payload.test_id,
+            "grade": target_grade,
+            "saved_count": saved_cnt,
+            "cleared_count": cleared_cnt,
+            "students_updated": len(touched_students),
+        }
+    finally:
+        cur.close()
+        conn.close()
+
+
 @app.get("/api/v1/students/{student_id}/report")
 def get_student_report(
     student_id: int,
@@ -8255,15 +8412,69 @@ def delete_diary_entry(entry_id: int, session: Optional[dict] = Depends(get_opti
         conn.close()
 
 
-# ---------- Notice Board & Announcements ----------
+# ---------- Notice Board & Announcements (with Scheduled Publish & Auto-Expire) ----------
+
+def _now_ist() -> datetime:
+    """Return current naive IST datetime (UTC+05:30) so scheduled notices work reliably on cloud UTC hosts."""
+    return datetime.utcnow() + timedelta(hours=5, minutes=30)
+
+
+def _parse_schedule_dt(raw: Optional[str], end_of_day: bool = False) -> Optional[datetime]:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    s = s.replace(" ", "T")
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(s[:19] if len(s) >= 19 else s, fmt)
+            if fmt == "%Y-%m-%d" and end_of_day:
+                dt = dt.replace(hour=23, minute=59, second=59)
+            return dt
+        except ValueError:
+            continue
+    return None
+
+
+def _clean_schedule_str(raw: Optional[str]) -> str:
+    s = (raw or "").strip().replace(" ", "T")[:19]
+    if not s:
+        return ""
+    if _parse_schedule_dt(s) is None:
+        raise HTTPException(status_code=400, detail="Schedule date/time must be in YYYY-MM-DD or YYYY-MM-DDTHH:MM format.")
+    return s[:16] if "T" in s else s[:10]
+
+
+def _enrich_notice_row(row: dict, now_dt: Optional[datetime] = None) -> dict:
+    d = dict(row)
+    now = now_dt or _now_ist()
+    pub_raw = (d.get("publish_at") or "").strip()
+    exp_raw = (d.get("expires_at") or "").strip()
+    d["publish_at"] = pub_raw
+    d["expires_at"] = exp_raw
+
+    pub_dt = _parse_schedule_dt(pub_raw, end_of_day=False)
+    exp_dt = _parse_schedule_dt(exp_raw, end_of_day=True)
+
+    if exp_dt is not None and now > exp_dt:
+        status = "EXPIRED"
+    elif pub_dt is not None and now < pub_dt:
+        status = "SCHEDULED"
+    else:
+        status = "LIVE"
+    d["schedule_status"] = status
+    return d
+
 
 @app.get("/api/v1/notices")
 def list_notices(
     school_id: Optional[int] = None,
     grade: str = "5-A",
+    view: str = "management",
+    include_scheduled: bool = True,
     session: Optional[dict] = Depends(get_optional_session),
 ):
     school_id = enforce_school_scope(session, school_id)
+    eff_view = resolve_effective_view(view, session)
     conn = get_conn()
     cur = conn.cursor()
     try:
@@ -8272,14 +8483,20 @@ def list_notices(
         clean_grade = live_grade if live_grade else grade.strip()
         cur.execute(
             """
-            SELECT id, school_id, grade, category, title, body, notice_date, pinned
+            SELECT id, school_id, grade, category, title, body, notice_date, pinned,
+                   COALESCE(publish_at, '') AS publish_at, COALESCE(expires_at, '') AS expires_at
             FROM notices
             WHERE school_id = %s AND grade = %s
             ORDER BY pinned DESC, id DESC;
             """,
             (sid, clean_grade),
         )
-        return cur.fetchall()
+        now = _now_ist()
+        enriched = [_enrich_notice_row(r, now) for r in cur.fetchall()]
+        # Students (or explicit live-only callers) ONLY see LIVE notices — scheduled & expired drop off automatically
+        if eff_view == "student" or not include_scheduled:
+            return [n for n in enriched if n["schedule_status"] == "LIVE"]
+        return enriched
     finally:
         cur.close()
         conn.close()
@@ -8296,6 +8513,16 @@ def create_notice(payload: NoticeCreate, session: Optional[dict] = Depends(get_o
         category = "ANNOUNCEMENT"
     grade = " ".join((payload.grade or "5-A").split())[:40] or "5-A"
     notice_date = (payload.notice_date or "").strip()[:30]
+    publish_at = _clean_schedule_str(payload.publish_at)
+    expires_at = _clean_schedule_str(payload.expires_at)
+
+    pub_dt = _parse_schedule_dt(publish_at, end_of_day=False)
+    exp_dt = _parse_schedule_dt(expires_at, end_of_day=True)
+    if pub_dt and exp_dt and exp_dt <= pub_dt:
+        raise HTTPException(status_code=400, detail="Auto-expire date/time must be after the scheduled publish date/time.")
+
+    if not notice_date:
+        notice_date = (publish_at[:10] if publish_at else _now_ist().strftime("%Y-%m-%d"))
 
     conn = get_conn()
     cur = conn.cursor()
@@ -8303,16 +8530,19 @@ def create_notice(payload: NoticeCreate, session: Optional[dict] = Depends(get_o
         sid = payload.school_id if payload.school_id is not None else default_school_id(cur)
         cur.execute(
             """
-            INSERT INTO notices (school_id, grade, category, title, body, notice_date, pinned)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            RETURNING id, school_id, grade, category, title, body, notice_date, pinned;
+            INSERT INTO notices (school_id, grade, category, title, body, notice_date, pinned, publish_at, expires_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id, school_id, grade, category, title, body, notice_date, pinned,
+                      COALESCE(publish_at, '') AS publish_at, COALESCE(expires_at, '') AS expires_at;
             """,
-            (sid, grade, category, title, body, notice_date, bool(payload.pinned)),
+            (sid, grade, category, title, body, notice_date, bool(payload.pinned), publish_at, expires_at),
         )
-        row = cur.fetchone()
+        row = _enrich_notice_row(cur.fetchone())
+        sched_note = f" (scheduled: {publish_at})" if row["schedule_status"] == "SCHEDULED" else ""
+        exp_note = f" [expires: {expires_at}]" if expires_at else ""
         record_activity_log(
             cur, sid, session, "ADD", "Notice Board",
-            f"Published {category.lower()} '{title}' for Class {grade}",
+            f"Published {category.lower()} '{title}' for {grade}{sched_note}{exp_note}",
             grade=grade, target_name=title, actor_view=x_actor_view,
         )
         conn.commit()
@@ -8349,25 +8579,40 @@ def update_notice(notice_id: int, payload: NoticeUpdate, session: Optional[dict]
     if "pinned" in data and data["pinned"] is not None:
         sets.append("pinned = %s")
         values.append(bool(data["pinned"]))
+    if "publish_at" in data:
+        sets.append("publish_at = %s")
+        values.append(_clean_schedule_str(data["publish_at"]))
+    if "expires_at" in data:
+        sets.append("expires_at = %s")
+        values.append(_clean_schedule_str(data["expires_at"]))
     if not sets:
         raise HTTPException(status_code=400, detail="Nothing to update")
 
     conn = get_conn()
     cur = conn.cursor()
     try:
+        cur.execute("SELECT publish_at, expires_at FROM notices WHERE id = %s;", (notice_id,))
+        prev = cur.fetchone()
+        if not prev:
+            raise HTTPException(status_code=404, detail="Notice not found")
+        eff_pub = _clean_schedule_str(data["publish_at"]) if "publish_at" in data else (prev.get("publish_at") or "")
+        eff_exp = _clean_schedule_str(data["expires_at"]) if "expires_at" in data else (prev.get("expires_at") or "")
+        p_dt = _parse_schedule_dt(eff_pub, end_of_day=False)
+        e_dt = _parse_schedule_dt(eff_exp, end_of_day=True)
+        if p_dt and e_dt and e_dt <= p_dt:
+            raise HTTPException(status_code=400, detail="Auto-expire date/time must be after the scheduled publish date/time.")
+
         cur.execute(
             f"UPDATE notices SET {', '.join(sets)} WHERE id = %s "
-            "RETURNING id, school_id, grade, category, title, body, notice_date, pinned;",
+            "RETURNING id, school_id, grade, category, title, body, notice_date, pinned, "
+            "COALESCE(publish_at, '') AS publish_at, COALESCE(expires_at, '') AS expires_at;",
             (*values, notice_id),
         )
-        updated = cur.fetchone()
-        if not updated:
-            conn.rollback()
-            raise HTTPException(status_code=404, detail="Notice not found")
+        updated = _enrich_notice_row(cur.fetchone())
         pin_txt = f" ({'Pinned' if updated['pinned'] else 'Unpinned'})" if "pinned" in data else ""
         record_activity_log(
             cur, updated["school_id"], session, "UPDATE", "Notice Board",
-            f"Updated notice '{updated['title']}' in Class {updated['grade']}{pin_txt}",
+            f"Updated notice '{updated['title']}' in {updated['grade']}{pin_txt}",
             grade=updated["grade"], target_name=updated["title"], actor_view=x_actor_view,
         )
         conn.commit()
@@ -8389,7 +8634,7 @@ def delete_notice(notice_id: int, session: Optional[dict] = Depends(get_optional
             raise HTTPException(status_code=404, detail="Notice not found")
         record_activity_log(
             cur, deleted["school_id"], session, "DELETE", "Notice Board",
-            f"Deleted notice '{deleted['title']}' from Class {deleted['grade']}",
+            f"Deleted notice '{deleted['title']}' from {deleted['grade']}",
             grade=deleted["grade"], target_name=deleted["title"], actor_view=x_actor_view,
         )
         conn.commit()
@@ -14881,6 +15126,346 @@ def upsert_college_student_record(
         )
         conn.commit()
         return saved
+    finally:
+        cur.close()
+        conn.close()
+
+
+
+
+# ---------- Monday-Morning Principal Digest (Auto-Compiled 1-Page Weekly Executive Summary) ----------
+
+@app.get("/api/v1/principal-digest")
+def get_principal_weekly_digest(
+    school_id: Optional[int] = None,
+    week_end: Optional[str] = None,
+    session: dict = Depends(require_roles("admin", "management")),
+):
+    """
+    Auto-compile a 1-page printable weekly summary for the Principal / Management:
+      1. 7-day campus attendance trends (student + faculty avg & week-over-week delta)
+      2. Total fees collected (this week + overall collected vs balance due)
+      3. Pending leave approvals (grouped by role + top pending requests)
+      4. Students dropping below 75% attendance (Shortage <65% & Condonation 65-74.9%)
+      5. Unsubmitted IA / Exam marks across all active classes, exams & subjects
+    """
+    scoped_sid = enforce_school_scope(session, school_id)
+    now_ist = _now_ist()
+    end_dt = now_ist.date()
+    if week_end and re.fullmatch(r"\d{4}-\d{2}-\d{2}", week_end.strip()):
+        try:
+            end_dt = datetime.strptime(week_end.strip(), "%Y-%m-%d").date()
+        except ValueError:
+            pass
+    start_dt = end_dt - timedelta(days=6)
+    prev_end = start_dt - timedelta(days=1)
+    prev_start = prev_end - timedelta(days=6)
+
+    conn = get_conn()
+    cur = conn.cursor()
+    try:
+        sid = scoped_sid if scoped_sid is not None else default_school_id(cur)
+        if sid is None:
+            raise HTTPException(status_code=404, detail="Institution not found.")
+
+        cur.execute("SELECT * FROM schools WHERE id = %s;", (sid,))
+        sc_row = cur.fetchone()
+        if not sc_row:
+            raise HTTPException(status_code=404, detail="Institution not found.")
+        sc = serialize_school_row(sc_row)
+
+        cur.execute("SELECT * FROM classes WHERE school_id = %s ORDER BY grade_num ASC, section ASC;", (sid,))
+        classes = [dict(c) for c in cur.fetchall()]
+
+        cur.execute(
+            "SELECT * FROM students WHERE school_id = %s AND COALESCE(erased, FALSE) = FALSE ORDER BY grade ASC, roll_no ASC;",
+            (sid,),
+        )
+        students = [sanitize_student_row(r) for r in cur.fetchall()]
+        total_students = len(students)
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM teachers WHERE school_id = %s;", (sid,))
+        total_faculty = int((cur.fetchone() or {}).get("cnt") or 0)
+
+        # 1. Campus Attendance Trends (7-day daily breakdown + prior week avg)
+        cur.execute(
+            """
+            SELECT att_date,
+                   COUNT(*) AS marked,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'PRESENT' THEN 1 ELSE 0 END), 0) AS present_cnt,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'HALF-DAY' THEN 1 ELSE 0 END), 0) AS half_cnt,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'ABSENT' THEN 1 ELSE 0 END), 0) AS absent_cnt
+            FROM attendance_history
+            WHERE school_id = %s AND att_date BETWEEN %s AND %s
+            GROUP BY att_date
+            ORDER BY att_date ASC;
+            """,
+            (sid, prev_start.isoformat(), end_dt.isoformat()),
+        )
+        att_by_date = {r["att_date"]: dict(r) for r in cur.fetchall()}
+
+        daily_trend = []
+        week_pcts = []
+        for offset in range(7):
+            d = start_dt + timedelta(days=offset)
+            d_iso = d.isoformat()
+            rec = att_by_date.get(d_iso)
+            if rec and int(rec["marked"] or 0) > 0:
+                p_c = int(rec["present_cnt"] or 0)
+                h_c = int(rec["half_cnt"] or 0)
+                a_c = int(rec["absent_cnt"] or 0)
+                m_c = int(rec["marked"] or 0)
+                pct = round(((p_c + 0.5 * h_c) / m_c) * 100, 1)
+                week_pcts.append(pct)
+            else:
+                p_c = h_c = a_c = m_c = 0
+                pct = None
+            daily_trend.append({
+                "date": d_iso,
+                "day_label": d.strftime("%a %d"),
+                "present": p_c,
+                "half_day": h_c,
+                "absent": a_c,
+                "marked": m_c,
+                "pct": pct,
+            })
+
+        prev_pcts = []
+        for offset in range(7):
+            d_iso = (prev_start + timedelta(days=offset)).isoformat()
+            rec = att_by_date.get(d_iso)
+            if rec and int(rec["marked"] or 0) > 0:
+                prev_pcts.append(((int(rec["present_cnt"] or 0) + 0.5 * int(rec["half_cnt"] or 0)) / int(rec["marked"])) * 100)
+
+        week_avg_pct = round(sum(week_pcts) / len(week_pcts), 1) if week_pcts else None
+        prev_week_avg_pct = round(sum(prev_pcts) / len(prev_pcts), 1) if prev_pcts else None
+        delta_pct = round(week_avg_pct - prev_week_avg_pct, 1) if (week_avg_pct is not None and prev_week_avg_pct is not None) else None
+
+        # Faculty attendance average this week
+        cur.execute(
+            """
+            SELECT COUNT(*) AS marked,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'PRESENT' THEN 1 ELSE 0 END), 0) AS p_cnt,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'HALF-DAY' THEN 1 ELSE 0 END), 0) AS h_cnt
+            FROM teacher_attendance_history
+            WHERE school_id = %s AND att_date BETWEEN %s AND %s;
+            """,
+            (sid, start_dt.isoformat(), end_dt.isoformat()),
+        )
+        t_att = cur.fetchone() or {}
+        t_marked = int(t_att.get("marked") or 0)
+        faculty_avg_pct = round(((int(t_att.get("p_cnt") or 0) + 0.5 * int(t_att.get("h_cnt") or 0)) / t_marked) * 100, 1) if t_marked > 0 else None
+
+        # 2. Fees Collected (This Week + Overall Snapshot)
+        total_billed = 0.0
+        total_collected = 0.0
+        total_balance_due = 0.0
+        collected_this_week = 0.0
+        payments_this_week_count = 0
+        paid_cnt = partial_cnt = pending_cnt = waiver_cnt = 0
+
+        s_iso_lo, s_iso_hi = start_dt.isoformat(), end_dt.isoformat()
+        for stu in students:
+            nf = normalize_fee_record(stu.get("fee"))
+            if not nf:
+                continue
+            st_f = str(nf.get("status") or "PENDING").upper()
+            if st_f == "RTE_WAIVER":
+                waiver_cnt += 1
+                continue
+            total_billed += float(nf.get("totalFee") or 0)
+            total_collected += float(nf.get("paidAmount") or 0)
+            total_balance_due += float(nf.get("balanceDue") or 0)
+            if st_f == "PAID":
+                paid_cnt += 1
+            elif st_f == "PARTIAL":
+                partial_cnt += 1
+            else:
+                pending_cnt += 1
+
+            for pay in (nf.get("payments") or []):
+                if not isinstance(pay, dict):
+                    continue
+                p_date_raw = str(pay.get("date") or pay.get("paidOn") or pay.get("recordedAt") or "").strip()[:10]
+                if s_iso_lo <= p_date_raw <= s_iso_hi:
+                    collected_this_week += float(pay.get("amount") or 0)
+                    payments_this_week_count += 1
+
+        collection_rate_pct = round((total_collected / total_billed) * 100, 1) if total_billed > 0 else 100.0
+
+        # 3. Pending Leave Approvals
+        cur.execute(
+            """
+            SELECT id, applicant_role, applicant_name, applicant_designation, grade,
+                   leave_type, start_date, end_date, total_days, approval_stage, status
+            FROM leave_requests
+            WHERE school_id = %s AND UPPER(status) IN ('PENDING', 'RECOMMENDED')
+            ORDER BY created_at DESC;
+            """,
+            (sid,),
+        )
+        pending_leaves_rows = [dict(r) for r in cur.fetchall()]
+        by_role = {"student": 0, "teacher": 0, "management": 0}
+        for lr in pending_leaves_rows:
+            lr["total_days"] = float(lr.get("total_days") or 1)
+            rk = str(lr.get("applicant_role") or "").lower()
+            if rk in by_role:
+                by_role[rk] += 1
+
+        # 4. Students Dropping Below 75% Attendance (Campus-Wide)
+        cur.execute(
+            """
+            SELECT student_id,
+                   COUNT(*) AS total_days,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'PRESENT' THEN 1 ELSE 0 END), 0) AS present_days,
+                   COALESCE(SUM(CASE WHEN UPPER(status) = 'HALF-DAY' THEN 1 ELSE 0 END), 0) AS half_days
+            FROM attendance_history
+            WHERE school_id = %s
+            GROUP BY student_id;
+            """,
+            (sid,),
+        )
+        stu_att_map = {int(r["student_id"]): dict(r) for r in cur.fetchall()}
+
+        below_75 = []
+        shortage_cnt = 0
+        condonation_cnt = 0
+        for stu in students:
+            agg = stu_att_map.get(int(stu["id"]))
+            if not agg or int(agg["total_days"] or 0) == 0:
+                continue
+            tot_d = int(agg["total_days"])
+            pct = round(((int(agg["present_days"] or 0) + 0.5 * int(agg["half_days"] or 0)) / tot_d) * 100, 1)
+            if pct < 75.0:
+                band = "SHORTAGE" if pct < 65.0 else "CONDONATION"
+                if band == "SHORTAGE":
+                    shortage_cnt += 1
+                else:
+                    condonation_cnt += 1
+                below_75.append({
+                    "student_id": stu["id"],
+                    "roll_no": stu["roll_no"],
+                    "full_name": stu["full_name"],
+                    "grade": stu["grade"],
+                    "attendance_pct": pct,
+                    "days_logged": tot_d,
+                    "band": band,
+                })
+        below_75.sort(key=lambda x: (x["attendance_pct"], x["grade"], x["roll_no"]))
+
+        # 5. Unsubmitted IA / Exam Marks across all active classes with enrolled students
+        stu_count_by_grade: dict[str, int] = {}
+        for stu in students:
+            g = stu["grade"]
+            stu_count_by_grade[g] = stu_count_by_grade.get(g, 0) + 1
+
+        unsubmitted_items = []
+        total_missing_entries = 0
+        if stu_count_by_grade:
+            cur.execute("SELECT id, grade, name, test_date FROM tests WHERE school_id = %s ORDER BY id DESC;", (sid,))
+            all_tests = [dict(t) for t in cur.fetchall()]
+            cur.execute("SELECT id, grade, name, COALESCE(subject_code, '') AS subject_code FROM subjects WHERE school_id = %s ORDER BY id ASC;", (sid,))
+            subs_by_grade: dict[str, list] = {}
+            for s in cur.fetchall():
+                subs_by_grade.setdefault(s["grade"], []).append(dict(s))
+
+            cur.execute(
+                """
+                SELECT sm.test_id, sm.subject_id, COUNT(DISTINCT sm.student_id) AS entered_cnt
+                FROM student_marks sm
+                JOIN students st ON st.id = sm.student_id
+                WHERE st.school_id = %s AND COALESCE(st.erased, FALSE) = FALSE
+                GROUP BY sm.test_id, sm.subject_id;
+                """,
+                (sid,),
+            )
+            entered_map = {(int(r["test_id"]), int(r["subject_id"])): int(r["entered_cnt"] or 0) for r in cur.fetchall()}
+
+            # Evaluate latest 2 exams per active grade so digest stays actionable and crisp
+            tests_per_grade: dict[str, list] = {}
+            for t in all_tests:
+                if t["grade"] in stu_count_by_grade:
+                    lst = tests_per_grade.setdefault(t["grade"], [])
+                    if len(lst) < 2:
+                        lst.append(t)
+
+            for g, g_tests in tests_per_grade.items():
+                g_total_stu = stu_count_by_grade.get(g, 0)
+                g_subs = subs_by_grade.get(g, [])
+                if g_total_stu <= 0 or not g_subs:
+                    continue
+                for t in g_tests:
+                    for sub in g_subs:
+                        ent = entered_map.get((int(t["id"]), int(sub["id"])), 0)
+                        if ent < g_total_stu:
+                            miss = g_total_stu - ent
+                            total_missing_entries += miss
+                            unsubmitted_items.append({
+                                "grade": g,
+                                "test_id": t["id"],
+                                "test_name": t["name"],
+                                "subject_id": sub["id"],
+                                "subject_code": sub["subject_code"],
+                                "subject_name": sub["name"],
+                                "entered_count": ent,
+                                "total_students": g_total_stu,
+                                "missing_count": miss,
+                                "completion_pct": round((ent / g_total_stu) * 100, 1),
+                            })
+            unsubmitted_items.sort(key=lambda x: (-x["missing_count"], x["grade"], x["subject_name"]))
+
+        return {
+            "institution": {
+                "id": sc["id"],
+                "name": sc["name"],
+                "short_name": sc["short_name"],
+                "branch": sc["branch"],
+                "udise": sc["udise"],
+                "education_level": sc["education_level"],
+                "faculty_plural": sc.get("faculty_plural") or "Teachers",
+                "total_students": total_students,
+                "total_faculty": total_faculty,
+                "total_classes": len(classes),
+                "week_start": start_dt.isoformat(),
+                "week_end": end_dt.isoformat(),
+                "generated_at": now_ist.strftime("%Y-%m-%d %I:%M %p IST"),
+            },
+            "attendance_trends": {
+                "daily": daily_trend,
+                "week_avg_pct": week_avg_pct,
+                "prev_week_avg_pct": prev_week_avg_pct,
+                "delta_pct": delta_pct,
+                "faculty_avg_pct": faculty_avg_pct,
+            },
+            "fees_summary": {
+                "collected_this_week": round(collected_this_week, 2),
+                "payments_this_week_count": payments_this_week_count,
+                "total_collected": round(total_collected, 2),
+                "total_billed": round(total_billed, 2),
+                "total_balance_due": round(total_balance_due, 2),
+                "collection_rate_pct": collection_rate_pct,
+                "paid_count": paid_cnt,
+                "partial_count": partial_cnt,
+                "pending_count": pending_cnt,
+                "waiver_count": waiver_cnt,
+            },
+            "pending_leaves": {
+                "total_pending": len(pending_leaves_rows),
+                "by_role": by_role,
+                "items": pending_leaves_rows[:10],
+            },
+            "below_75_students": {
+                "count": len(below_75),
+                "shortage_count": shortage_cnt,
+                "condonation_count": condonation_cnt,
+                "students": below_75[:25],
+            },
+            "unsubmitted_ia_marks": {
+                "gap_count": len(unsubmitted_items),
+                "total_missing_entries": total_missing_entries,
+                "items": unsubmitted_items[:25],
+            },
+        }
     finally:
         cur.close()
         conn.close()

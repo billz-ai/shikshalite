@@ -708,3 +708,69 @@ body {
   color: var(--sl-brand);
   transform: translateX(3px);
 }
+
+/* Excel-Style Keyboard & Copy-Paste Marks Grid */
+.sl-mg-table th,
+.sl-mg-table td {
+  vertical-align: middle;
+  padding: 0.32rem 0.38rem !important;
+}
+.sl-mg-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #ffffff;
+  box-shadow: 2px 0 6px -4px rgba(15, 23, 42, 0.25);
+}
+.sl-mg-table thead .sl-mg-sticky-col {
+  z-index: 4;
+  background: #f8fafc;
+}
+.mg-cell {
+  min-width: 64px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  border-radius: 0.35rem;
+  transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+.mg-cell:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22) !important;
+  background-color: #eff6ff !important;
+}
+.mg-cell.mg-dirty {
+  background-color: #f0f9ff;
+  border-color: #38bdf8;
+}
+.mg-cell.mg-invalid {
+  background-color: #fef2f2 !important;
+  border-color: #dc2626 !important;
+  color: #b91c1c !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.24) !important;
+}
+.mg-cell::-webkit-outer-spin-button,
+.mg-cell::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.mg-cell[type=number] {
+  -moz-appearance: textfield;
+}
+
+/* Monday-Morning Principal Digest Card */
+.sl-digest-bar-track {
+  height: 76px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: #f8fafc;
+  border-radius: 0.45rem;
+  border: 1px solid #e2e8f0;
+  padding: 4px;
+}
+.sl-digest-bar-fill {
+  width: 100%;
+  border-radius: 0.3rem;
+  transition: height 0.2s ease;
+}
